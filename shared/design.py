@@ -7,7 +7,10 @@ from . import facts
 from .storage import public_url, dump
 
 ROOT = Path(__file__).resolve().parents[1] / "templates/dawn"
-REGIONS = {"hero", "value_bar", "collection", "compare", "story", "guide", "faq_guide", "product"}
+REGIONS = {
+    "hero", "value_bar", "category_grid", "collection", "feature_grid",
+    "compare", "story", "lookbook", "guide", "faq_guide", "newsletter", "product",
+}
 LAYOUTS = {"split", "stack", "grid", "image-first", "full"}
 SHOP_PATH = re.compile(r"/(?:pages|policies|products|collections|blogs)/[a-z0-9][a-z0-9/-]*\Z")
 SHOP_IMAGE = re.compile(r"shopify://shop_images/[\w. ()-]+\Z")
@@ -15,14 +18,151 @@ HANDLE = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*\Z")
 DETAIL_KEY = re.compile(r"[a-z0-9_-]{2,64}\Z")
 GALLERIES = {"stacked", "columns", "thumbnail", "thumbnail_slider"}
 VALUE_ICONS = {"none", "shipping", "returns", "quality", "support"}
+FEATURE_ICONS = {"sparkle", "shield", "layers", "zap", "leaf", "ruler", "clock", "none"}
 PATCH_ASSETS = (
     "sections/sf-story.liquid", "assets/sf-story.css",
     "sections/sf-hero.liquid", "sections/sf-value-bar.liquid",
-    "sections/sf-compare-grid.liquid", "sections/sf-faq-guide.liquid",
+    "sections/sf-category-grid.liquid", "sections/sf-feature-grid.liquid",
+    "sections/sf-compare-grid.liquid", "sections/sf-lookbook.liquid",
+    "sections/sf-faq-guide.liquid", "sections/sf-newsletter.liquid",
     "sections/sf-collection-hero.liquid", "sections/sf-product-tabs.liquid",
     "assets/sf-sections.css",
     "sections/sf-product-details.liquid", "snippets/sf-product-support.liquid",
 )
+
+# 8-category adaptive creative, layout, photography & PDP specification profiles
+CATEGORY_PROFILES = {
+    "home": {
+        "label": "家居软装 / 窗帘家纺",
+        "benchmarks": ["Brooklinen", "Parachute", "Barn & Willow", "Cozy Earth"],
+        "aesthetic_direction": "暖调建筑杂志风：柔和象牙/亚麻主底 + 暖石次底 + 深酒棕/深松绿对比区 + 哑光金点缀",
+        "recommended_fonts": {"heading_font": "editorial-serif", "body_font": "modern-grotesk"},
+        "image_ratio": "square",
+        "homepage_modules": ["hero", "value_bar", "category_grid", "collection", "feature_grid", "compare", "story(dark)", "lookbook", "faq_guide", "newsletter"],
+        "pdp_extra_tab": {"title": "Measuring, Fit & Care", "focus": "尺寸测量、安装方式与面料洗护"},
+        "spec_metafields": [("dimensions", "Dimensions"), ("material", "Material"), ("mounting", "Installation"), ("light_control", "Light Control"), ("whats_in_box", "What's Included"), ("care", "Care")],
+        "shot_category": "home",
+    },
+    "apparel": {
+        "label": "服装 / 鞋靴 / 箱包",
+        "benchmarks": ["Everlane", "COS", "Reformation", "Vuori"],
+        "aesthetic_direction": "高留白画廊极简风：纯净冷白/暖白主底 + 淡灰石次底 + 深炭黑对比区 + 柔沙/赤陶点缀",
+        "recommended_fonts": {"heading_font": "luxury-didot", "body_font": "modern-grotesk"},
+        "image_ratio": "portrait",
+        "homepage_modules": ["hero", "value_bar", "category_grid", "collection", "lookbook", "story(dark)", "feature_grid", "faq_guide", "newsletter"],
+        "pdp_extra_tab": {"title": "Size, Fit & Care", "focus": "尺码对照、版型松紧、模特身高参考与洗涤说明"},
+        "spec_metafields": [("fabric", "Fabric & Composition"), ("fit", "Fit & Sizing"), ("dimensions", "Measurements"), ("care", "Garment Care")],
+        "shot_category": "apparel",
+    },
+    "electronics": {
+        "label": "3C 数码 / 智能硬件 / 桌面外设",
+        "benchmarks": ["Apple", "Peak Design", "Anker", "Keychron"],
+        "aesthetic_direction": "精密工程极简风：清透科技白/浅冷灰主底 + 银灰次底 + 深曜石黑对比区 + 钴蓝/电光橙功能强调色",
+        "recommended_fonts": {"heading_font": "geometric-sans", "body_font": "modern-grotesk"},
+        "image_ratio": "square",
+        "homepage_modules": ["hero", "value_bar", "collection", "feature_grid", "compare", "story(dark)", "category_grid", "faq_guide", "newsletter"],
+        "pdp_extra_tab": {"title": "Compatibility & Setup", "focus": "兼容设备清单、充电/连接说明与包装配件"},
+        "spec_metafields": [("power", "Power & Output"), ("compatibility", "Compatibility"), ("dimensions", "Dimensions"), ("weight", "Weight"), ("material", "Build Material"), ("whats_in_box", "In the Box")],
+        "shot_category": "electronics",
+    },
+    "beauty": {
+        "label": "美妆 / 护肤 / 个人护理",
+        "benchmarks": ["Aesop", "Glossier", "Summer Fridays", "Rhode"],
+        "aesthetic_direction": "通透疗愈植物美学：柔和奶白/柔雾粉米主底 + 浅陶土/鼠尾草次底 + 深琥珀/深橄榄对比区 + 柔和金点缀",
+        "recommended_fonts": {"heading_font": "editorial-serif", "body_font": "warm-humanist"},
+        "image_ratio": "square",
+        "homepage_modules": ["hero", "value_bar", "collection", "feature_grid", "story(dark)", "lookbook", "compare", "faq_guide", "newsletter"],
+        "pdp_extra_tab": {"title": "Ingredients & How to Use", "focus": "核心成分说明、适用肤质与早晚使用步骤"},
+        "spec_metafields": [("key_ingredients", "Key Ingredients"), ("skin_type", "Suitable For"), ("capacity", "Net Volume"), ("usage", "How to Use"), ("finish", "Texture & Finish")],
+        "shot_category": "beauty",
+    },
+    "kitchen": {
+        "label": "厨具 / 餐具 / 咖啡茶具",
+        "benchmarks": ["Material Kitchen", "Fellow", "Our Place", "Caraway"],
+        "aesthetic_direction": "现代质感生活厨房风：陶土暖白主底 + 燕麦灰次底 + 深铸铁黑/深松绿对比区 + 暖铜/赤陶点缀",
+        "recommended_fonts": {"heading_font": "editorial-serif", "body_font": "modern-grotesk"},
+        "image_ratio": "square",
+        "homepage_modules": ["hero", "value_bar", "category_grid", "collection", "feature_grid", "story(dark)", "lookbook", "faq_guide", "newsletter"],
+        "pdp_extra_tab": {"title": "Use, Heat & Care", "focus": "适用炉灶/洗碗机说明、开锅与日常保养"},
+        "spec_metafields": [("material", "Material"), ("capacity", "Capacity"), ("dimensions", "Dimensions"), ("weight", "Weight"), ("whats_in_box", "What's Included"), ("care", "Care & Cleaning")],
+        "shot_category": "kitchen",
+    },
+    "pet": {
+        "label": "宠物用品 / 出行与护理",
+        "benchmarks": ["Wild One", "Fable Pets", "Tuft + Paw"],
+        "aesthetic_direction": "温暖友好现代设计风：柔和暖沙主底 + 浅鼠尾草/淡奶油次底 + 深森绿/深海蓝对比区 + 暖杏橙点缀",
+        "recommended_fonts": {"heading_font": "warm-humanist", "body_font": "modern-grotesk"},
+        "image_ratio": "square",
+        "homepage_modules": ["hero", "value_bar", "category_grid", "collection", "feature_grid", "lookbook", "story(dark)", "faq_guide", "newsletter"],
+        "pdp_extra_tab": {"title": "Sizing, Safety & Care", "focus": "宠物体重/胸围选码指南、安全材质与拆洗方式"},
+        "spec_metafields": [("material", "Pet-Safe Material"), ("dimensions", "Dimensions"), ("age_range", "Recommended Pet Size"), ("whats_in_box", "Included"), ("care", "Cleaning & Care")],
+        "shot_category": "pet",
+    },
+    "outdoor": {
+        "label": "户外露营 / 运动装备",
+        "benchmarks": ["Yeti", "Bellroy", "Tracksmith", "Cotopaxi"],
+        "aesthetic_direction": "硬朗自然机能风：岩石浅灰/暖卡其主底 + 浅苔灰次底 + 深松炭/深海军蓝对比区 + 信号橙/森绿强调色",
+        "recommended_fonts": {"heading_font": "geometric-sans", "body_font": "modern-grotesk"},
+        "image_ratio": "square",
+        "homepage_modules": ["hero", "value_bar", "category_grid", "collection", "feature_grid", "compare", "story(dark)", "lookbook", "faq_guide", "newsletter"],
+        "pdp_extra_tab": {"title": "Field Use & Care", "focus": "适用气候/地形、承重兼容与清洁收纳指南"},
+        "spec_metafields": [("material", "Shell & Hardware"), ("weight", "Weight"), ("dimensions", "Dimensions"), ("capacity", "Capacity"), ("compatibility", "Compatibility"), ("care", "Care")],
+        "shot_category": "outdoor",
+    },
+    "jewelry": {
+        "label": "珠宝首饰 / 腕表与轻奢配饰",
+        "benchmarks": ["Mejuri", "Missoma", "Monica Vinader"],
+        "aesthetic_direction": "轻奢精品画廊风：柔珍珠白/浅香槟主底 + 暖丝绸灰次底 + 深黑曜石/深祖母绿对比区 + 柔和香槟金点缀",
+        "recommended_fonts": {"heading_font": "luxury-didot", "body_font": "modern-grotesk"},
+        "image_ratio": "portrait",
+        "homepage_modules": ["hero", "value_bar", "category_grid", "collection", "lookbook", "story(dark)", "feature_grid", "faq_guide", "newsletter"],
+        "pdp_extra_tab": {"title": "Sizing & Jewelry Care", "focus": "戒圈/链长选码参考、防水防氧化保养与礼盒说明"},
+        "spec_metafields": [("material", "Metal & Stone"), ("finish", "Finish & Plating"), ("dimensions", "Dimensions / Length"), ("weight", "Weight"), ("care", "Jewelry Care")],
+        "shot_category": "jewelry",
+    },
+}
+
+CATEGORY_ALIASES = {
+    "window-coverings": "home",
+    "curtains": "home",
+    "bedding": "home",
+    "furniture": "home",
+    "fashion": "apparel",
+    "clothing": "apparel",
+    "shoes": "apparel",
+    "bags": "apparel",
+    "skincare": "beauty",
+    "cosmetics": "beauty",
+    "personal-care": "beauty",
+    "tech": "electronics",
+    "gadgets": "electronics",
+    "audio": "electronics",
+    "cookware": "kitchen",
+    "tableware": "kitchen",
+    "coffee": "kitchen",
+    "pets": "pet",
+    "camping": "outdoor",
+    "sports": "outdoor",
+    "fitness": "outdoor",
+    "accessories": "jewelry",
+    "watches": "jewelry",
+    "baby": "home",
+}
+
+
+def category_profile(category):
+    """Return adaptive creative, photography, homepage layout & PDP spec guidance for any DTC category."""
+    from .goods import SHOT_GUIDES
+    raw = str(category or "home").strip().lower().replace("_", "-")
+    canonical = CATEGORY_ALIASES.get(raw, raw)
+    profile = CATEGORY_PROFILES.get(canonical, CATEGORY_PROFILES["home"])
+    shot_key = raw if raw in SHOT_GUIDES else profile["shot_category"]
+    return dict(
+        category=canonical,
+        requested=raw,
+        **profile,
+        shot_guide=SHOT_GUIDES.get(shot_key, SHOT_GUIDES["home"]),
+    )
 SUPPORT_RENDER = re.compile(r"\{%\s*render 'sf-product-support'(?:,\s*contact_handle: '[a-z0-9-]+')?\s*%\}")
 STOCK_TABS = (
     ("Materials", "leather"), ("Shipping & Returns", "truck"),
@@ -63,15 +203,61 @@ def adapt_reference(raw, mode, rights_ref=None):
                 order=[region["role"] for region in regions], regions=regions)
 
 
+def _hex_to_rgb(color):
+    if not isinstance(color, str) or not re.fullmatch(r"#[0-9a-fA-F]{6}", color):
+        raise ValueError("颜色使用六位十六进制")
+    return tuple(int(color[i:i+2], 16) for i in (1, 3, 5))
+
+
+def _rgb_to_hex(rgb):
+    return "#{:02x}{:02x}{:02x}".format(*(max(0, min(255, round(v))) for v in rgb))
+
+
+def _mix_hex(one, other, weight=0.5):
+    c1, c2 = _hex_to_rgb(one), _hex_to_rgb(other)
+    return _rgb_to_hex(tuple(a * (1 - weight) + b * weight for a, b in zip(c1, c2)))
+
+
+def _luminance(color):
+    vals = [v / 255 for v in _hex_to_rgb(color)]
+    normalized = [v / 12.92 if v <= 0.04045 else ((v + 0.055) / 1.055) ** 2.4 for v in vals]
+    return sum(v * weight for v, weight in zip(normalized, (0.2126, 0.7152, 0.0722)))
+
+
 def contrast(one, other):
-    def luminance(color):
-        if not re.fullmatch(r"#[0-9a-fA-F]{6}", color):
-            raise ValueError("颜色使用六位十六进制")
-        vals = [int(color[i:i+2], 16) / 255 for i in (1, 3, 5)]
-        normalized = [v / 12.92 if v <= 0.04045 else ((v + 0.055) / 1.055) ** 2.4 for v in vals]
-        return sum(v * weight for v, weight in zip(normalized, (0.2126, 0.7152, 0.0722)))
-    low, high = sorted([luminance(one), luminance(other)])
+    low, high = sorted([_luminance(one), _luminance(other)])
     return (high + 0.05) / (low + 0.05)
+
+
+def resolve_palette(system):
+    """Resolve a rich multi-color brand token palette (supporting 2-3+ coordinated brand colors,
+    tonal surface layering, and a deep contrast brand band) while staying backward-compatible."""
+    paper = system["paper"]
+    ink = system["ink"]
+    accent = system["accent"]
+    on_accent = system["on_accent"]
+    if contrast(paper, ink) < 4.5 or contrast(accent, on_accent) < 4.5:
+        raise ValueError("品牌规范的文字与底色对比度低于 4.5")
+    surface = system.get("surface") or _mix_hex(paper, ink, 0.055)
+    if contrast(surface, ink) < 4.5:
+        raise ValueError("品牌次级底色（surface）与文字对比度低于 4.5")
+    dark_surface = system.get("dark_surface") or (_mix_hex(ink, accent, 0.14) if _luminance(ink) < 0.2 else "#1a1d1f")
+    on_dark = system.get("on_dark") or ("#f7f4ee" if contrast(dark_surface, "#f7f4ee") >= 4.5 else "#ffffff")
+    if contrast(dark_surface, on_dark) < 4.5:
+        raise ValueError("品牌深色对比区（dark_surface / on_dark）对比度低于 4.5")
+    accent_secondary = system.get("accent_secondary") or _mix_hex(accent, "#c8a06b", 0.42)
+    _hex_to_rgb(accent_secondary)
+    footer_tone = system.get("footer_tone", "dark")
+    if footer_tone not in {"dark", "tinted", "light"}:
+        raise ValueError("页脚风格 footer_tone 仅支持 dark、tinted 或 light")
+    ambient_effect = system.get("ambient_effect", "editorial-glow")
+    if ambient_effect not in {"editorial-glow", "soft-mesh", "subtle-grain", "clean"}:
+        raise ValueError("页面氛围特效 ambient_effect 仅支持 editorial-glow、soft-mesh、subtle-grain 或 clean")
+    return dict(
+        paper=paper, surface=surface, dark_surface=dark_surface, on_dark=on_dark,
+        ink=ink, accent=accent, on_accent=on_accent, accent_secondary=accent_secondary,
+        footer_tone=footer_tone, ambient_effect=ambient_effect,
+    )
 
 
 def propose_designs(store, payload):
@@ -98,8 +284,10 @@ def propose_designs(store, payload):
         palette = option.get("palette")
         if not isinstance(palette, dict) or not {"paper", "ink", "accent", "on_accent"} <= palette.keys():
             raise ValueError(f"设计方案 {opt_id} 缺少完整品牌配色")
-        if contrast(palette["paper"], palette["ink"]) < 4.5 or contrast(palette["accent"], palette["on_accent"]) < 4.5:
-            raise ValueError(f"设计方案 {opt_id} 配色对比度低于 4.5")
+        try:
+            resolve_palette(palette)
+        except ValueError as err:
+            raise ValueError(f"设计方案 {opt_id} 配色不符合高对比度与多色层级标准：{err}") from err
         modules = option.get("modules")
         if not isinstance(modules, list) or len(modules) < 4:
             raise ValueError(f"设计方案 {opt_id} 须列出至少 4 个首页模块（说明模块名称、展示内容与 ImageGen 素材计划）")
@@ -139,8 +327,12 @@ def hero_section(entry):
     image = entry.get("image")
     if image and not SHOP_IMAGE.fullmatch(image):
         raise ValueError("首屏横幅图须通过 ImageGen 制作并上传到店铺文件")
+    style_variant = entry.get("style_variant", "editorial")
+    if style_variant not in {"editorial", "immersive", "framed"}:
+        style_variant = "editorial"
     settings = dict(
         layout=layout,
+        style_variant=style_variant,
         eyebrow=entry.get("eyebrow", ""),
         heading=entry["heading"],
         body=f"<p>{html.escape(entry.get('body', ''))}</p>" if entry.get("body") else "",
@@ -264,13 +456,196 @@ def story(entry):
     image = entry.get("image")
     if image and not SHOP_IMAGE.fullmatch(image):
         raise ValueError("图片须来自当前店铺文件")
+    surface_tone = entry.get("surface_tone")
+    if surface_tone not in {"auto", "dark", "tinted"}:
+        surface_tone = "dark" if _luminance(bg) < 0.22 else "tinted"
+    raw_highlights = entry.get("highlights", "")
+    if isinstance(raw_highlights, list):
+        highlights_text = "\n".join(str(item).strip() for item in raw_highlights if str(item).strip())
+    else:
+        highlights_text = str(raw_highlights or "").strip()
     settings = dict(eyebrow=entry.get("eyebrow", ""), heading=entry["heading"], layout=layout,
-                    background=bg, foreground=ink,
+                    surface_tone=surface_tone, background=bg, foreground=ink,
+                    highlights=highlights_text,
                     body=f"<p>{html.escape(entry.get('body', ''))}</p>" if entry.get("body") else "",
                     is_hero=entry["role"] == "hero")
     if image:
         settings["image"] = image
     return dict(type="sf-story", settings=settings, blocks=blocks, block_order=list(blocks))
+
+
+def category_grid_section(entry):
+    tiles = entry.get("categories") or entry.get("tiles") or []
+    if not isinstance(tiles, list) or not 2 <= len(tiles) <= 6:
+        raise ValueError("品类视觉入口模块需配置 2–6 个品类卡片")
+    bg = entry.get("background", "#faf8f4")
+    fg = entry.get("foreground", "#1e2320")
+    if contrast(bg, fg) < 4.5:
+        raise ValueError("品类视觉入口模块对比度低于 4.5")
+    aspect_ratio = entry.get("aspect_ratio", "portrait")
+    if aspect_ratio not in {"portrait", "square", "landscape"}:
+        aspect_ratio = "portrait"
+    surface_tone = entry.get("surface_tone")
+    if surface_tone not in {"light", "tinted", "dark"}:
+        surface_tone = "dark" if _luminance(bg) < 0.22 else "light"
+    blocks = {}
+    for i, tile in enumerate(tiles):
+        if not isinstance(tile, dict) or not (str(tile.get("title", "")).strip() or tile.get("collection")):
+            raise ValueError("每个品类卡片须提供 title 或 collection handle")
+        settings = dict(
+            tag=tile.get("tag", ""),
+            title=tile.get("title", ""),
+            subtitle=tile.get("subtitle", ""),
+            cta_label=tile.get("cta_label", "Explore"),
+            link=local_link(tile["url"]) if tile.get("url") else "",
+        )
+        if tile.get("collection"):
+            if not HANDLE.fullmatch(tile["collection"]):
+                raise ValueError("品类卡片的 Shopify collection handle 无效")
+            settings["collection"] = tile["collection"]
+        if tile.get("image"):
+            if not SHOP_IMAGE.fullmatch(tile["image"]):
+                raise ValueError("品类卡片图须上传至店铺文件")
+            settings["image"] = tile["image"]
+        blocks[f"cat{i}"] = dict(type="category", settings=settings)
+    return dict(
+        type="sf-category-grid",
+        settings=dict(
+            eyebrow=entry.get("eyebrow", ""),
+            heading=entry.get("heading", ""),
+            subtitle=entry.get("subtitle", ""),
+            cta_label=entry.get("cta_label", ""),
+            cta_link=local_link(entry["cta_url"]) if entry.get("cta_url") else "",
+            aspect_ratio=aspect_ratio,
+            surface_tone=surface_tone,
+            background=bg,
+            foreground=fg,
+        ),
+        blocks=blocks,
+        block_order=list(blocks),
+    )
+
+
+def feature_grid_section(entry):
+    items = entry.get("items") or entry.get("features") or entry.get("steps") or []
+    if not isinstance(items, list) or not 3 <= len(items) <= 4:
+        raise ValueError("核心卖点/使用步骤模块需配置 3–4 项")
+    bg = entry.get("background", "#efe9df")
+    fg = entry.get("foreground", "#1e2320")
+    if contrast(bg, fg) < 4.5:
+        raise ValueError("核心卖点/使用步骤模块对比度低于 4.5")
+    layout_style = entry.get("layout_style") or ("steps" if entry.get("steps") else "pillars")
+    if layout_style not in {"pillars", "steps"}:
+        layout_style = "pillars"
+    surface_tone = entry.get("surface_tone")
+    if surface_tone not in {"light", "tinted", "dark"}:
+        surface_tone = "dark" if _luminance(bg) < 0.22 else "tinted"
+    blocks = {}
+    for i, item in enumerate(items):
+        if not isinstance(item, dict) or not str(item.get("title", "")).strip():
+            raise ValueError("每项核心卖点/步骤均需填写 title")
+        icon = item.get("icon", "sparkle")
+        if icon not in FEATURE_ICONS:
+            icon = "sparkle"
+        blocks[f"feat{i}"] = dict(
+            type="feature",
+            settings=dict(
+                icon=icon,
+                metric=str(item.get("metric", "")),
+                title=item["title"],
+                body=item.get("body", ""),
+            ),
+        )
+    return dict(
+        type="sf-feature-grid",
+        settings=dict(
+            layout_style=layout_style,
+            surface_tone=surface_tone,
+            eyebrow=entry.get("eyebrow", ""),
+            heading=entry.get("heading", ""),
+            subtitle=entry.get("subtitle", ""),
+            cta_label=entry.get("cta_label", ""),
+            cta_link=local_link(entry["cta_url"]) if entry.get("cta_url") else "",
+            background=bg,
+            foreground=fg,
+        ),
+        blocks=blocks,
+        block_order=list(blocks),
+    )
+
+
+def lookbook_section(entry):
+    tiles = entry.get("tiles") or entry.get("scenes") or []
+    if not isinstance(tiles, list) or not 3 <= len(tiles) <= 6:
+        raise ValueError("品牌生活方式场景画廊（Lookbook）需配置 3–6 张场景图")
+    bg = entry.get("background", "#faf8f4")
+    fg = entry.get("foreground", "#1e2320")
+    if contrast(bg, fg) < 4.5:
+        raise ValueError("场景画廊模块对比度低于 4.5")
+    blocks = {}
+    for i, tile in enumerate(tiles):
+        if not isinstance(tile, dict) or not (tile.get("image") or tile.get("product")):
+            raise ValueError("每张画廊场景须提供 image 或关联 product")
+        settings = dict(
+            tag=tile.get("tag", ""),
+            caption=tile.get("caption", ""),
+            link_label=tile.get("link_label", "Shop look"),
+            link=local_link(tile["url"]) if tile.get("url") else "",
+        )
+        if tile.get("product"):
+            if not HANDLE.fullmatch(tile["product"]):
+                raise ValueError("画廊场景关联商品 handle 无效")
+            settings["product"] = tile["product"]
+        if tile.get("image"):
+            if not SHOP_IMAGE.fullmatch(tile["image"]):
+                raise ValueError("画廊场景图须上传至店铺文件")
+            settings["image"] = tile["image"]
+        blocks[f"tile{i}"] = dict(type="tile", settings=settings)
+    return dict(
+        type="sf-lookbook",
+        settings=dict(
+            eyebrow=entry.get("eyebrow", ""),
+            heading=entry.get("heading", ""),
+            subtitle=entry.get("subtitle", ""),
+            cta_label=entry.get("cta_label", ""),
+            cta_link=local_link(entry["cta_url"]) if entry.get("cta_url") else "",
+            background=bg,
+            foreground=fg,
+        ),
+        blocks=blocks,
+        block_order=list(blocks),
+    )
+
+
+def newsletter_section(entry):
+    bg = entry.get("background", "#1e181b")
+    fg = entry.get("foreground", "#f7f4ee")
+    if contrast(bg, fg) < 4.5:
+        raise ValueError("底部品牌订阅区块文字与背景对比度低于 4.5")
+    cta_bg = entry.get("cta_background", fg)
+    cta_fg = entry.get("cta_foreground", bg)
+    if contrast(cta_bg, cta_fg) < 4.5:
+        raise ValueError("底部品牌订阅按钮对比度低于 4.5")
+    surface_tone = entry.get("surface_tone")
+    if surface_tone not in {"dark", "tinted", "light"}:
+        surface_tone = "dark" if _luminance(bg) < 0.22 else "tinted"
+    return dict(
+        type="sf-newsletter",
+        settings=dict(
+            surface_tone=surface_tone,
+            eyebrow=entry.get("eyebrow", ""),
+            heading=entry.get("heading", "Stay in the loop"),
+            body=f"<p>{html.escape(entry.get('body', ''))}</p>" if entry.get("body") else "",
+            placeholder=entry.get("placeholder", "Enter your email address"),
+            button_label=entry.get("button_label", "Subscribe"),
+            success_message=entry.get("success_message", "Thank you for subscribing."),
+            note=entry.get("note", ""),
+            background=bg,
+            foreground=fg,
+            cta_background=cta_bg,
+            cta_foreground=cta_fg,
+        ),
+    )
 
 
 def check_home(store, entries):
@@ -285,6 +660,21 @@ def check_home(store, entries):
                           for card in entry.get("cards", []) if card.get("url", "").startswith(("/products/", "/collections/")))
     shopping_paths.update(f"/products/{card['product']}" for entry in entries[1:] if entry["role"] == "compare"
                           for card in entry.get("cards", []) if card.get("product"))
+    for entry in entries[1:]:
+        if entry["role"] == "category_grid":
+            if entry.get("cta_url", "").startswith("/collections/"):
+                shopping_paths.add(entry["cta_url"])
+            for tile in (entry.get("categories") or entry.get("tiles") or []):
+                if tile.get("collection"):
+                    shopping_paths.add(f"/collections/{tile['collection']}")
+                if tile.get("url", "").startswith(("/collections/", "/products/")):
+                    shopping_paths.add(tile["url"])
+        elif entry["role"] == "lookbook":
+            for tile in (entry.get("tiles") or entry.get("scenes") or []):
+                if tile.get("product"):
+                    shopping_paths.add(f"/products/{tile['product']}")
+                if tile.get("url", "").startswith(("/collections/", "/products/")):
+                    shopping_paths.add(tile["url"])
     links = hero.get("links", [])
     if not hero.get("image") or not links or links[0]["url"] not in shopping_paths:
         raise ValueError("首屏需要实物或 ImageGen 定制图，主按钮指向首页实际展示的商品或系列")
@@ -312,7 +702,7 @@ def _footer_contact_labels(lang):
     return "Operated by", "Email", "Phone", "Address", "Contact & Business Info"
 
 
-def build_footer(base, confirmed):
+def build_footer(base, confirmed, footer_columns=None):
     """Embed GMC-compliant Operating Entity, Email, Phone & Address directly inside Dawn's native
     footer column grid (alongside Shop / Customer Care / Legal menus, ABOVE the copyright & payment bar)."""
     path = base / "sections/footer-group.json"
@@ -370,8 +760,27 @@ def build_footer(base, confirmed):
         type="text",
         settings=dict(heading=brand_name, subtext="".join(paras)),
     )
-    # 放在页脚第一列，与 Shop / Customer Care / Company & Legal 并列同排（位于版权栏和支付图标上方）
-    block_order = [contact_block_key] + [key for key in block_order if key != contact_block_key]
+    if isinstance(footer_columns, list) and footer_columns:
+        if not 1 <= len(footer_columns) <= 4:
+            raise ValueError("页脚导航栏 footer_columns 应配置 1–4 列原生 link_list 菜单")
+        new_order = [contact_block_key]
+        # Replace old link_list blocks cleanly with native Dawn link_list blocks so all 4 columns share identical DOM & styles
+        for old_key in [k for k, blk in list(blocks.items()) if k != contact_block_key and blk.get("type") == "link_list"]:
+            del blocks[old_key]
+        for idx, col in enumerate(footer_columns, start=1):
+            if (not isinstance(col, dict) or not str(col.get("heading", "")).strip()
+                    or not isinstance(col.get("menu"), str) or not HANDLE.fullmatch(col["menu"])):
+                raise ValueError("页脚导航每列需填写标题 heading 与已创建的 Shopify 菜单 handle")
+            ckey = f"sf_footer_col_{idx}"
+            blocks[ckey] = dict(type="link_list", settings=dict(heading=col["heading"].strip(), menu=col["menu"]))
+            new_order.append(ckey)
+        for leftover in block_order:
+            if leftover in blocks and leftover not in new_order:
+                new_order.append(leftover)
+        block_order = new_order
+    else:
+        # 放在页脚第一列，与 Shop / Customer Care / Company & Legal 并列同排（位于版权栏和支付图标上方）
+        block_order = [contact_block_key] + [key for key in block_order if key != contact_block_key]
     footer_sec["block_order"] = block_order
 
     section = "sections/sf-footer-contact.liquid"
@@ -461,8 +870,9 @@ def product_details(config):
     return dict(type="sf-product-details", settings=dict(heading=heading), blocks=blocks, block_order=list(blocks))
 
 
-def _default_product_tabs(confirmed, visual_system=None):
-    """Build a flagship full-width PDP tabbed info section grounded strictly in confirmed store facts."""
+def _default_product_tabs(confirmed, visual_system=None, category=None):
+    """Build a flagship full-width PDP tabbed info section grounded strictly in confirmed store facts
+    and automatically tailored to the store's product category."""
     from .delivery import format_value
     lang = _primary_language(confirmed)
     markets = facts.market_countries(confirmed)
@@ -513,11 +923,17 @@ def _default_product_tabs(confirmed, visual_system=None):
         ret_p = f"<p>{html.escape(' '.join(ret_bits))}</p>" if ret_bits else "<p>View full return conditions and refund timing in our Return & Refund Policy.</p>"
         brand_label = "Brand"
 
-    bg = (visual_system or {}).get("paper", "#faf8f3")
-    fg = (visual_system or {}).get("ink", "#1e2320")
+    pal = resolve_palette(visual_system) if isinstance(visual_system, dict) and {"paper", "ink", "accent", "on_accent"} <= visual_system.keys() else None
+    bg = pal["surface"] if pal else (visual_system or {}).get("paper", "#f2ede5")
+    fg = pal["ink"] if pal else (visual_system or {}).get("ink", "#1e2320")
+    mf_lines = ""
+    if category:
+        prof = category_profile(category)
+        if lang == "en":
+            mf_lines = "\n".join(f"{k}: {label}" for k, label in prof["spec_metafields"])
     blocks = {
         "tab_details": dict(type="description", settings=dict(title=t_details, fallback_body="")),
-        "tab_specs": dict(type="specs", settings=dict(title=t_specs, spec_lines="", metafield_keys="", show_brand=True, brand_label=brand_label, show_sku=True)),
+        "tab_specs": dict(type="specs", settings=dict(title=t_specs, spec_lines="", metafield_keys=mf_lines, show_brand=True, brand_label=brand_label, show_sku=True)),
         "tab_shipping": dict(type="shipping_returns", settings=dict(
             title=t_ship_tab, shipping_heading=h_ship, shipping_body=ship_p, shipping_link_label=l_ship,
             returns_heading=h_ret, returns_body=ret_p, returns_link_label=l_ret,
@@ -527,13 +943,14 @@ def _default_product_tabs(confirmed, visual_system=None):
                 blocks=blocks, block_order=list(blocks))
 
 
-def product_tabs_section(config, confirmed, visual_system=None):
+def product_tabs_section(config, confirmed, visual_system=None, category=None):
     if config is True or config is None:
-        return _default_product_tabs(confirmed, visual_system)
+        return _default_product_tabs(confirmed, visual_system, category=category)
     if not isinstance(config, dict):
         raise ValueError("商品详情 Tab 配置格式无效")
-    bg = config.get("background") or (visual_system or {}).get("paper", "#faf8f3")
-    fg = config.get("foreground") or (visual_system or {}).get("ink", "#1e2320")
+    pal = resolve_palette(visual_system) if isinstance(visual_system, dict) and {"paper", "ink", "accent", "on_accent"} <= visual_system.keys() else None
+    bg = config.get("background") or (pal["surface"] if pal else (visual_system or {}).get("paper", "#f2ede5"))
+    fg = config.get("foreground") or (pal["ink"] if pal else (visual_system or {}).get("ink", "#1e2320"))
     if contrast(bg, fg) < 4.5:
         raise ValueError("商品详情 Tab 区域文字与背景对比度低于 4.5")
     tabs = config.get("tabs")
@@ -624,16 +1041,26 @@ def build_product(store, source, options, confirmed, live):
     remove_stock_product_content(product, main)
     product_support(main, options, confirmed)
 
-    # 品牌独立站标准产品页：顶部右侧仅保留核心购买信息，把冗长详情移至下方全宽多 Tab 信息区
+    # 品牌独立站标准产品页：左 55% 洁净图库 / 右 45% 舒展核心购买区，把冗长详情移至下方全宽多 Tab 卡片区
     use_tabs = options.get("storefront") is True or "product_tabs" in options
     if use_tabs:
-        main.setdefault("settings", {}).setdefault("mobile_thumbnails", "show")
+        main_settings = main.setdefault("settings", {})
+        main_settings["mobile_thumbnails"] = "show"
+        media_size = options.get("product_media_size", "medium")
+        if media_size in {"small", "medium", "large"}:
+            main_settings["media_size"] = media_size
+        main_settings.setdefault("constrain_to_viewport", True)
+        main_settings.setdefault("media_fit", "contain")
+        main_settings.setdefault("enable_sticky_info", True)
         desc_keys = [k for k, blk in list(main["blocks"].items()) if blk.get("type") == "description"]
         for dk in desc_keys:
             del main["blocks"][dk]
             if dk in main["block_order"]:
                 main["block_order"].remove(dk)
-        tabs_section = product_tabs_section(options.get("product_tabs", True), confirmed, options.get("visual_system"))
+        tabs_section = product_tabs_section(
+            options.get("product_tabs", True), confirmed, options.get("visual_system"),
+            category=options.get("category") or (options.get("brief") or {}).get("category"),
+        )
         add_product_section(product, "sf_product_tabs", tabs_section, anchor)
         anchor = "sf_product_tabs"
 
@@ -691,10 +1118,18 @@ def build(store, base, blueprint):
             sections[f"sf{i}"] = hero_section(entry)
         elif role == "value_bar":
             sections[f"sf{i}"] = value_bar_section(entry)
+        elif role == "category_grid":
+            sections[f"sf{i}"] = category_grid_section(entry)
+        elif role == "feature_grid":
+            sections[f"sf{i}"] = feature_grid_section(entry)
         elif role == "compare":
             sections[f"sf{i}"] = compare_section(entry)
+        elif role == "lookbook":
+            sections[f"sf{i}"] = lookbook_section(entry)
         elif role == "faq_guide":
             sections[f"sf{i}"] = faq_guide_section(entry)
+        elif role == "newsletter":
+            sections[f"sf{i}"] = newsletter_section(entry)
         elif role == "collection":
             handle = entry["collection"]
             if not re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)*", handle):
@@ -720,7 +1155,7 @@ def build(store, base, blueprint):
         default_template: dump(build_product(store, base / default_template, blueprint, confirmed, live)),
     }
     if storefront:
-        files.update(build_footer(base, confirmed))
+        files.update(build_footer(base, confirmed, footer_columns=blueprint.get("footer_columns")))
     if "discovery" in blueprint:
         files.update(build_discovery(base, blueprint["discovery"], confirmed=confirmed,
                                      visual_system=blueprint.get("visual_system"),
@@ -785,12 +1220,14 @@ def build(store, base, blueprint):
     return manifest
 
 
-# CSS stacks use high-craft editorial / modern grotesk / serif pairings without external CDN fonts.
+# CSS stacks use high-craft editorial / modern grotesk / luxury serif pairings without external CDN fonts.
 FONT_STACKS = {
     "dawn-heading": "var(--font-heading-family)",
     "dawn-body": "var(--font-body-family)",
-    "editorial-serif": '"Iowan Old Style", "Palatino Linotype", Georgia, "Times New Roman", serif',
+    "editorial-serif": '"Iowan Old Style", "Palatino Linotype", "Book Antiqua", Georgia, serif',
+    "luxury-didot": '"Didot", "Bodoni MT", "Iowan Old Style", Georgia, serif',
     "modern-grotesk": '"Avenir Next", "Helvetica Neue", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif',
+    "geometric-sans": '"Futura", "Avenir Next", "Century Gothic", "Helvetica Neue", sans-serif',
     "warm-humanist": '"Optima", "Gill Sans", "Trebuchet MS", system-ui, sans-serif',
     "humanist-sans": '"Trebuchet MS", system-ui, sans-serif',
     "system-sans": '-apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif',
@@ -801,108 +1238,401 @@ def brand_styles(system):
     if not isinstance(system, dict):
         raise ValueError("蓝图需要视觉规范")
     try:
-        paper, ink, accent, on_accent = [system[key] for key in ("paper", "ink", "accent", "on_accent")]
+        pal = resolve_palette(system)
         heading, body = [FONT_STACKS[system[key]] for key in ("heading_font", "body_font")]
-        space = {"compact": "clamp(2.4rem, 4.5vw, 6.4rem)", "generous": "clamp(3.6rem, 7vw, 10rem)"}[system["spacing"]]
+        space = {"compact": "clamp(3rem, 5vw, 6.8rem)", "generous": "clamp(4.8rem, 7.6vw, 10.4rem)"}[system["spacing"]]
         radius = {"square": "0.2rem", "soft": "0.8rem", "pill": "999px"}[system["button_shape"]]
-        if contrast(paper, ink) < 4.5 or contrast(accent, on_accent) < 4.5:
-            raise ValueError("品牌规范的文字与底色对比度低于 4.5")
     except (KeyError, TypeError) as error:
         raise ValueError("请核对品牌颜色、字体、间距和按钮形状") from error
-    return f"""/* Selected storefront typography, flagship brand palette tokens, cards, PDP & compliant footer */
+
+    paper = pal["paper"]
+    surface = pal["surface"]
+    dark_surface = pal["dark_surface"]
+    on_dark = pal["on_dark"]
+    ink = pal["ink"]
+    accent = pal["accent"]
+    on_accent = pal["on_accent"]
+    accent2 = pal["accent_secondary"]
+    footer_tone = pal["footer_tone"]
+    ambient_effect = pal["ambient_effect"]
+
+    # Footer palette: default luxury dark anchor, or refined tonal/light surface
+    if footer_tone == "dark":
+        f_bg, f_fg, f_muted, f_border, f_hover = (
+            dark_surface,
+            on_dark,
+            f"color-mix(in srgb, {on_dark} 76%, transparent)",
+            f"color-mix(in srgb, {on_dark} 14%, transparent)",
+            accent2,
+        )
+    elif footer_tone == "tinted":
+        f_bg, f_fg, f_muted, f_border, f_hover = (
+            surface,
+            ink,
+            f"color-mix(in srgb, {ink} 78%, transparent)",
+            f"color-mix(in srgb, {ink} 12%, transparent)",
+            accent,
+        )
+    else:
+        f_bg, f_fg, f_muted, f_border, f_hover = (
+            paper,
+            ink,
+            f"color-mix(in srgb, {ink} 78%, transparent)",
+            f"color-mix(in srgb, {ink} 12%, transparent)",
+            accent,
+        )
+
+    # Pure-CSS flagship ambient background atmosphere for body/page sections (zero external image overhead)
+    if ambient_effect == "soft-mesh":
+        page_bg_css = (
+            f"radial-gradient(ellipse 68% 42% at 14% 8%, color-mix(in srgb, {accent2} 11%, transparent), transparent 64%), "
+            f"radial-gradient(ellipse 56% 40% at 88% 24%, color-mix(in srgb, {accent} 6%, transparent), transparent 68%), "
+            f"{paper}"
+        )
+    elif ambient_effect == "subtle-grain":
+        page_bg_css = (
+            f"repeating-linear-gradient(135deg, color-mix(in srgb, {ink} 1.6%, transparent) 0 1px, transparent 1px 14px), "
+            f"radial-gradient(ellipse 60% 44% at 85% 12%, color-mix(in srgb, {accent2} 9%, transparent), transparent 62%), "
+            f"{paper}"
+        )
+    elif ambient_effect == "editorial-glow":
+        page_bg_css = (
+            f"radial-gradient(ellipse 72% 45% at 82% 4%, color-mix(in srgb, {accent2} 10%, transparent), transparent 62%), "
+            f"{paper}"
+        )
+    else:
+        page_bg_css = paper
+
+    return f"""/* Shopify Store Factory V4 — World-Class Multi-Tone Brand Design System */
 :root {{
   --sf-brand-paper: {paper};
+  --sf-brand-surface: {surface};
+  --sf-brand-dark: {dark_surface};
+  --sf-brand-on-dark: {on_dark};
   --sf-brand-ink: {ink};
   --sf-brand-accent: {accent};
+  --sf-brand-accent-2: {accent2};
   --sf-brand-on-accent: {on_accent};
   --sf-btn-radius: {radius};
+  --sf-font-heading: {heading};
+  --sf-font-body: {body};
+  --font-heading-family: {heading};
+  --font-body-family: {body};
+  --grid-desktop-horizontal-spacing: 28px;
+  --grid-desktop-vertical-spacing: 36px;
+  --grid-mobile-horizontal-spacing: 14px;
+  --grid-mobile-vertical-spacing: 22px;
 }}
 
-body, .product__description, .rte {{
-  font-family: {body};
+/* Unified Global Canvas & Typography */
+body,
+body.gradient {{
+  font-family: var(--sf-font-body);
+  color: {ink};
+  background: {page_bg_css};
+  letter-spacing: 0.01em;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}}
+
+.product__description,
+.rte,
+button,
+input,
+select,
+textarea {{
+  font-family: var(--sf-font-body);
+}}
+
+h1, h2, .h0, .h1, .h2 {{
+  font-family: var(--sf-font-heading);
+  font-weight: 500;
+  letter-spacing: -0.025em;
   color: {ink};
 }}
 
-h1, h2, h3, .h0, .h1, .h2, .card__heading, .footer-block__heading {{
-  font-family: {heading};
-  letter-spacing: -0.02em;
+h3, h4, .h3, .h4 {{
+  font-family: var(--sf-font-body);
+  font-weight: 600;
+  letter-spacing: -0.012em;
 }}
 
-/* Refined Header & Navigation */
+/* Refined Top Announcement Bar (Rich Brand Contrast Anchor) */
+.utility-bar,
+.announcement-bar-section .utility-bar {{
+  background: {dark_surface} !important;
+  color: {on_dark} !important;
+  border-bottom: 1px solid color-mix(in srgb, {on_dark} 10%, transparent);
+}}
+
+.utility-bar .announcement-bar__message,
+.utility-bar .announcement-bar__message span,
+.utility-bar a {{
+  color: {on_dark} !important;
+  font-family: var(--sf-font-body);
+  font-size: 1.2rem;
+  font-weight: 500;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}}
+
+/* Glassmorphic Elevated Sticky Header */
+.section-header .header-wrapper,
 .header-wrapper {{
-  border-bottom: 1px solid rgba(20, 28, 24, 0.08);
-  background-color: #ffffff;
+  background-color: color-mix(in srgb, #ffffff 94%, {paper}) !important;
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  border-bottom: 1px solid color-mix(in srgb, {ink} 9%, transparent);
 }}
 
 .header__menu-item {{
-  font-size: 1.45rem;
+  font-family: var(--sf-font-body);
+  font-size: 1.42rem;
   font-weight: 500;
-  letter-spacing: 0.01em;
+  letter-spacing: 0.02em;
+  color: {ink};
 }}
 
-/* Flagship Product Cards (Homepage Featured Collection & Collection Grid) */
+.header__menu-item:hover,
+.header__active-menu-item {{
+  color: {accent};
+  text-underline-offset: 0.5rem;
+}}
+
+/* Flagship Featured Collection & Collection Grid Sections */
+.section-featured-collection .collection,
+.collection.page-width {{
+  padding-block: clamp(5.2rem, 7vw, 8.4rem);
+}}
+
+.collection__title .title {{
+  font-family: var(--sf-font-heading);
+  font-size: clamp(2.8rem, 3.6vw, 4.2rem);
+  font-weight: 500;
+  letter-spacing: -0.025em;
+  margin-bottom: 1.2rem;
+}}
+
+/* Luxury Product Cards (Clean Surface, Consistent Framing, Zero Cramped Serif Clutter) */
+.product-grid,
+.collection .product-grid {{
+  column-gap: 2.8rem;
+  row-gap: 3.8rem;
+}}
+
 .collection .card-wrapper,
 .product-grid .card-wrapper {{
-  transition: transform 0.24s ease;
+  transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1);
 }}
 
 .product-grid .card-wrapper:hover,
 .collection .card-wrapper:hover {{
-  transform: translateY(-3px);
+  transform: translateY(-4px);
+}}
+
+.product-grid .card,
+.collection .card {{
+  background: transparent;
+}}
+
+.product-grid .card__inner,
+.collection .card__inner {{
+  background-color: #ffffff;
+  border: 1px solid color-mix(in srgb, {ink} 8%, transparent);
+  border-radius: clamp(0.8rem, 1vw, 1.4rem);
+  overflow: hidden;
+  box-shadow: 0 6px 22px rgba(15, 20, 22, 0.04);
+  transition: box-shadow 0.28s ease, border-color 0.28s ease;
+}}
+
+.product-grid .card-wrapper:hover .card__inner,
+.collection .card-wrapper:hover .card__inner {{
+  border-color: color-mix(in srgb, {accent} 26%, transparent);
+  box-shadow: 0 18px 40px rgba(15, 20, 22, 0.1);
 }}
 
 .product-grid .card__media,
 .collection .card__media {{
-  background-color: {paper};
-  border-radius: clamp(0.6rem, 0.8vw, 1.2rem);
+  background-color: #ffffff;
+  border-radius: clamp(0.8rem, 1vw, 1.4rem);
   overflow: hidden;
 }}
 
-.product-grid .card__heading,
-.collection .card__heading {{
-  font-size: 1.62rem;
-  line-height: 1.32;
-  font-weight: 600;
+.product-grid .card__media img,
+.collection .card__media img {{
+  transition: transform 0.5s cubic-bezier(0.22, 1, 0.36, 1);
+}}
+
+.product-grid .card-wrapper:hover .card__media img,
+.collection .card-wrapper:hover .card__media img {{
+  transform: scale(1.035);
 }}
 
 .product-grid .card__information,
 .collection .card__information {{
-  padding-block: 1.6rem 1.2rem;
+  padding: 1.6rem 0.4rem 0.6rem;
+}}
+
+.product-grid .card__heading,
+.collection .card__heading {{
+  font-family: var(--sf-font-body);
+  font-size: 1.54rem;
+  line-height: 1.38;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  color: {ink};
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}}
+
+.product-grid .card__heading a,
+.collection .card__heading a {{
+  text-decoration: none;
+  color: inherit;
+}}
+
+.product-grid .card__heading a:hover,
+.collection .card__heading a:hover {{
+  color: {accent};
 }}
 
 .product-grid .price,
 .collection .price {{
-  font-size: 1.52rem;
+  margin-top: 0.65rem;
+  font-family: var(--sf-font-body);
+  font-size: 1.46rem;
   font-weight: 600;
   color: {accent};
 }}
 
-/* Refined Product Page Top Buy Box */
+/* Refined Collection Filter & Sort Bar (Facets) */
+.facets-wrapper {{
+  padding-block: 1.8rem 2.4rem;
+  margin-bottom: 1.6rem;
+  border-bottom: 1px solid color-mix(in srgb, {ink} 10%, transparent);
+}}
+
+.facets__heading,
+.facet-filters__label,
+.product-count__text {{
+  font-family: var(--sf-font-body);
+  font-size: 1.36rem;
+  color: color-mix(in srgb, {ink} 74%, transparent);
+}}
+
+.facets__summary,
+.facet-filters__sort {{
+  font-family: var(--sf-font-body);
+  font-size: 1.38rem;
+  font-weight: 500;
+  color: {ink};
+}}
+
+.collection__view-all a.button {{
+  border-radius: {radius};
+  background-color: transparent;
+  color: {ink};
+  border: 1px solid color-mix(in srgb, {ink} 32%, transparent);
+  min-height: 4.8rem;
+  padding-inline: 2.8rem;
+  font-family: var(--sf-font-body);
+  font-weight: 600;
+}}
+
+.collection__view-all a.button:hover {{
+  background-color: {accent};
+  border-color: {accent};
+  color: {on_accent};
+}}
+
+/* =========================================================
+   Clean Luxury Product Page (PDP) Buy-Box & Gallery
+   ========================================================= */
 .product__media-list .product__media {{
-  border-radius: clamp(0.6rem, 1vw, 1.2rem);
+  border-radius: clamp(0.9rem, 1.1vw, 1.4rem);
   overflow: hidden;
-  background-color: {paper};
+  background-color: #ffffff;
+  border: 1px solid color-mix(in srgb, {ink} 8%, transparent);
+}}
+
+.thumbnail-list .thumbnail {{
+  border-radius: 0.7rem;
+  overflow: hidden;
+  border: 1px solid color-mix(in srgb, {ink} 12%, transparent);
+  background-color: #ffffff;
+  transition: border-color 0.2s ease, transform 0.2s ease;
+}}
+
+.thumbnail-list .thumbnail[aria-current="true"] {{
+  border-color: {accent};
+  box-shadow: 0 0 0 1.5px {accent};
+}}
+
+.product__info-container > * + * {{
+  margin: 1.6rem 0;
+}}
+
+.product__info-container .product__text.caption-with-letter-spacing {{
+  font-family: var(--sf-font-body);
+  font-size: 1.15rem;
+  font-weight: 600;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: {accent};
+  margin-bottom: 0.6rem;
+}}
+
+.product__title {{
+  margin-bottom: 0.8rem;
 }}
 
 .product__title h1 {{
-  font-size: clamp(2.6rem, 3vw, 3.6rem);
-  line-height: 1.15;
+  font-family: var(--sf-font-heading);
+  font-size: clamp(2.2rem, 2.3vw, 2.85rem);
+  font-weight: 500;
+  line-height: 1.2;
+  letter-spacing: -0.022em;
+  color: {ink};
 }}
 
-.product-form .product-form__submit {{
-  background-color: {accent};
-  color: {on_accent};
-  border-radius: {radius};
-  min-height: 5.2rem;
+.product__info-container .price {{
+  padding-bottom: 1.6rem;
+  border-bottom: 1px solid color-mix(in srgb, {ink} 10%, transparent);
+}}
+
+.product__info-container .price .price-item {{
+  font-family: var(--sf-font-body);
+  font-size: 2rem;
   font-weight: 600;
-  letter-spacing: 0.02em;
-  border: 0;
-  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.1);
+  color: {ink};
 }}
 
-.product-form .product-form__submit::after,
-.product-form .product-form__submit::before {{
+.product-form__input .form__label {{
+  font-family: var(--sf-font-body);
+  font-size: 1.28rem;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: color-mix(in srgb, {ink} 72%, transparent);
+  margin-bottom: 0.9rem;
+}}
+
+.product-form__input--pill input[type='radio'] + label {{
+  font-family: var(--sf-font-body);
+  font-size: 1.38rem;
+  font-weight: 500;
+  padding: 0.9rem 1.8rem;
   border-radius: {radius};
+  border: 1px solid color-mix(in srgb, {ink} 20%, transparent);
+  background-color: #ffffff;
+  color: {ink};
+  transition: border-color 0.18s ease, background-color 0.18s ease, color 0.18s ease;
+}}
+
+.product-form__input--pill input[type='radio'] + label:hover {{
+  border-color: {accent};
 }}
 
 .product-form__input--pill input[type='radio']:checked + label {{
@@ -911,62 +1641,191 @@ h1, h2, h3, .h0, .h1, .h2, .card__heading, .footer-block__heading {{
   border-color: {accent};
 }}
 
+.product-form__quantity .quantity {{
+  border-radius: {radius};
+  background-color: #ffffff;
+  border: 1px solid color-mix(in srgb, {ink} 20%, transparent);
+}}
+
+.product-form__quantity .quantity::after,
+.product-form__quantity .quantity::before {{
+  border-radius: {radius};
+  box-shadow: none;
+}}
+
+.product-form .product-form__submit {{
+  background-color: {accent};
+  color: {on_accent};
+  border-radius: {radius};
+  min-height: 5.2rem;
+  font-family: var(--sf-font-body);
+  font-size: 1.52rem;
+  font-weight: 600;
+  letter-spacing: 0.025em;
+  border: 0;
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.12);
+  transition: transform 0.2s ease, box-shadow 0.2s ease, opacity 0.2s ease;
+}}
+
+.product-form .product-form__submit:hover {{
+  transform: translateY(-1px);
+  box-shadow: 0 14px 28px rgba(0, 0, 0, 0.18);
+}}
+
+.product-form .product-form__submit::after,
+.product-form .product-form__submit::before {{
+  border-radius: {radius};
+}}
+
+.shopify-payment-button__button {{
+  border-radius: {radius};
+  overflow: hidden;
+}}
+
+/* Flagship Slide-Out Cart Drawer & Related Products Harmony */
+.cart-drawer .drawer__inner {{
+  background-color: {paper};
+  color: {ink};
+  border-inline-start: 1px solid color-mix(in srgb, {ink} 10%, transparent);
+}}
+
+.cart-drawer .drawer__header {{
+  border-bottom: 1px solid color-mix(in srgb, {ink} 10%, transparent);
+}}
+
+.cart-drawer .drawer__heading {{
+  font-family: var(--sf-font-heading);
+  font-size: 2.2rem;
+  font-weight: 500;
+  color: {ink};
+}}
+
+.cart-drawer .cart__checkout-button {{
+  background-color: {accent};
+  color: {on_accent};
+  border-radius: {radius};
+  min-height: 5rem;
+  font-family: var(--sf-font-body);
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}}
+
+.related-products {{
+  padding-block: clamp(4.8rem, 6.5vw, 7.6rem);
+}}
+
+.related-products__heading {{
+  font-family: var(--sf-font-heading);
+  font-size: clamp(2.4rem, 3vw, 3.4rem);
+  font-weight: 500;
+  letter-spacing: -0.02em;
+  margin-bottom: 2.8rem;
+}}
+
 /* Editorial Story & Legacy Details */
 .sf-story .sf-story__content {{ padding-block: 0; }}
 .sf-story {{ padding-block: {space}; }}
 .sf-story .sf-story__link {{ border-radius: {radius}; }}
-.sf-story .sf-story__link:first-of-type {{
+.sf-story:not(.sf-story--tone-dark) .sf-story__link:first-of-type {{
   background-color: {accent};
   color: {on_accent};
   border-color: {accent};
 }}
 
-.sf-product-details__layout {{ color: {ink}; background-color: {paper}; }}
+.sf-product-details__layout {{ color: {ink}; background-color: {surface}; }}
 .sf-product-details__heading {{ color: inherit; }}
 
-/* GMC-Compliant Cohesive Brand Footer (No Raw Blue Links, Clean 4-Column Alignment) */
-.footer {{
-  background-color: {paper};
-  color: {ink};
-  border-top: 1px solid rgba(20, 28, 24, 0.1);
+/* =========================================================
+   GMC-Compliant 100% Unified 4-Column Luxury Brand Footer
+   (High-specificity selectors defeat section-footer.css loaded in <body>)
+   ========================================================= */
+footer.footer,
+footer.footer.gradient {{
+  background: {f_bg} !important;
+  color: {f_fg} !important;
+  border-top: 1px solid {f_border};
 }}
 
-.footer-block__heading {{
-  font-size: 1.55rem;
+footer.footer .footer__content-top {{
+  padding-block: clamp(4.8rem, 6.5vw, 7.2rem) clamp(3.6rem, 5vw, 5.2rem);
+}}
+
+footer.footer .footer-block__heading,
+footer.footer h2.footer-block__heading,
+footer.footer nav h2 {{
+  font-family: var(--sf-font-body) !important;
+  font-size: 1.24rem !important;
+  font-weight: 600 !important;
+  letter-spacing: 0.14em !important;
+  text-transform: uppercase !important;
+  line-height: 1.4 !important;
+  color: {f_fg} !important;
+  margin: 0 0 1.8rem !important;
+}}
+
+footer.footer .footer-block__details-content,
+footer.footer .footer-block__details-content p,
+footer.footer .footer-block__details-content li,
+footer.footer .footer-block__details-content a,
+footer.footer .footer-block__details-content .list-menu__item--link,
+footer.footer nav li a {{
+  font-family: var(--sf-font-body) !important;
+  font-size: 1.42rem !important;
+  font-weight: 400 !important;
+  line-height: 1.75 !important;
+  letter-spacing: 0.01em !important;
+  color: {f_muted} !important;
+  text-decoration: none !important;
+  opacity: 1 !important;
+}}
+
+footer.footer .footer-block__details-content p {{
+  margin: 0 0 0.7rem !important;
+}}
+
+footer.footer .footer-block__details-content strong {{
   font-weight: 600;
-  color: {ink};
-  margin-bottom: 1.6rem;
+  color: {f_fg};
 }}
 
-.footer-block__details-content,
-.footer-block__details-content p {{
-  font-size: 1.42rem;
-  line-height: 1.7;
-  color: {ink};
-  opacity: 0.88;
-  margin: 0 0 0.7rem;
+footer.footer .footer-block__details-content .list-menu__item--link,
+footer.footer nav li a {{
+  display: inline-block;
+  padding-block: 0.35rem;
+  min-height: 3.2rem;
+  transition: color 0.18s ease;
 }}
 
-.footer-block__details-content a,
-.footer .list-menu__item--link {{
-  color: {ink};
-  text-decoration: none;
-  text-underline-offset: 0.3rem;
+footer.footer .footer-block__details-content a:hover,
+footer.footer .footer-block__details-content .list-menu__item--link:hover,
+footer.footer nav li a:hover {{
+  color: {f_hover} !important;
+  text-decoration: underline !important;
+  text-underline-offset: 0.35rem !important;
 }}
 
-.footer-block__details-content a:hover,
-.footer .list-menu__item--link:hover {{
-  color: {accent};
-  text-decoration: underline;
+footer.footer .footer__content-bottom {{
+  border-top: 1px solid {f_border} !important;
+  padding-block: 2.4rem 3.2rem;
 }}
 
-.footer__content-bottom {{
-  border-top: 1px solid rgba(20, 28, 24, 0.1);
-  padding-top: 2.4rem;
+footer.footer .copyright__content,
+footer.footer .copyright__content a {{
+  font-family: var(--sf-font-body) !important;
+  font-size: 1.24rem !important;
+  color: {f_muted} !important;
 }}
 
 @media screen and (max-width: 749px) {{
-  .sf-story {{ padding-block: 3.6rem; }}
+  .sf-story {{ padding-block: 4.2rem; }}
+  .product-grid,
+  .collection .product-grid {{
+    column-gap: 1.4rem;
+    row-gap: 2.6rem;
+  }}
+  .product__title h1 {{
+    font-size: 2.3rem;
+  }}
 }}
 """
 
@@ -975,13 +1834,15 @@ def _collection_hero_section(options, confirmed, visual_system):
     lang = _primary_language(confirmed)
     home_label = {"fr": "Accueil", "de": "Startseite", "pl": "Strona główna"}.get(lang, "Home")
     cfg = options if isinstance(options, dict) else {}
-    bg = cfg.get("background") or (visual_system or {}).get("paper", "#f5f3ee")
-    fg = cfg.get("foreground") or (visual_system or {}).get("ink", "#1d2420")
+    pal = resolve_palette(visual_system) if isinstance(visual_system, dict) and {"paper", "ink", "accent", "on_accent"} <= visual_system.keys() else None
+    bg = cfg.get("background") or (pal["surface"] if pal else (visual_system or {}).get("paper", "#efe9df"))
+    fg = cfg.get("foreground") or (pal["ink"] if pal else (visual_system or {}).get("ink", "#1d2420"))
     if contrast(bg, fg) < 4.5:
         raise ValueError("分类页头图区文字与背景对比度低于 4.5")
     settings = dict(
         home_label=cfg.get("home_label") or home_label,
         eyebrow=cfg.get("eyebrow") or (confirmed.get("brand.display_name") or ""),
+        heading_override=cfg.get("heading_override", ""),
         fallback_description=f"<p>{html.escape(cfg['fallback_description'])}</p>" if cfg.get("fallback_description") else "",
         highlights=cfg.get("highlights", ""),
         show_count=bool(cfg.get("show_count", True)),
@@ -992,7 +1853,18 @@ def _collection_hero_section(options, confirmed, visual_system):
         if not SHOP_IMAGE.fullmatch(cfg["image"]):
             raise ValueError("分类页头图须通过 ImageGen 制作并上传至店铺文件")
         settings["image"] = cfg["image"]
-    return dict(type="sf-collection-hero", settings=settings)
+    blocks = {}
+    for i, pill in enumerate(cfg.get("pills", []) or []):
+        if not isinstance(pill, dict) or not str(pill.get("label", "")).strip() or not pill.get("url"):
+            raise ValueError("分类页快捷标签 pills 每项需提供 label 和店铺内 url")
+        blocks[f"pill{i}"] = dict(type="pill", settings=dict(label=pill["label"].strip(), link=local_link(pill["url"])))
+    if len(blocks) > 8:
+        raise ValueError("分类页快捷标签 pills 最多 8 项")
+    section = dict(type="sf-collection-hero", settings=settings)
+    if blocks:
+        section["blocks"] = blocks
+        section["block_order"] = list(blocks)
+    return section
 
 
 def build_discovery(base, options, confirmed=None, visual_system=None, collection_hero=None, storefront=False):

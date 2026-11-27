@@ -223,6 +223,19 @@ def _format_public_fact(value):
     return format_value(value)
 
 
+def _format_shipping_fee_summary(value, lang):
+    if isinstance(value, dict) and {"amount", "currency"} <= value.keys():
+        try:
+            amt = float(str(value["amount"]).replace(",", "."))
+        except (TypeError, ValueError):
+            amt = None
+        if amt == 0:
+            cur = str(value["currency"]).upper()
+            free_word = {"fr": "Gratuit", "de": "Kostenlos", "pl": "Darmowa"}.get(lang, "Free")
+            return f"{free_word} ($0 USD)" if (lang == "en" and cur == "USD") else f"{free_word} (0 {cur})"
+    return _format_public_fact(value)
+
+
 def summary_card_html(key, values, language):
     """Render an editorial At-a-Glance summary card grid at the top of key customer-service & policy pages
     grounded strictly in confirmed facts (uses div/span/strong so policy prose checks stay clean)."""
@@ -261,7 +274,7 @@ def summary_card_html(key, values, language):
         if "market.shipping.transit_days" in values:
             cards.append((labels["transit"], f"{_format_public_fact(values['market.shipping.transit_days'])} {labels['days_unit']}"))
         if "market.shipping.fee" in values:
-            cards.append((labels["fee"], _format_public_fact(values["market.shipping.fee"])))
+            cards.append((labels["fee"], _format_shipping_fee_summary(values["market.shipping.fee"], lang)))
     elif key == "returns":
         if "market.returns.window_days" in values:
             cards.append((labels["window"], f"{values['market.returns.window_days']} {labels['cal_days']}"))
@@ -338,9 +351,15 @@ def paragraphs_html(key, page, values, language="en"):
             raise ValueError(f"{context} 缺少经营事实占位引用 {', '.join(missing)}")
         rendered_paras = []
         for line in lines:
+            if re.search(r"[:;]\s*\Z", line):
+                raise ValueError(f"{context} 正文段落以冒号或分号悬空结尾（疑似漏贴列表或半句），请补全完整句段")
+            if re.match(r"^[a-z]", line):
+                raise ValueError(f"{context} 正文段落以小写字母开头（疑似截断残句），请补全主语和完整句子")
             rendered = TOKEN.sub(resolve, html.escape(line))
             if "{{" in rendered or "}}" in rendered:
                 raise ValueError(f"{context} 无法解析的事实引用")
+            # 自动清理因公司法定名自带句点（如 Inc. / Ltd.）拼接产生的双句点 ".."，保留省略号 "..."
+            rendered = re.sub(r"(?<!\.)\.\.(?!\.)", ".", rendered)
             rendered_paras.append(f"<p>{rendered}</p>")
         if key == "faq":
             open_attr = " open" if idx == 0 else ""
@@ -866,21 +885,36 @@ def auto_draft(store, country, *, market_path="", assortment="", evidence_ref=No
                               "Refund method: {{market.returns.refund_method}}."),
             }),
             "privacy": dict(title="Privacy Policy", handle="privacy-policy", nav=["footer"], sections={
-                "controller": sec("Data Controller", "{{company.legal_name}} operates this storefront and handles customer personal information responsibly. For privacy questions or requests, email {{company.support_email}}."),
-                "collection": sec("Information We Collect", "We collect the contact, shipping, billing, and order information you submit during checkout, account interactions, or customer support correspondence."),
-                "purposes": sec("How We Use Information", "We use your information strictly to process and fulfill orders, arrange shipping, communicate order updates, provide customer support, and help prevent fraudulent transactions."),
-                "sharing": sec("Trusted Service Providers", "We share only the minimum information required with Shopify, payment processors, and shipping carriers to complete and deliver your purchase."),
-                "cookies": sec("Cookies & Site Preferences", "Essential cookies maintain shopping cart contents, secure checkout sessions, and your privacy preferences."),
-                "retention": sec("Data Retention", "Order and billing records are retained only as long as necessary to provide after-sales support and meet applicable tax, legal, and accounting obligations."),
-                "rights": sec("Your Privacy Choices & Rights", "Depending on where you live, you may request access to, correction of, or deletion of your personal information at any time by contacting customer support."),
+                "controller": sec("Data Controller & Scope",
+                                  "{{company.legal_name}} operates {{brand.display_name}} and is responsible for handling customer personal information collected through this storefront.",
+                                  "This policy explains what information we collect, how we use and share it to fulfill your orders, and the privacy choices available to you. For any privacy request, email {{company.support_email}}."),
+                "collection": sec("Information We Collect",
+                                  "When you place an order, create an account, or contact our team, we collect identifiers and order records including your name, billing and shipping addresses, email address, phone number, purchased items, and customer support messages.",
+                                  "We also receive limited technical details automatically from your browser (such as device type, session identifiers, and basic security diagnostics) to keep checkout safe and functional. Payment card numbers are processed directly by encrypted payment providers and are never stored by our store."),
+                "purposes": sec("How We Use Your Information",
+                                "We use your information strictly to process payments, prepare and ship orders, send order and delivery notifications, handle returns or support inquiries, prevent fraudulent transactions, and meet applicable tax and legal obligations."),
+                "sharing": sec("Trusted Service Providers",
+                               "We do not sell your personal information. We share only the minimum details necessary with Shopify (our e-commerce platform), encrypted payment processors, and shipping carriers so your order can be completed and delivered."),
+                "cookies": sec("Cookies & Site Preferences",
+                               "Essential cookies keep items in your shopping cart, preserve secure checkout sessions, and remember your privacy preferences. You can manage browser cookie settings at any time, though disabling strictly necessary cookies may affect checkout."),
+                "retention": sec("Security & Data Retention",
+                                 "We apply HTTPS encryption and platform-level access controls to safeguard customer records. Order and transaction records are retained only as long as needed to support after-sales service and satisfy legal, tax, and accounting requirements."),
+                "rights": sec("Your Privacy Choices & Rights",
+                              "Depending on where you live, you may have the right to access, correct, update, or request deletion of your personal information, or appeal a privacy decision. Submit any request to {{company.support_email}}, and our team will respond promptly in accordance with applicable law."),
             }),
             "terms": dict(title="Terms of Service", handle="terms-of-service", nav=["footer"], sections={
-                "seller": sec("Store Operator", "This online store is operated by {{company.legal_name}}. For order, policy, or legal inquiries, contact {{company.support_email}}."),
-                "orders": sec("Orders & Confirmation", "After checkout, we send an order confirmation email summarizing your purchased items, shipping details, and total amount paid."),
-                "prices": sec("Pricing, Currency & Checkout Transparency", "All product prices, shipping fees, and applicable taxes are displayed clearly before you authorize payment at checkout."),
-                "delivery": sec("Shipping & Delays", "Order handling timelines, carrier estimates, and delay notifications follow our published Shipping Policy."),
-                "returns": sec("Returns & Refunds", "Return windows, item condition standards, return shipping responsibility, and refund processing follow our published Return & Refund Policy."),
-                "rights": sec("Defective Items & Consumer Rights", "If an item arrives damaged, defective, or incorrect, contact customer support for a replacement or full refund. Nothing in these terms limits any mandatory consumer rights under applicable law."),
+                "seller": sec("Store Operator & Agreement",
+                              "This online storefront ({{brand.display_name}}) is operated by {{company.legal_name}}, public contact address: {{company.public_contact_address}}. By browsing or placing an order, you agree to these terms. Questions may be sent to {{company.support_email}}."),
+                "orders": sec("Orders, Accuracy & Confirmation",
+                              "After you complete checkout, we send an email confirming the items ordered, delivery address, and total paid. Please review your shipping details carefully and contact support promptly if a correction is needed before dispatch."),
+                "prices": sec("Pricing, Currency & Checkout Transparency",
+                              "All product prices, shipping fees, and any applicable taxes are clearly displayed in your checkout summary before you authorize payment. We strive for accurate specifications, measurements, and product photography on every listing."),
+                "delivery": sec("Shipping Timelines & Delay Protections",
+                                "Order handling, carrier delivery estimates, and shipping fees follow our published Shipping Policy. If an unexpected delay prevents us from shipping within the stated timeframe, we will notify you with the option to approve a revised date or cancel the unshipped order for a full refund."),
+                "returns": sec("Returns, Exchanges & Refunds",
+                               "Return eligibility windows, item condition guidelines, return shipping responsibility, and refund processing timelines follow our published Return & Refund Policy."),
+                "rights": sec("Defective Items, Privacy & Consumer Rights",
+                              "If an item arrives damaged, defective, or different from your order, contact our support team for a replacement or full refund. Our Privacy Policy explains how personal information is handled, and nothing in these terms limits any mandatory consumer rights under applicable law."),
             }),
             "payment": dict(title="Payment Policy", handle="payment-policy", nav=["footer"], sections={
                 "methods": sec("Accepted Payment Methods", "We currently accept {{market.payment_methods}} at checkout. Available payment options are clearly displayed before you confirm your order."),

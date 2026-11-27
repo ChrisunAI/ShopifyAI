@@ -32,6 +32,7 @@ def parser():
         "phase": ["shop", "phase", "status", "actor", "input"],
         "research": ["shop", "input"], "source-report": ["shop", "input"], "domain": ["hostname"],
         "propose-shipping": ["origin", "market", "currency"],
+        "category-profile": ["category"],
         "listing-review": ["shop", "input"], "product-complete": ["shop", "input"],
         "catalog-check": ["shop"], "catalog-status": ["shop"], "goods": ["shop", "input"],
         "media-review": ["shop", "input"], "media-inspect": ["shop", "file"],
@@ -99,6 +100,8 @@ def run(args):
         return rules.domain_probe(args.hostname)
     if args.job == "propose-shipping":
         return rules.shipping_proposal(args.origin, args.market, args.currency)
+    if args.job == "category-profile":
+        return design.category_profile(args.category)
     store = Store(PRIVATE, args.shop)
     if args.job == "init":
         return state.initialize(store, args.primary, args.mode, args.shop_use)

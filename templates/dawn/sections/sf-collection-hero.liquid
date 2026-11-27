@@ -1,8 +1,9 @@
 {{ 'sf-sections.css' | asset_url | stylesheet_tag }}
 
 {%- assign banner_image = section.settings.image | default: collection.image -%}
+{%- assign display_title = section.settings.heading_override | default: collection.title -%}
 <section
-  class="sf-section sf-collection-hero{% if banner_image != blank %} sf-collection-hero--with-media{% endif %}"
+  class="sf-section sf-collection-hero sf-surface--ambient{% if banner_image != blank %} sf-collection-hero--with-media{% endif %}"
   style="--sf-bg: {{ section.settings.background }}; --sf-fg: {{ section.settings.foreground }};"
 >
   <div class="page-width sf-collection-hero__inner">
@@ -10,13 +11,13 @@
       <nav class="sf-breadcrumb" aria-label="Breadcrumb">
         <a href="{{ routes.root_url }}">{{ section.settings.home_label | default: 'Home' | escape }}</a>
         <span aria-hidden="true">/</span>
-        <span aria-current="page">{{ collection.title | escape }}</span>
+        <span aria-current="page">{{ display_title | escape }}</span>
       </nav>
       {%- if section.settings.eyebrow != blank -%}
         <p class="sf-collection-hero__eyebrow">{{ section.settings.eyebrow | escape }}</p>
       {%- endif -%}
       <div class="sf-collection-hero__title-row">
-        <h1 class="sf-collection-hero__title">{{ collection.title | escape }}</h1>
+        <h1 class="sf-collection-hero__title">{{ display_title | escape }}</h1>
         {%- if section.settings.show_count and collection.products_count != blank -%}
           <span class="sf-collection-hero__count">{{ collection.products_count }}</span>
         {%- endif -%}
@@ -26,19 +27,47 @@
       {%- elsif section.settings.fallback_description != blank -%}
         <div class="sf-collection-hero__desc rte">{{ section.settings.fallback_description }}</div>
       {%- endif -%}
+      {%- if section.blocks.size > 0 -%}
+        <nav class="sf-collection-pills" aria-label="Collection navigation">
+          {%- for block in section.blocks -%}
+            {%- if block.settings.label != blank and block.settings.link != blank -%}
+              {%- assign is_current = false -%}
+              {%- if request.path == block.settings.link -%}
+                {%- assign is_current = true -%}
+              {%- endif -%}
+              <a
+                class="sf-collection-pill{% if is_current %} sf-collection-pill--active{% endif %}"
+                href="{{ block.settings.link | escape }}"
+                {% if is_current %}aria-current="page"{% endif %}
+                {{ block.shopify_attributes }}
+              >
+                {{ block.settings.label | escape }}
+              </a>
+            {%- endif -%}
+          {%- endfor -%}
+        </nav>
+      {%- endif -%}
       {%- if section.settings.highlights != blank -%}
-        <p class="sf-collection-hero__highlights">{{ section.settings.highlights | escape }}</p>
+        {%- assign highlight_parts = section.settings.highlights | split: '·' -%}
+        <ul class="sf-collection-hero__highlights" role="list">
+          {%- for part in highlight_parts -%}
+            {%- assign trimmed = part | strip -%}
+            {%- if trimmed != blank -%}
+              <li>{{ trimmed | escape }}</li>
+            {%- endif -%}
+          {%- endfor -%}
+        </ul>
       {%- endif -%}
     </div>
     {%- if banner_image != blank -%}
       <div class="sf-collection-hero__media">
-        {%- assign col_alt = banner_image.alt | default: collection.title -%}
+        {%- assign col_alt = banner_image.alt | default: display_title -%}
         {{
           banner_image
           | image_url: width: 1200
           | image_tag:
             widths: '400, 720, 1080, 1200',
-            sizes: '(min-width: 990px) 42vw, 100vw',
+            sizes: '(min-width: 990px) 44vw, 100vw',
             loading: 'eager',
             alt: col_alt
         }}
@@ -54,13 +83,25 @@
   "settings": [
     { "type": "text", "id": "home_label", "label": "Home breadcrumb label", "default": "Home" },
     { "type": "text", "id": "eyebrow", "label": "Eyebrow label" },
+    { "type": "text", "id": "heading_override", "label": "Custom display heading (optional)" },
     { "type": "richtext", "id": "fallback_description", "label": "Fallback description (when collection has none)" },
-    { "type": "text", "id": "highlights", "label": "Collection promise strip" },
+    { "type": "text", "id": "highlights", "label": "Collection promise strip (separate with ·)" },
     { "type": "image_picker", "id": "image", "label": "Optional editorial banner image" },
     { "type": "checkbox", "id": "show_count", "label": "Show item count badge", "default": true },
-    { "type": "color", "id": "background", "label": "Background color", "default": "#f5f3ee" },
+    { "type": "color", "id": "background", "label": "Background color", "default": "#efe9df" },
     { "type": "color", "id": "foreground", "label": "Text color", "default": "#1d2420" }
   ],
+  "blocks": [
+    {
+      "type": "pill",
+      "name": "Category link pill",
+      "settings": [
+        { "type": "text", "id": "label", "label": "Label" },
+        { "type": "url", "id": "link", "label": "Destination" }
+      ]
+    }
+  ],
+  "max_blocks": 8,
   "presets": [{ "name": "Brand collection hero" }]
 }
 {% endschema %}

@@ -1,5 +1,5 @@
 {% doc %}
-  Displays a clean DTC trust & customer support strip directly beneath the purchase controls.
+  Displays a clean, balanced DTC trust & customer support strip directly beneath the purchase controls.
   The render call is stored in the product JSON template's Custom Liquid block.
 
   @param {string} [contact_handle] - Handle of the published customer support page.
@@ -21,7 +21,9 @@
   {%- if shipping.body != blank and shipping.url != blank and shipping.title != blank -%}
     <li>
       <a class="sf-product-support__link" href="{{ shipping.url | escape }}">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1 3h15v13H1z"/><path d="M16 8h4l3 3v5h-7V8z"/><circle cx="5.5" cy="18.5" r="2.5"/><circle cx="18.5" cy="18.5" r="2.5"/></svg>
+        <span class="sf-product-support__icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M1 3h15v13H1z"/><path d="M16 8h4l3 3v5h-7V8z"/><circle cx="5.5" cy="18.5" r="2.5"/><circle cx="18.5" cy="18.5" r="2.5"/></svg>
+        </span>
         <span>{{ shipping.title | escape }}</span>
       </a>
     </li>
@@ -29,7 +31,9 @@
   {%- if refunds.body != blank and refunds.url != blank and refunds.title != blank -%}
     <li>
       <a class="sf-product-support__link" href="{{ refunds.url | escape }}">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>
+        <span class="sf-product-support__icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>
+        </span>
         <span>{{ refunds.title | escape }}</span>
       </a>
     </li>
@@ -37,7 +41,9 @@
   {%- if published_at > 0 and published_at <= now_timestamp and contact_page.url != blank and contact_page.title != blank -%}
     <li>
       <a class="sf-product-support__link" href="{{ contact_page.url | escape }}">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/></svg>
+        <span class="sf-product-support__icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/></svg>
+        </span>
         <span>{{ contact_page.title | escape }}</span>
       </a>
     </li>
@@ -48,36 +54,77 @@
   {% style %}
     .sf-product-support {
       display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr));
-      gap: 0.8rem 1.4rem;
-      padding: 1.4rem 1.6rem;
-      margin: 1.6rem 0 0;
-      background: var(--sf-brand-paper, #f7f5f0);
-      border: 1px solid rgba(var(--color-foreground), .1);
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 0.8rem;
+      padding: 1.2rem;
+      margin: 2rem 0 0;
+      background: #ffffff;
+      border: 1px solid color-mix(in srgb, var(--sf-brand-ink, #1e2320) 11%, transparent);
       border-radius: var(--sf-btn-radius, 0.8rem);
       list-style: none;
     }
-    .sf-product-support li { min-width: 0; }
+    .sf-product-support li {
+      min-width: 0;
+      display: flex;
+    }
+    .sf-product-support li + li {
+      border-inline-start: 1px solid color-mix(in srgb, var(--sf-brand-ink, #1e2320) 9%, transparent);
+      padding-inline-start: 0.8rem;
+    }
     .sf-product-support__link {
-      display: inline-flex;
+      display: flex;
+      flex-direction: column;
       align-items: center;
-      gap: 0.7rem;
-      min-height: 36px;
-      color: inherit;
-      font-size: 1.35rem;
+      justify-content: center;
+      text-align: center;
+      width: 100%;
+      gap: 0.55rem;
+      padding: 0.4rem 0.2rem;
+      color: var(--sf-brand-ink, inherit);
+      font-family: var(--sf-font-body, inherit);
+      font-size: 1.22rem;
       font-weight: 500;
+      line-height: 1.3;
       text-decoration: none;
       overflow-wrap: anywhere;
+      transition: color 0.2s ease;
     }
     .sf-product-support__link:hover {
-      text-decoration: underline;
-      text-underline-offset: .3rem;
+      color: var(--sf-brand-accent, currentColor);
     }
-    .sf-product-support__link svg {
-      flex: 0 0 1.6rem;
-      width: 1.6rem;
-      height: 1.6rem;
-      opacity: 0.78;
+    .sf-product-support__icon {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 3rem;
+      height: 3rem;
+      border-radius: 999px;
+      background: color-mix(in srgb, var(--sf-brand-accent, #1f3328) 9%, transparent);
+      color: var(--sf-brand-accent, currentColor);
+    }
+    .sf-product-support__icon svg {
+      width: 1.55rem;
+      height: 1.55rem;
+    }
+    @media screen and (max-width: 479px) {
+      .sf-product-support {
+        grid-template-columns: minmax(0, 1fr);
+        gap: 0;
+        padding: 0.4rem 1.4rem;
+      }
+      .sf-product-support li + li {
+        border-inline-start: none;
+        border-top: 1px solid color-mix(in srgb, var(--sf-brand-ink, #1e2320) 9%, transparent);
+        padding-inline-start: 0;
+      }
+      .sf-product-support__link {
+        flex-direction: row;
+        justify-content: flex-start;
+        text-align: left;
+        gap: 1rem;
+        padding: 1rem 0;
+        font-size: 1.32rem;
+      }
     }
   {% endstyle %}
   <ul class="sf-product-support quick-add-hidden" role="list">{{ links }}</ul>

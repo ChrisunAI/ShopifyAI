@@ -3,54 +3,50 @@ name: sf-design
 description: 建站助手内部的首页 ImageGen 素材定制、Dawn 2.0 组件化装修、参考站重构与双端视觉验收。员工通过 sf-guide 进入。
 ---
 
-# 网站装修（TOP 级独立站视觉标准 + Dawn 2.0 旗舰组件库）
+# 网站装修（全品类旗舰 DTC 官网标准 + Dawn 2.0 完整组件库）
 
 仅在员工于 [品牌设计](../sf-brand/SKILL.md) 选定视觉方案（或提供参考网站 URL）后执行。参考站模式另见 [Dawn 与参考站手册](references/dawn.md)。
 
-## 1. 先建页面与导航（消除截图时的默认乱菜单和 404）
+## 1. 先建页面、商品系列与多品类导航（消除默认菜单、Products 标题和 404）
 
-- **高效衔接建议**：在推送 Dawn 草稿做最终双端截图前，先按 [页面与导航](../sf-pages/SKILL.md) 完成独立页面（About/Contact/FAQ/Payment/政策页）、内置政策同步及顶部/页脚导航菜单配置，这样草稿一推上去就是完整的真菜单、真页脚、零 404，也避免后期改页脚导致主题快照失效。
+- 在推送 Dawn 草稿前，先按 [页面与导航](../sf-pages/SKILL.md) 完成独立页面、内置政策同步及顶部/页脚原生菜单配置；
+- 按商品品类创建 **2–4 个有意义的 Shopify Collection**（如服饰的 Tops / Dresses / New Arrivals；3C 的 Chargers / Cables / Travel Kits；家居的 Blackout Curtains / Pleated Shades），彻底告别干瘪的默认 `"Products"` 列表页；当系列超过 1 个时，顶部 Header 菜单同步挂载核心主分类入口。
 
-## 2. 强制使用 ImageGen 定制杂志级全站视觉素材
+## 2. 强制使用 ImageGen 按本品类调性定制全站视觉素材
 
-- **首页 Hero 大图、Collection 分类页头图、品牌故事/场景大图、选购对比模块配图、测量/使用指南配图** 必须通过 Codex 内置 ImageGen 按选定品牌调性定制生成，并上传至 Shopify Files（`shopify://shop_images/...`）。ImageGen 原创图默认具备使用权，**无需索要版权证明**。
-- **视觉质感硬标准（对标欧美 TOP 品牌，每张必检）**：
-  - **Hero 首屏横幅（`16:9` 或 `21:9` 宽屏大片）**：必须是**真实自然光建筑/家居/生活场景大片**，真实融入本店代表产品，画面左侧留出呼吸负空间以便叠加清晰标题与 CTA 按钮；**严禁拼贴画、严禁浮空抠图、严禁廉价纯色背景**；
-  - **Collection 分类页头图（`16:10` 横版场景）**：为主要商品系列配一张呼应品牌色调的精致场景头图，彻底告别空白干瘪的默认分类页；
-  - **色彩温度与光影全站统一**：首页所有配图、分类图与商品图保持一致的色温和自然光质感；
-  - **绝对零文字乱码/零中文/零虚构认证贴片**：每张素材必须实际目视检查，不满意立刻重生成。
+- **Hero 大图、品类入口视觉卡片图（`sf-category-grid`）、Collection 分类页头图、深色品牌工艺大图、选购对比配图、Lookbook 生活方式场景图集（`sf-lookbook`）、指南配图** 必须通过 Codex 内置 ImageGen 按所选品类与多色阶品牌调性定制生成，并上传至 Shopify Files（`shopify://shop_images/...`）。ImageGen 原创图默认具备使用权，**无需索要版权证明**。
+- **素材硬标准（每张必检）**：严格契合该品类欧美头部官网摄影语言（服装重穿搭廓形与自然光、3C 重桌面工程美学、美妆重质地通透感、家居重建筑空间光影）；全站色温统一；**绝对零文字乱码 / 零中文 / 零虚构认证贴片 / 零假评价截图**。
 
-## 3. 使用 Dawn 2.0 旗舰组件库落地全站（首页 + 分类页 + 产品页 + 合规页脚）
+## 3. 使用 Dawn 2.0 完整 10 模块组件库落地全站（严禁手改 footer.liquid）
 
 - 确认店铺已有 Dawn 草稿主题（**绝不直接改动已发布的在线主题**）。
-- 通过 `factory.py dawn` 构建完整补丁（蓝图必须开启 `storefront: true`），自动落齐以下 **四大核心页面架构**：
-  1. **旗舰首页（`templates/index.json`）**：
-     - `sf-hero`（推荐 `layout: "full"` 全宽沉浸式首屏大片 + 胶囊 Eyebrow + 主副按钮 + `trust_note` 信任微条）
-     - `sf-value-bar`（紧贴首屏下方，自带极简线条图标的 3–4 项信任保障条）
-     - `featured-collection`（开启悬停切换第二张场景图 `show_secondary_image: true`，统一商品卡片画幅）
-     - `sf-compare-grid`（选购对比卡片，带角标胶囊、价格与原生 `product` 绑定）
-     - `sf-story`（品牌理念与场景故事）
-     - `sf-faq-guide`（选购/测量指南 + 卡片式折叠 FAQ）
-  2. **品牌级 Collection 分类页（`templates/collection.json`）**：
-     - 蓝图配置 `discovery`（推荐 `columns_desktop: 3` 或 `4`、`image_ratio: "square"`）与 **`collection_hero`**（品牌色调头图区 + 面包屑 + 商品数量徽章 + 有价值的系列介绍 + ImageGen 横版场景图 + 购物承诺条）；
-     - 网格自动开启 `show_secondary_image: true`（悬停展示使用场景图），告别简陋空列表！
-  3. **TOP 级产品页框架（`templates/product.json`）**：
-     - **顶部首屏**：左侧为统一 `1:1`/`4:5` 干净商品图库（`thumbnail_slider`，手机端显示缩略图）；右侧**仅保留高转化核心购买信息**（品牌名、商品标题、价格、变体选择、数量、加购/快捷结账按钮、带图标的 `sf-product-support` 配送/退货/客服信任条），**系统自动移除右侧原本臃肿挤在一起的长篇描述！**
-     - **下方全宽多 Tab 详情区（`sf-product-tabs`）**：在蓝图中配置 `product_tabs`（或在 `storefront: true` 时自动生成并可深度定制），为顾客提供清晰的横向 Tab 切换：
-       - Tab 1：**Product Details**（自动全宽精美排版渲染 `product.description`）
-       - Tab 2：**Specifications / What's Included**（双列参数规格表，支持自定义行或 `factory_details` 元字段）
-       - Tab 3：**Measuring, Fit & Care**（实用的尺寸测量/安装/护理指引）
-       - Tab 4：**Shipping & 30-Day Returns**（基于事实库的配送时效与退货双卡片 + 政策链接）
-       - Tab 5（可选）：**Product FAQ**（商品高频折叠问答）
-  4. **GMC 合规品牌同色系 4 列页脚（`sections/footer-group.json`）**：
-     - `factory.py dawn` 会**自动把「品牌名 + 对外经营法律主体（`company.legal_name`）+ 公开客服邮箱 + 电话 + 公开商业地址」作为第 1 列直接嵌入 Dawn 原生 Footer 导航列网格中**，与 `Shop` / `Customer Care` / `Company & Legal` **并列同排，位于支付图标与版权栏上方**，且自动继承品牌页脚配色与排版（**彻底杜绝主体信息掉在版权栏下方和丑陋的默认蓝色链接**！）。
-- **同步配齐全局细节**：
-  - 在 Dawn 主题设置（`settings_data.json` / Theme Customizer）配置所选 **Logo**、**Favicon**、**顶部 Announcement Bar（简短克制如免费配送/30天退货）**、Header/Footer 菜单绑定与支付图标开启；
-  - 清理所有默认残留（`Talk about your brand`、无效社媒 `#`、`Powered by Shopify`、空商品系列）。
+- 可先运行 `python3 scripts/factory.py category-profile <category>` 核对本品类的画幅比例（`portrait` vs `square`）、推荐首页模块组合与产品页 `factory_details` 规格字段。
+- 通过 `factory.py dawn` 构建完整补丁（蓝图必须开启 `storefront: true`），在 `brief.category` 填写真实品类，并落齐以下 **五大旗舰架构**：
+  1. **多色阶品牌视觉系统（`visual_system`）**：完整填写 `paper`、`surface`、`dark_surface`、`on_dark`、`ink`、`accent`、`on_accent`、`accent_secondary`、`heading_font`、`body_font`、`spacing: "generous"`、`button_shape`、`ambient_effect`、`footer_tone`（推荐 `"dark"`）。
+  2. **标准品牌电商首页（`templates/index.json`，推荐 7–9 个明暗交替模块）**：
+     - `sf-hero`（`layout: "full"`, `style_variant`）：**必须填齐 `eyebrow`、`heading`、`body`、主副 `links`、`trust_note`（`·` 分隔 3 项保障）**；
+     - `sf-value-bar`（纯白/极浅底，**3–4 项核心服务承诺**）；
+     - `sf-category-grid`（当店铺有 2+ 系列/场景时必配：全出血大图 + 底部优雅暗角 + 悬停缩放直达各系列）；
+     - `featured-collection`（开启 `show_secondary_image: true`，画幅按品类选用 `portrait` 或 `square`）；
+     - `sf-feature-grid`（核心产品力卖点矩阵 `pillars` / 性能数字 `metric` / 或 3–4 步使用流程 `steps`，按品类定制内容）；
+     - `sf-compare-grid`（选购/型号/款式对比卡，带悬浮角标、价格与原生 `product` 绑定）；
+     - **`sf-story`（至少一段深色品牌对比 `surface_tone: "dark"`、`background: dark_surface`、`foreground: on_dark` + 3 条工艺/材质 `highlights`）**；
+     - `sf-lookbook`（3–6 格杂志级不对称生活方式/穿搭场景画廊，可关联商品 `Shop look`，合规营造品牌氛围，严禁伪造假评价！）；
+     - `sf-faq-guide`（贴合本品类的选购/尺码/测量/使用指南 + 卡片式折叠 FAQ）；
+     - `sf-newsletter`（品牌级底部邮件订阅收口横幅，调用 Shopify 原生客户订阅表单，不编造虚假折扣码）。
+  3. **品牌级 Collection 分类页（`templates/collection.json`）**：
+     - 配置 `discovery`（`image_ratio` 按品类选 `portrait` 或 `square`）与 `collection_hero`（必须填 **`heading_override`** 替换 `"Products"`、配 `eyebrow`、`fallback_description`、**`pills` 快捷品类胶囊**、`highlights` 与 ImageGen 横版大片）。
+  4. **清爽高端、按品类定制的产品页（`templates/product.json`）**：
+     - 系统自动启用 **`media_size: "medium"`（55/45 舒展比例）**、`thumbnail_slider`、`mobile_thumbnails: "show"`，右侧仅留核心购区（短标题 + 价格 + 变体 + 数量 + 加购 + 3 列等宽 `sf-product-support`）；
+     - 下方 `sf-product-tabs`（白底卡片 + 胶囊 Tab 导航 + 手机端零截字）按品类配置专属 Tab（例如服装设 `Size, Fit & Care`、美妆设 `Ingredients & How to Use`、3C 设 `Compatibility & Setup`、家居设 `Measuring, Fit & Care`），并确保 `Specifications` Tab 自动读取本品类已写入的 `factory_details` 元字段 + 变体选项 + Brand + SKU！
+     - 如已有老店安装了真实评价 App Block，保留原位绝不破坏。
+  5. **100% 字体统一的原生 4 列旗舰页脚（`sections/footer-group.json`）**：
+     - **严禁手改 `sections/footer.liquid` 塞自定义 `<nav>`！** 在蓝图里配置 `footer_columns` 绑定 Shopify 后台 3 个原生页脚菜单（`Shop` / `Customer Care` / `Company & Legal`），系统自动将第 1 列经营主体/联系方式与 3 列原生菜单并列同排且字号/字重/链接样式 100% 统一。
+- **同步配齐 Dawn `settings_data.json` 高转化电商全局设置**：
+  - 配置 **Logo**、**Favicon**、**顶部 Announcement Bar**、**开启侧滑抽屉购物车（`cart_type: "drawer"`）**、`spacing_grid_horizontal: 28`、`spacing_grid_vertical: 36`、Header 菜单绑定与支付图标开启；清理所有默认占位残留。
 
-## 4. 推送草稿、四维实拍质检与记录确认 B
+## 4. 推送草稿、全维双端实拍质检与记录确认 B
 
-- 使用 Shopify CLI 运行 `shopify theme check` 验证零新增报错，推送到未发布 Dawn 草稿主题（备份原草稿）。
-- 实际打开草稿的 **① 首页、② Collection 分类页、③ 代表商品页（含下方 Tabs 切换实测）、④ 页脚与关键独立页（About / 折叠 FAQ）**，分别截取 **1440px 桌面端** 与 **390px 移动端** 完整页面图，按 TOP 独立站审美目视把关：
-  - 若 Hero 仍有纯色死板感、产品页左侧图拉长变形、Footer 主体落到版权下方、或页面显得空洞廉价，**必须主动迭代优化到位后再往下走！**
-- 将最终草稿编号、蓝图和 4 张双端实拍图落盘为 `design/selection.json` 并完成 **B** 绑定，确认 [页面与导航](../sf-pages/SKILL.md) 已全部同步后，进入 [全站检查](../sf-qa/SKILL.md)。
+- 运行 `shopify theme check` 验证零新增报错，推送到未发布 Dawn 草稿主题（备份原草稿）。
+- 打开草稿的 **① 首页（检查 7–9 个模块的明暗节奏、Lookbook 与底部订阅）、② Collection 分类页、③ 代表商品页（含 Tabs 切换、Specs 参数与侧滑购物车）、④ 页脚与独立页**，截取 **1440px 桌面端** 与 **390px 移动端** 全页图严格目视验收：
+  - 不满意立即主动迭代，直到达到该品类世界级品牌官网水准后再记录 `design/selection.json` 并完成 **B** 绑定。

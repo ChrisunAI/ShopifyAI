@@ -207,8 +207,12 @@ export async function auditStorefront(browser, baseUrl, output, { pages = DEFAUL
         const footerBlocks = footerEl ? [...footerEl.querySelectorAll('.footer-block')] : [];
         const footerHasContactInBlocks = footerBlocks.some((blk) => /mailto:|tel:/.test(blk.innerHTML) || /@/.test(blk.innerText || ''));
         const contactOutsideFooter = Boolean(document.querySelector('.sf-footer-contact') && !document.querySelector('footer .sf-footer-contact'));
+        const footerHeadingSizes = footerEl ? [...footerEl.querySelectorAll('.footer-block__heading, nav h2')].map((el) => parseFloat(getComputedStyle(el).fontSize)).filter(Boolean) : [];
+        const footerLinkSizes = footerEl ? [...footerEl.querySelectorAll('.footer-block__details-content p, .footer-block__details-content a, nav li a')].map((el) => parseFloat(getComputedStyle(el).fontSize)).filter(Boolean) : [];
+        const spread = (arr) => (arr.length > 1 ? Math.max(...arr) - Math.min(...arr) : 0);
+        const footerFontMismatch = spread(footerHeadingSizes) > 1.5 || spread(footerLinkSizes) > 1.5;
         const productLinks = [...document.querySelectorAll('a[href*="/products/"]')].map((a) => new URL(a.href).pathname);
-        return { overflow, hasCjk, text, brokenImgs, deadHashLinks, hasFavicon, footerHasContactInBlocks, contactOutsideFooter, productLinks, title: document.title, h1: document.querySelector('h1')?.innerText?.trim() || '', nav };
+        return { overflow, hasCjk, text, brokenImgs, deadHashLinks, hasFavicon, footerHasContactInBlocks, contactOutsideFooter, footerFontMismatch, productLinks, title: document.title, h1: document.querySelector('h1')?.innerText?.trim() || '', nav };
       });
       await page.screenshot({ path: path.join(output, `home-${width}.png`), fullPage: true, timeout: 20000 });
       const leaked = checkForbidden(metrics.text);
@@ -249,6 +253,7 @@ export async function auditStorefront(browser, baseUrl, output, { pages = DEFAUL
       if (width === 1440 && metrics.deadHashLinks.length) results.issues.push({ severity: 'P1', area: 'navigation', reason: `页眉/页脚存在无效空链接 (#)：${metrics.deadHashLinks.slice(0, 5).join(', ')}` });
       if (width === 1440 && metrics.contactOutsideFooter) results.issues.push({ severity: 'P1', area: 'footer', reason: '页脚经营主体与联系方式落在版权栏外部，应与页脚导航栏并列同排展示' });
       if (width === 1440 && !metrics.footerHasContactInBlocks) results.issues.push({ severity: 'P1', area: 'footer', reason: '页脚导航列区域未检测到公开联系方式（邮箱/电话/地址）' });
+      if (width === 1440 && metrics.footerFontMismatch) results.issues.push({ severity: 'P1', area: 'footer', reason: '页脚各列标题或链接字体大小不一致，请使用原生 footer_columns 并统一页脚样式' });
       if (width === 1440 && !metrics.hasFavicon) results.issues.push({ severity: 'P2', area: 'brand', reason: '未检测到浏览器 Favicon 图标' });
       if (leaked.length) results.issues.push({ severity: 'P0', area: `home-${width}`, reason: `疑似泄露后台注册主体或敏感词：${leaked.join(', ')}` });
     }
@@ -309,8 +314,15 @@ export async function auditStorefront(browser, baseUrl, output, { pages = DEFAUL
           const hasTabs = Boolean(mainEl.querySelector('.sf-pdp-tabs, [role="tablist"]'));
           const hasCompareAt = Boolean(mainEl.querySelector('.price__sale s.price-item--regular, .price--on-sale'));
           const addBtn = mainEl.querySelector('button[name="add"], .product-form__submit');
+          const h1El = mainEl.querySelector('.product__title h1, h1');
+          const h1Text = (h1El?.innerText || '').trim();
+          const h1Style = h1El ? getComputedStyle(h1El) : null;
+          const h1LineHeight = h1Style ? (parseFloat(h1Style.lineHeight) || parseFloat(h1Style.fontSize) * 1.25) : 0;
+          const h1Lines = h1El && h1LineHeight ? Math.round(h1El.getBoundingClientRect().height / h1LineHeight) : 0;
           return {
             title: document.title,
+            h1Text,
+            h1Lines,
             textLength: text.length,
             hasCjk: /[\u4e00-\u9fff\u3400-\u4dbf]/.test(text),
             brokenImgs,
@@ -321,12 +333,13 @@ export async function auditStorefront(browser, baseUrl, output, { pages = DEFAUL
           };
         });
         const leaked = checkForbidden(info.text);
-        results.products.push({ path: prodPath, url: stripQuery(page.url()), status, title: info.title, has_cjk: info.hasCjk, has_tabs: info.hasTabs, has_compare_at_price: info.hasCompareAt, broken_images: info.brokenImgs, add_button_disabled: info.addButtonDisabled });
+        results.products.push({ path: prodPath, url: stripQuery(page.url()), status, title: info.title, h1_text: info.h1Text, h1_lines: info.h1Lines, has_cjk: info.hasCjk, has_tabs: info.hasTabs, has_compare_at_price: info.hasCompareAt, broken_images: info.brokenImgs, add_button_disabled: info.addButtonDisabled });
         if (status !== 200) results.issues.push({ severity: 'P1', area: prodPath, reason: `商品页不可访问 HTTP ${status}` });
         if (info.brokenImgs.length) results.issues.push({ severity: 'P1', area: prodPath, reason: `商品页存在破图 (${info.brokenImgs.length})` });
         if (!allowCjk && info.hasCjk) results.issues.push({ severity: 'P1', area: prodPath, reason: '非中文站点商品页检测到中文残留字符' });
         if (leaked.length) results.issues.push({ severity: 'P0', area: prodPath, reason: `商品页泄露后台注册主体：${leaked.join(', ')}` });
         if (status === 200 && !info.hasTabs) results.issues.push({ severity: 'P2', area: prodPath, reason: '商品页下方未使用品牌级多 Tab 详情区（sf-product-tabs）' });
+        if (status === 200 && (info.h1Lines > 2 || (!allowCjk && info.h1Text.length > 58))) results.issues.push({ severity: 'P2', area: prodPath, reason: `站内商品标题偏长或桌面端折行超过 2 行（${info.h1Lines} 行 / ${info.h1Text.length} 字符），建议精简站内 title 并将关键词放入 seo_title` });
         if (info.hasCompareAt) results.issues.push({ severity: 'P2', area: prodPath, reason: '商品页存在划线原价，请核实是否具有真实历史销售依据以免触发 GMC 虚假促销' });
       } catch (err) {
         results.products.push({ path: prodPath, url: stripQuery(target), status: 0, error: String(err.message || err) });

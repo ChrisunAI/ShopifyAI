@@ -1,6 +1,10 @@
 {{ 'sf-story.css' | asset_url | stylesheet_tag }}
 
-<section class="sf-story sf-story--{{ section.settings.layout }}" style="--sf-bg: {{ section.settings.background }}; --sf-ink: {{ section.settings.foreground }};">
+{%- assign tone_class = section.settings.surface_tone | default: 'auto' -%}
+<section
+  class="sf-story sf-story--{{ section.settings.layout }} sf-story--tone-{{ tone_class }}"
+  style="--sf-bg: {{ section.settings.background }}; --sf-ink: {{ section.settings.foreground }};"
+>
   <div class="sf-story__inner page-width">
     <div class="sf-story__content">
       {%- if section.settings.eyebrow != blank -%}
@@ -14,13 +18,27 @@
         {%- endif -%}
       {%- endif -%}
       {%- if section.settings.body != blank -%}<div class="sf-story__copy">{{ section.settings.body }}</div>{%- endif -%}
+      {%- if section.settings.highlights != blank -%}
+        {%- assign highlight_lines = section.settings.highlights | newline_to_br | split: '<br />' -%}
+        <ul class="sf-story__highlights" role="list">
+          {%- for line in highlight_lines -%}
+            {%- assign item = line | strip -%}
+            {%- if item != blank -%}
+              <li>
+                <span class="sf-story__check" aria-hidden="true">&#10003;</span>
+                <span>{{ item | escape }}</span>
+              </li>
+            {%- endif -%}
+          {%- endfor -%}
+        </ul>
+      {%- endif -%}
       {%- if section.blocks.size > 0 -%}
         <div class="sf-story__actions">
           {%- for block in section.blocks -%}
             {%- if block.settings.label != blank and block.settings.link != blank -%}
               <a class="sf-story__link" href="{{ block.settings.link | escape }}" {{ block.shopify_attributes }}>
                 <span>{{ block.settings.label | escape }}</span>
-                <span aria-hidden="true">&#8594;</span>
+                <span class="sf-story__arrow" aria-hidden="true">&#8594;</span>
               </a>
             {%- endif -%}
           {%- endfor -%}
@@ -46,6 +64,7 @@
     { "type": "text", "id": "eyebrow", "label": "Eyebrow label" },
     { "type": "text", "id": "heading", "label": "Heading" },
     { "type": "richtext", "id": "body", "label": "Description" },
+    { "type": "textarea", "id": "highlights", "label": "Key craft highlights (one per line)" },
     { "type": "image_picker", "id": "image", "label": "Store image" },
     {
       "type": "select",
@@ -57,6 +76,17 @@
         { "value": "stack", "label": "Stacked" },
         { "value": "grid", "label": "Editorial" },
         { "value": "image-first", "label": "Image first" }
+      ]
+    },
+    {
+      "type": "select",
+      "id": "surface_tone",
+      "label": "Surface contrast style",
+      "default": "auto",
+      "options": [
+        { "value": "auto", "label": "Standard" },
+        { "value": "dark", "label": "Deep brand contrast" },
+        { "value": "tinted", "label": "Soft tinted editorial" }
       ]
     },
     { "type": "color", "id": "background", "label": "Background", "default": "#f7f5ee" },

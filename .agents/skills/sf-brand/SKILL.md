@@ -3,36 +3,51 @@ name: sf-brand
 description: 建站助手内部的品牌命名、ImageGen Logo 设计与网站多版本视觉提案。员工通过 sf-guide 进入。
 ---
 
-# 品牌设计与旗舰级多版本视觉提案（对标 TOP 独立站审美）
+# 品牌设计与世界级全品类视觉提案（按产品品类自适应对标 TOP 100 独立站）
 
-核心原则：**绝对不允许跳过设计提案直接动手改主题，也绝对不允许做出“纯色死板方块 + 生硬系统字体 + 模板拼接”的廉价垃圾站！** 必须对标欧美同品类 TOP 100 头部 DTC 品牌（如 Brooklinen、Parachute、Casper、Allbirds、Material 等高质感独立站），拿出 **2–3 套真正具有品牌调性且差异明显的完整设计方案** 让员工看图做选择题。
+核心原则：**严禁千站一面套用“单调米黄家居模板”！** 必须先识别本店的真实**产品品类**（运行 `python3 scripts/factory.py category-profile <category>` 获取推荐美学方向、字体、画幅比例与首页模块编排），对标该品类欧美 TOP 100 旗舰 DTC 官网，输出 **2–3 套有鲜明品牌灵魂、多色阶层次分明且差异明显的完整设计方案** 让员工看图做选择题。
 
 ## 1. 品牌名与 Logo 设计（ImageGen）
 
 - 已有品牌名直接使用；无名称时给 3–5 个地道候选并做初步冲突筛查。
-- 使用 Codex 内置 **ImageGen** 设计 **2–3 个极简高级的品牌 Logo 方向**（检查拼写、字距、留白、页眉清晰度与 Favicon 方形图标适配），保存高清原件。ImageGen 原创 Logo 默认具备使用权，**无需索要授权证明**。
+- 使用 Codex 内置 **ImageGen** 设计 **2–3 个极简高级的品牌 Logo 方向**（检查拼写、字距、留白、页眉清晰度、深浅底适配与 Favicon 方形图标），保存高清原件。ImageGen 原创 Logo 默认具备使用权，**无需索要授权证明**。
 
-## 2. 品牌视觉美学硬红线（严禁廉价模板感）
+## 2. 八大跨境核心品类自适应设计矩阵（绝不套错风格！）
 
-每套方案都必须遵循以下 TOP 级独立站设计标准：
-- **Hero 首屏必须有大片质感**：**优先采用全宽沉浸式场景大图（`layout: "full"`）**，用 ImageGen 创作电影级自然光室内/生活方式大片（构图左侧或下方预留自然负空间供排版，自动叠加丝滑渐变暗角衬托文字），搭配精致胶囊 Eyebrow、大气标题、带箭头主按钮与微信任条（如 `Free U.S. Shipping · 30-Day Returns · No-Drill Install`）；若采用 `split` 分栏，也必须使用柔和高级浅底与杂志级留白，**严禁做大块死板深蓝色/黑灰色纯色块硬拼一张小图**！
-- **排版与圆角克制精致**：优先选用有品牌气质的字体组合（如 `editorial-serif` 搭配 `modern-grotesk` / `warm-humanist`，绝不千篇一律用死板的 `system-sans` + `compact` + `square`）；推荐 `spacing: "generous"` 与 `button_shape: "soft"` 或 `"pill"`。
-- **首页视觉节奏合理**：推荐黄金结构：**① 全宽旗舰 Hero → ② 轻盈带图标信任保障条（紧贴 Hero 下方，绝不要丑陋地塞到页脚上方！） → ③ 精选在售商品网格（支持悬停切换场景图） → ④ 场景/款式选购对比卡片（带标签胶囊与价格） → ⑤ 品牌工艺/使用场景故事 → ⑥ 测量/选购指南 + 卡片式折叠 FAQ → ⑦ 品牌同色系 4 列合规页脚（品牌与经营主体/联系信息与导航栏并列同排，在版权栏上方！）**。
-- **全站页面风格统一**：提案中需同时说明 **首页、Collection 分类页（带品牌头图与筛选）、产品页（顶部左图右核心购区 + 下方全宽多 Tab 详情区）、以及独立页/折叠 FAQ** 的整体调性统一方案。
+开始构思视觉提案前，先按本店品类锁定专属对标审美、主图比例与首页模块重心：
 
-## 3. 输出 2–3 套完整方案并落盘（`design-proposals`）
+| 产品品类 | 对标 TOP 品牌 | 推荐美学与多色阶方向 | 字体搭配 | 商品画幅 | 首页核心内容模块重点 |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| **家居软装 / 窗帘家纺** (`home` / `window-coverings`) | Brooklinen, Parachute, Barn & Willow | 暖象牙/亚麻主底 + 暖石次底 + 深酒棕/深松绿对比区 + 哑光金点缀 | `editorial-serif` + `modern-grotesk` | `square` (1:1) | 场景/光效对比卡 + 3步安装流程 + 空间 Lookbook + 测量指南 FAQ |
+| **服装 / 鞋靴 / 箱包** (`apparel`) | Everlane, COS, Reformation, Vuori | 高留白画廊风：冷白/暖白主底 + 淡石次底 + 深炭黑对比区 + 柔沙/赤陶点缀 | `luxury-didot` + `modern-grotesk` | `portrait` (4:5) | 品类导航大图（上装/下装/外套）+ 穿搭 Lookbook 画廊 + 面料工艺深色区 + 尺码版型 FAQ |
+| **3C 数码 / 智能硬件** (`electronics`) | Apple, Peak Design, Anker, Keychron | 精密工程极简风：科技纯白/浅冷灰 + 银灰次底 + 深曜石黑对比区 + 钴蓝/电光橙强调色 | `geometric-sans` + `modern-grotesk` | `square` (1:1) | 核心性能数字卖点矩阵（`feature_grid` metric）+ 型号对比卡 + 深色工程拆解故事 + 兼容性 FAQ |
+| **美妆 / 护肤 / 个护** (`beauty`) | Aesop, Glossier, Summer Fridays, Rhode | 通透疗愈美学：奶白/柔雾米主底 + 浅陶土/鼠尾草次底 + 深琥珀/深橄榄对比区 + 柔和金点缀 | `editorial-serif` + `warm-humanist` | `square` (1:1) | 3步护肤 Routine（`feature_grid` steps）+ 核心成分故事 + 肤质选购对比 + 使用指南 FAQ |
+| **厨具 / 餐具 / 咖啡** (`kitchen`) | Material Kitchen, Fellow, Our Place | 现代质感厨房风：陶土暖白 + 燕麦灰次底 + 深铸铁黑/深松绿对比区 + 暖铜/赤陶点缀 | `editorial-serif` + `modern-grotesk` | `square` (1:1) | 按器型分类入口 + 材质耐用亮点 + 餐桌烹饪场景画廊 + 炉灶兼容与养护 FAQ |
+| **宠物用品** (`pet`) | Wild One, Fable Pets, Tuft + Paw | 温暖友好现代风：暖沙白 + 浅鼠尾草/奶油次底 + 深森绿/深海蓝对比区 + 暖杏橙点缀 | `warm-humanist` + `modern-grotesk` | `square` (1:1) | 按场景分类（出行/居家/玩耍）+ 安全耐用卖点 + 宠物生活画廊 + 体重选码 FAQ |
+| **户外露营 / 运动** (`outdoor`) | Yeti, Bellroy, Tracksmith, Cotopaxi | 硬朗机能自然风：岩石浅灰/卡其 + 浅苔灰次底 + 深松炭/深海蓝对比区 + 信号橙/森绿强调色 | `geometric-sans` + `modern-grotesk` | `square` (1:1) | 场景装备入口 + 轻量化/防水硬核参数卖点 + 户外实景画廊 + 场景选配 FAQ |
+| **珠宝首饰 / 轻奢配饰** (`jewelry`) | Mejuri, Missoma, Monica Vinader | 轻奢精品画廊风：珍珠白/香槟浅底 + 丝绸灰次底 + 深黑曜石/深祖母绿对比区 + 香槟金点缀 | `luxury-didot` + `modern-grotesk` | `portrait` (4:5) | 品类画廊（项链/耳饰/戒指）+ 叠戴 Lookbook + 材质防氧化工艺区 + 尺寸与礼盒 FAQ |
 
-先调用 `factory.py design-proposals SHOP proposals.json` 落盘，再以直观中文卡片向员工展示 **方案 1 / 方案 2 / 方案 3**，每套方案必须包含：
-1. **对标气质、配色板与字体**：主底色（柔和温润或清透中性）/ 文字色 / 品牌强调色（对比度 ≥ 4.5）及标题/正文字体搭配。
-2. **Logo 搭配方向**：对应哪一款 ImageGen Logo 与 Favicon。
-3. **首页逐模块结构清单（从上到下，至少 6 个模块）**：写清每个模块名称、展示内容、ImageGen 定制大片方案与跳转路径，以及 Collection 页和产品页 Tab 结构。
-4. **高清视觉预览图**：产出各方案的首页视觉预览图，让零基础员工一眼看懂品牌高级感与方案差异。
+## 3. 世界级旗舰独立站视觉美学硬红线
 
-## 4. 请员工做选择题（决策点 B）
+每套提案都必须包含：
+1. **完整 8 色阶 + 氛围配置**：`paper`（主画布）、`surface`（次底）、`dark_surface` & `on_dark`（深色品牌对比区与深色页脚）、`ink`、`accent` & `on_accent`、`accent_secondary`（第二点缀色）、`ambient_effect`（`editorial-glow` / `soft-mesh` / `subtle-grain`）、`footer_tone`（推荐 `"dark"`）。**严禁全页单调同色！**
+2. **完整标准品牌电商首页 8–10 段黄金结构（按品类灵活选配，拒绝缺项，绝不造假评论）**：
+   - ① 深色顶部公告栏 + 磨砂悬浮页眉（多品类动态菜单）+ **侧滑抽屉购物车**
+   - ② 旗舰全宽 Hero 大片（`sf-hero`，完整 Eyebrow + 标题 + 副文案 + 主副 CTA + 3 项信任微条）
+   - ③ 建筑感 3–4 项信任保障条（`sf-value-bar`）
+   - ④ **品类/系列视觉入口矩阵**（`sf-category-grid`，多系列店必配）+ 精选在售商品网格（`featured-collection`，支持悬停切场景图）
+   - ⑤ **核心产品力卖点矩阵 / 3 步上手流程**（`sf-feature-grid`）或 场景/款式对比卡（`sf-compare-grid`）
+   - ⑥ **深色品牌反差工艺/理念大片区**（`sf-story`, `surface_tone: "dark"` + 3 条 `highlights`）
+   - ⑦ **生活方式场景画廊 / Lookbook**（`sf-lookbook`，4–6 格真实生活摄影 + 直达商品，合规建立高级感，绝不伪造假五星评价！）
+   - ⑧ **品类专属选购/尺码/测量指南 + 卡片折叠 FAQ**（`sf-faq-guide`）
+   - ⑨ **底部品牌邮件订阅收口横幅**（`sf-newsletter`，真实 Shopify 客户订阅表单，无假折扣）
+   - ⑩ **字体 100% 统一的原生 4 列旗舰页脚**（经营主体/联系 + Shop + Customer Care + Company & Legal）
 
-- 向员工明确给出选项：
-  - `回复 1`：选择方案 1
-  - `回复 2`：选择方案 2
-  - `回复 3`：选择方案 3
-  - `补充选项`：也可回复「选方案 X，把第 X 个模块改成……」，或者**直接发一个喜欢的头部参考网站网址**（按其高端版式和视觉节奏重构，绝不复制对方版权图文）。
-- 员工选定后，立即移交 [网站装修](../sf-design/SKILL.md) 执行全套页面、素材与 Dawn 2.0 旗舰落地。
+## 4. 输出 2–3 套有本质美学差异的方案并落盘（`design-proposals`）
+
+先调用 `factory.py design-proposals SHOP proposals.json` 落盘，再以直观中文卡片向员工展示 **方案 1 / 方案 2 / 方案 3**（每套包含配色板、字体、Logo、按品类定制的首页逐模块清单、Collection 分类胶囊与产品页 Tab 方案、以及首页高清预览图）。
+
+## 5. 请员工做选择题（决策点 B）
+
+- 向员工明确给出选项：`回复 1` / `回复 2` / `回复 3` / 补充微调或**直接发喜欢的头部参考网站网址**。
+- 员工选定后，立即移交 [网站装修](../sf-design/SKILL.md) 执行素材生成与 Dawn 2.0 落地。

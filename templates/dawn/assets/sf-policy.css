@@ -1,35 +1,50 @@
-/* Shopify Store Factory — Brand-Grade Policy, About, Contact & Collapsible FAQ Styles */
+/* Shopify Store Factory — Editorial Brand-Grade Policy, About, Contact & Collapsible FAQ Styles */
 .shopify-policy__container,
 .main-page-title + .rte,
 .section-template--main-page .page-width--narrow {
   box-sizing: border-box;
   width: 100%;
-  max-width: 84rem;
+  max-width: 88rem;
   margin-inline: auto;
   overflow-wrap: anywhere;
 }
 
 .shopify-policy__container {
-  padding: clamp(3.2rem, 5vw, 6rem) clamp(2rem, 4vw, 3.6rem) clamp(4.8rem, 7vw, 8rem);
+  padding: clamp(4rem, 6vw, 7.2rem) clamp(2rem, 4vw, 3.6rem) clamp(5.6rem, 8vw, 9rem);
 }
 
 .shopify-policy__title,
 .main-page-title {
   text-align: start;
-  letter-spacing: -0.025em;
-  padding-bottom: 2rem;
-  margin-bottom: 2.8rem;
-  border-bottom: 1px solid rgba(20, 28, 24, 0.12);
+  font-family: var(--sf-font-heading, var(--font-heading-family));
+  font-weight: 500;
+  letter-spacing: -0.028em;
+  padding-bottom: 2.2rem;
+  margin-bottom: 3.2rem;
+  border-bottom: 1px solid color-mix(in srgb, var(--sf-brand-ink, #1e2320) 14%, transparent);
+  position: relative;
+}
+
+.shopify-policy__title::after,
+.main-page-title::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  bottom: -1px;
+  width: 6.4rem;
+  height: 2px;
+  background: var(--sf-brand-accent-2, var(--sf-brand-accent, #1f3328));
 }
 
 .shopify-policy__body h2,
 .main-page-title + .rte h2,
 .sf-doc h2 {
-  margin-block: 3.4rem 1.2rem;
-  font-size: clamp(2rem, 2.6vw, 2.5rem);
-  font-weight: 600;
-  line-height: 1.26;
-  letter-spacing: -0.015em;
+  margin-block: 3.6rem 1.3rem;
+  font-family: var(--sf-font-heading, var(--font-heading-family));
+  font-size: clamp(2.1rem, 2.5vw, 2.6rem);
+  font-weight: 500;
+  line-height: 1.24;
+  letter-spacing: -0.02em;
   color: var(--sf-brand-ink, #1e2320);
 }
 
@@ -43,80 +58,105 @@
 .shopify-policy__body li,
 .main-page-title + .rte p,
 .main-page-title + .rte li {
-  font-size: 1.58rem;
-  line-height: 1.76;
+  font-family: var(--sf-font-body, var(--font-body-family));
+  font-size: 1.56rem;
+  line-height: 1.78;
   color: var(--sf-brand-ink, #1e2320);
-  opacity: 0.9;
+  opacity: 0.88;
+}
+
+.shopify-policy__body ul,
+.main-page-title + .rte ul {
+  padding-left: 2.2rem;
+  margin-block: 1.2rem 2rem;
 }
 
 .shopify-policy__body a,
 .main-page-title + .rte a {
   color: var(--sf-brand-accent, #1f3328);
-  text-underline-offset: 0.25em;
+  text-underline-offset: 0.28em;
   font-weight: 500;
 }
 
 .shopify-policy__body li + li,
 .main-page-title + .rte li + li {
-  margin-block-start: 0.65rem;
+  margin-block-start: 0.7rem;
 }
 
 .shopify-policy__body .rte {
   max-width: 100%;
 }
 
-/* At-a-Glance Summary Grid (Shipping, Returns, Payment, Contact) */
+/* Balanced At-a-Glance Summary Grid (Zero 3+1 Orphan Cards on Desktop!) */
 .sf-summary-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(18rem, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(17rem, 1fr));
   gap: 1.4rem;
-  margin: 0 0 3.4rem;
+  margin: 0 0 3.8rem;
+}
+
+.sf-summary-grid:has(> .sf-summary-card:nth-child(4):last-child) {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+.sf-summary-grid:has(> .sf-summary-card:nth-child(3):last-child) {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.sf-summary-grid:has(> .sf-summary-card:nth-child(2):last-child) {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 
 .sf-summary-card {
-  background: var(--sf-brand-paper, #f7f5f0);
-  border: 1px solid rgba(20, 28, 24, 0.09);
+  background: #ffffff;
+  border: 1px solid color-mix(in srgb, var(--sf-brand-ink, #1e2320) 10%, transparent);
+  border-top: 3px solid var(--sf-brand-accent-2, var(--sf-brand-accent, #1f3328));
   border-radius: var(--sf-btn-radius, 0.8rem);
-  padding: 1.8rem 2rem;
+  padding: 1.9rem 2rem;
   display: flex;
   flex-direction: column;
-  gap: 0.5rem;
+  gap: 0.55rem;
+  box-shadow: 0 6px 20px rgba(15, 20, 22, 0.04);
 }
 
 .sf-summary-label {
-  font-size: 1.18rem;
+  font-family: var(--sf-font-body, var(--font-body-family));
+  font-size: 1.12rem;
   font-weight: 600;
-  letter-spacing: 0.08em;
+  letter-spacing: 0.1em;
   text-transform: uppercase;
-  opacity: 0.65;
+  color: var(--sf-brand-accent, #1f3328);
+  opacity: 0.84;
 }
 
 .sf-summary-val {
-  font-size: 1.55rem;
+  font-family: var(--sf-font-body, var(--font-body-family));
+  font-size: 1.52rem;
   font-weight: 600;
-  line-height: 1.4;
+  line-height: 1.42;
   color: var(--sf-brand-ink, #1e2320);
+  overflow-wrap: anywhere;
 }
 
 /* Interactive Collapsible FAQ Accordion (Native HTML5 <details>) */
 .sf-faq-list {
   display: flex;
   flex-direction: column;
-  gap: 1.2rem;
-  margin: 0 0 3.2rem;
+  gap: 1.3rem;
+  margin: 0 0 3.6rem;
 }
 
 .sf-faq-item {
   background: #ffffff;
-  border: 1px solid rgba(20, 28, 24, 0.11);
-  border-radius: var(--sf-btn-radius, 0.8rem);
+  border: 1px solid color-mix(in srgb, var(--sf-brand-ink, #1e2320) 11%, transparent);
+  border-radius: calc(var(--sf-btn-radius, 0.8rem) * 1.2);
   padding: 0 2.4rem;
-  transition: border-color 0.2s ease, box-shadow 0.2s ease;
+  transition: border-color 0.22s ease, box-shadow 0.22s ease;
 }
 
 .sf-faq-item[open] {
-  border-color: var(--sf-brand-accent, #1f3328);
-  box-shadow: 0 10px 28px rgba(15, 23, 20, 0.06);
+  border-color: color-mix(in srgb, var(--sf-brand-accent, #1f3328) 40%, transparent);
+  box-shadow: 0 12px 30px rgba(15, 23, 20, 0.06);
 }
 
 .sf-faq-q {
@@ -127,6 +167,16 @@
   padding: 2rem 0;
   cursor: pointer;
   list-style: none;
+  outline: none;
+}
+
+.sf-faq-q:focus-visible {
+  outline: none;
+}
+
+.sf-faq-item:has(> .sf-faq-q:focus-visible) {
+  outline: 2px solid var(--sf-brand-accent, #1f3328);
+  outline-offset: 2px;
 }
 
 .sf-faq-q::-webkit-details-marker {
@@ -135,9 +185,11 @@
 
 .sf-faq-q h2 {
   margin: 0 !important;
-  font-size: clamp(1.65rem, 2vw, 1.9rem) !important;
+  font-family: var(--sf-font-body, var(--font-body-family)) !important;
+  font-size: clamp(1.58rem, 1.8vw, 1.82rem) !important;
   font-weight: 600;
-  line-height: 1.38;
+  line-height: 1.4;
+  letter-spacing: -0.01em;
   color: var(--sf-brand-ink, #1e2320);
 }
 
@@ -149,9 +201,9 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  background: var(--sf-brand-paper, #f4f1ea);
+  background: var(--sf-brand-surface, var(--sf-brand-paper, #f4f1ea));
   color: var(--sf-brand-ink, #1e2320);
-  font-size: 1.9rem;
+  font-size: 1.85rem;
   line-height: 1;
   transition: transform 0.22s ease, background-color 0.22s ease, color 0.22s ease;
 }
@@ -163,9 +215,8 @@
 }
 
 .sf-faq-a {
-  padding: 0 0 2.2rem;
-  border-top: 1px solid rgba(20, 28, 24, 0.07);
-  padding-top: 1.6rem;
+  padding: 1.6rem 0 2.2rem;
+  border-top: 1px solid color-mix(in srgb, var(--sf-brand-ink, #1e2320) 8%, transparent);
 }
 
 .sf-faq-a p {
@@ -176,11 +227,11 @@
   margin-bottom: 0;
 }
 
-/* Styled Related Policy Pill Navigation (No Raw Ugly Bullets) */
+/* Styled Related Policy Pill Navigation */
 .sf-related-links {
-  margin-top: 3.6rem;
-  padding-top: 2.4rem;
-  border-top: 1px solid rgba(20, 28, 24, 0.1);
+  margin-top: 3.8rem;
+  padding-top: 2.6rem;
+  border-top: 1px solid color-mix(in srgb, var(--sf-brand-ink, #1e2320) 11%, transparent);
 }
 
 .sf-related-links ul {
@@ -200,28 +251,39 @@
   display: inline-flex;
   align-items: center;
   min-height: 4rem;
-  padding: 0.7rem 1.6rem;
+  padding: 0.7rem 1.75rem;
   border-radius: 999px;
-  border: 1px solid rgba(20, 28, 24, 0.16);
-  background: var(--sf-brand-paper, #faf8f3);
+  border: 1px solid color-mix(in srgb, var(--sf-brand-ink, #1e2320) 18%, transparent);
+  background: #ffffff;
   color: var(--sf-brand-ink, #1e2320) !important;
-  font-size: 1.38rem;
+  font-family: var(--sf-font-body, var(--font-body-family));
+  font-size: 1.36rem;
   font-weight: 600;
   text-decoration: none !important;
-  transition: border-color 0.2s ease, background-color 0.2s ease, color 0.2s ease;
+  transition: border-color 0.2s ease, background-color 0.2s ease, color 0.2s ease, transform 0.2s ease;
 }
 
 .sf-related-links a:hover {
   background: var(--sf-brand-accent, #1f3328);
   border-color: var(--sf-brand-accent, #1f3328);
   color: var(--sf-brand-on-accent, #ffffff) !important;
+  transform: translateY(-1px);
 }
 
-@media screen and (max-width: 749px) {
+@media screen and (max-width: 900px) {
+  .sf-summary-grid:has(> .sf-summary-card:nth-child(4):last-child) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media screen and (max-width: 640px) {
   .sf-faq-item {
     padding: 0 1.6rem;
   }
-  .sf-summary-grid {
+  .sf-summary-grid,
+  .sf-summary-grid:has(> .sf-summary-card:nth-child(4):last-child),
+  .sf-summary-grid:has(> .sf-summary-card:nth-child(3):last-child),
+  .sf-summary-grid:has(> .sf-summary-card:nth-child(2):last-child) {
     grid-template-columns: minmax(0, 1fr);
   }
 }

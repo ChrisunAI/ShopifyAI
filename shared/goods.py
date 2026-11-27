@@ -10,22 +10,35 @@ VIEWS = {"front": "main", "side": "angle", "back": "angle", "detail": "detail",
 SOURCE_KINDS = {"merchant_photo", "supplier_photo", "shopify_uploaded", "ai", "unknown", "restricted"}
 CHECKS = {"shape", "color", "details", "quantity", "view", "crop"}
 LIVE_EXTRA_CHECKS = {"no_foreign_text", "no_watermark"}
+QUALITY_OPTIONAL_CHECKS = {"no_garbled_text", "target_market_localized", "consistent_studio_style"}
 OPERATIONS = {"original", "crop", "background", "composite"}
 IPTC_FIELD = "{http://iptc.org/std/Iptc4xmpExt/2008-02-29/}DigitalSourceType"
 AI_TYPES = {"trainedAlgorithmicMedia", "compositeSynthetic", "compositeWithTrainedAlgorithmicMedia"}
 CJK_PATTERN = re.compile(r"[\u4e00-\u9fff\u3400-\u4dbf]")
 TEMP_FILENAME = re.compile(r"(?:^|[-_])test(?:[-_.]|$)", re.I)
+TITLE_NOISE = re.compile(r"(?:【|】|\||1688|跨境专供|包邮|爆款|新品首发|\bSKU\s*:)", re.I)
+STOREFRONT_TITLE_MAX_LATIN = 58
+STOREFRONT_TITLE_MAX_CJK = 28
+SEO_TITLE_MAX_LATIN = 75
+SEO_TITLE_MAX_CJK = 40
 
 
 LISTING_FIELDS = ("title", "description_html", "seo_title", "seo_description")
 CORE_SPECS = ("dimensions", "material", "whats_in_box")
 # Merchants may supply a bespoke sequence when none of these categories fits.
 SHOT_GUIDES = {
-    "home": ["洁净原创主图", "目标市场家居场景图", "材质与工艺细节特写", "功能效果或安装演示", "包装或尺寸使用情境"],
-    "apparel": ["正面版型主图", "面料纹理特写", "领口或走线细节", "目标市场日常穿搭场景", "收纳或细节展示"],
-    "accessories": ["洁净主图", "材质与五金细节", "结构或连接特写", "真实佩戴场景", "收纳与搭配展示"],
-    "electronics": ["洁净主图", "操作区域特写", "接口与结构细节", "桌面真实使用场景", "配件与使用情境"],
-    "window-coverings": ["洁净免打孔原创主图", "欧美卧室/租房真实安装场景", "面料纹理与遮光层细节", "安装结构与光效对比", "裁剪或测量使用情境"],
+    "home": ["统一棚拍立体主图", "目标市场真实家居大景", "材质织纹与工艺微距特写", "核心功能或使用演示", "真实配件或收纳细节图"],
+    "window-coverings": ["统一暖浅底立体主图（非死板矩形）", "目标市场卧室或客厅窗框安装大景", "面料肌理与遮光层微距特写", "免打孔安装结构与光效对比", "裁剪测量或绑带使用细节"],
+    "apparel": ["4:5 竖版正面版型穿搭主图", "4:5 侧面与背面廓形展示", "面料织纹与走线微距特写", "目标市场街头或日常穿搭场景", "领口、袖口或五金细节特写"],
+    "beauty": ["极简柔光瓶身洁净棚拍主图", "膏体/精华质地微距微光特写", "洗漱台或梳妆台真实生活场景", "日常护肤步骤上脸/手背使用演示", "全套成分质感氛围或礼盒包装图"],
+    "electronics": ["极简科技感 45° 立体硬件主图", "欧美现代桌面真实多设备使用场景", "接口、按键与工艺外壳微距特写", "核心功率/折叠/便携尺寸对比场景", "包装内整套主机与线材平铺静物图"],
+    "kitchen": ["暖调自然光器皿洁净立体主图", "欧美开放式厨房/餐桌真实烹饪场景", "釉面/涂层/木柄材质微距特写", "盛装食材或操作握持实景演示", "叠放收纳与全套器皿尺寸比例图"],
+    "pet": ["统一柔和棚拍宠物用品洁净主图", "欧美家居/户外真实宠物使用场景", "耐磨面料、扣具或安全边缘特写", "穿戴/拆洗/互动功能演示", "尺寸比例参考与配件平铺图"],
+    "outdoor": ["高质感硬朗棚拍装备主图", "真实山野/露营/徒步使用场景大景", "防水面料、拉链或金属五金特写", "收纳折叠与轻量化携带演示", "全套配件与户外搭配实景图"],
+    "jewelry": ["高留白微距柔光珠宝棚拍主图", "真实颈部/手部自然光佩戴特写", "金属光泽、镶嵌与扣件微距特写", "日常穿搭氛围半身 Lookbook 场景", "精致礼盒包装与叠戴搭配图"],
+    "accessories": ["统一洁净棚拍主图", "材质与五金细节特写", "结构、分层或连接特写", "目标市场真实日常佩戴/使用场景", "收纳容量与搭配展示图"],
+    "baby": ["柔和低饱和暖浅底洁净主图", "欧美温馨婴儿房/居家安全使用场景", "母婴级柔和面料与圆润边缘特写", "轻松穿脱/清洗/调节功能演示", "尺寸参照与配件平铺图"],
+    "fitness": ["简洁现代力量感器材主图", "欧美明亮居家健身房真实使用场景", "防滑纹理、受力结构与材质特写", "多动作训练姿态使用演示", "折叠收纳与整套配件展示图"],
 }
 AMAZON_HOSTS = {"amazon.com", "amazon.ca", "amazon.com.mx", "amazon.com.br", "amazon.co.uk",
                 "amazon.de", "amazon.fr", "amazon.it", "amazon.es", "amazon.nl", "amazon.se",
@@ -182,6 +195,7 @@ def catalog(store, payload):
             source = dict(file=filename, variant_id=variant_id, view=view, source_kind=source_kind,
                           rights_status=rights_status,
                           rights_evidence=entry.get("rights_evidence"),
+                          source_has_chinese_text=bool(entry.get("source_has_chinese_text", False)),
                           **inspect_media(store, filename))
             if source["rights_evidence"]:
                 source["rights_sha256"] = fingerprint(store, source["rights_evidence"])
@@ -246,8 +260,8 @@ def review_media(store, payload):
         live = store.read("run-state.json")["mode"] == "live"
         checks = item.get("checks", {})
         passed = all(checks.get(check) is True for check in CHECKS)
-        # 严格拦截含中文/非目标语言牛皮癣文字、1688 水印贴片以及带 -test 的临时文件名
-        if checks.get("no_foreign_text") is False or checks.get("no_watermark") is False:
+        # 严格拦截含中文/非目标语言牛皮癣文字、1688 水印贴片、AI乱码文字、穿帮背景、风格不统一以及带 -test 的临时文件名
+        if any(checks.get(flag) is False for flag in LIVE_EXTRA_CHECKS | QUALITY_OPTIONAL_CHECKS):
             passed = False
         if live and not all(checks.get(check) is True for check in LIVE_EXTRA_CHECKS):
             passed = False
@@ -406,6 +420,25 @@ def listing_record(store, payload):
             raise ValueError(f"{key} 含模板占位文字，请替换为真实本地化文案")
         if non_zh and CJK_PATTERN.search(visible):
             raise ValueError(f"{key} 为非中文市场文案，禁止残留中文字符")
+    # 双标题规范：站内展示标题简短聚焦（品类 + 核心尺寸，确保桌面/手机 1-2 行清爽不杂乱）；SEO 标题面向搜索关键词
+    clean_title = " ".join(listing["title"].split())
+    clean_seo_title = " ".join(listing["seo_title"].split())
+    if TITLE_NOISE.search(clean_title):
+        raise ValueError("站内商品标题 title 不可包含供应商货号、竖线堆词或促销符号，请保持简洁品牌风")
+    max_title_len = STOREFRONT_TITLE_MAX_LATIN if non_zh else STOREFRONT_TITLE_MAX_CJK
+    max_seo_len = SEO_TITLE_MAX_LATIN if non_zh else SEO_TITLE_MAX_CJK
+    live = store.read("run-state.json")["mode"] == "live"
+    if live and len(clean_title) > max_title_len:
+        raise ValueError(
+            f"站内商品标题 title 过长（{len(clean_title)} 字符，上限 {max_title_len}）："
+            "请精简为「核心品类 + 关键尺寸」（如 Pleated Window Shade (24\" × 59\")），"
+            "详细搜索关键词请写入 seo_title"
+        )
+    if live and len(clean_seo_title) > max_seo_len:
+        raise ValueError(
+            f"SEO 标题 seo_title 过长（{len(clean_seo_title)} 字符，上限 {max_seo_len}），"
+            "建议控制在 50–65 字符以防搜索引擎截断"
+        )
     checks = payload.get("field_evidence") or {}
     evidence_hashes = {}
     for key, entries in checks.items():
@@ -427,7 +460,6 @@ def listing_record(store, payload):
     record = dict(shop_domain=store.shop, facts_version=version, product_id=product["product_id"],
                 market=payload["market"], language=payload["language"], listing=listing, field_evidence=checks,
                 evidence_hashes=evidence_hashes, all_claims_checked=True, catalog_hash=product_hash(product))
-    live = store.read("run-state.json")["mode"] == "live"
     if live or "benchmark" in payload:
         record["benchmark"] = listing_benchmark(store, payload.get("benchmark"))
         sections = re.findall(r"<h[23]\b[^>]*>(.*?)</h[23]>", listing["description_html"], re.I | re.S)

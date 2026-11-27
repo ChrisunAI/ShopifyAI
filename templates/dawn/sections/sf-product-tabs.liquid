@@ -7,60 +7,64 @@
     style="--sf-bg: {{ section.settings.background }}; --sf-fg: {{ section.settings.foreground }};"
   >
     <div class="page-width">
-      <div class="sf-pdp-tabs__nav" role="tablist" aria-label="{{ section.settings.aria_label | default: 'Product information' | escape }}">
+      <div class="sf-pdp-tabs__card">
+        <div class="sf-pdp-tabs__nav" role="tablist" aria-label="{{ section.settings.aria_label | default: 'Product information' | escape }}">
+          {%- for block in section.blocks -%}
+            <button
+              type="button"
+              class="sf-pdp-tabs__btn"
+              role="tab"
+              id="sf-tab-btn-{{ section.id }}-{{ forloop.index0 }}"
+              aria-selected="{% if forloop.first %}true{% else %}false{% endif %}"
+              aria-controls="sf-tab-panel-{{ section.id }}-{{ forloop.index0 }}"
+              tabindex="{% if forloop.first %}0{% else %}-1{% endif %}"
+              {{ block.shopify_attributes }}
+            >
+              {{ block.settings.title | escape }}
+            </button>
+          {%- endfor -%}
+        </div>
+
         {%- for block in section.blocks -%}
-          <button
-            type="button"
-            class="sf-pdp-tabs__btn"
-            role="tab"
-            id="sf-tab-btn-{{ section.id }}-{{ forloop.index0 }}"
-            aria-selected="{% if forloop.first %}true{% else %}false{% endif %}"
-            aria-controls="sf-tab-panel-{{ section.id }}-{{ forloop.index0 }}"
-            tabindex="{% if forloop.first %}0{% else %}-1{% endif %}"
-            {{ block.shopify_attributes }}
+          <div
+            class="sf-pdp-tabs__panel"
+            role="tabpanel"
+            id="sf-tab-panel-{{ section.id }}-{{ forloop.index0 }}"
+            aria-labelledby="sf-tab-btn-{{ section.id }}-{{ forloop.index0 }}"
+            {% unless forloop.first %}hidden{% endunless %}
           >
-            {{ block.settings.title | escape }}
-          </button>
-        {%- endfor -%}
-      </div>
+            {%- case block.type -%}
+              {%- when 'description' -%}
+                <div class="sf-pdp-tabs__richtext rte">
+                  {%- if product.description != blank -%}
+                    {{ product.description }}
+                  {%- elsif block.settings.fallback_body != blank -%}
+                    {{ block.settings.fallback_body }}
+                  {%- endif -%}
+                </div>
 
-      {%- for block in section.blocks -%}
-        <div
-          class="sf-pdp-tabs__panel"
-          role="tabpanel"
-          id="sf-tab-panel-{{ section.id }}-{{ forloop.index0 }}"
-          aria-labelledby="sf-tab-btn-{{ section.id }}-{{ forloop.index0 }}"
-          {% unless forloop.first %}hidden{% endunless %}
-        >
-          {%- case block.type -%}
-            {%- when 'description' -%}
-              <div class="sf-pdp-tabs__richtext rte">
-                {%- if product.description != blank -%}
-                  {{ product.description }}
-                {%- elsif block.settings.fallback_body != blank -%}
-                  {{ block.settings.fallback_body }}
-                {%- endif -%}
-              </div>
-
-            {%- when 'specs' -%}
-              <div class="sf-pdp-specs">
-                {%- if block.settings.spec_lines != blank -%}
-                  {%- assign rows = block.settings.spec_lines | newline_to_br | split: '<br />' -%}
-                  {%- for line in rows -%}
-                    {%- assign trimmed = line | strip -%}
-                    {%- if trimmed != blank and trimmed contains ':' -%}
-                      {%- assign pair = trimmed | split: ':' -%}
-                      {%- assign spec_label = pair[0] | strip -%}
-                      {%- assign spec_val = trimmed | remove_first: pair[0] | remove_first: ':' | strip -%}
-                      <div class="sf-pdp-specs__row">
-                        <span class="sf-pdp-specs__label">{{ spec_label | escape }}</span>
-                        <span class="sf-pdp-specs__value">{{ spec_val | escape }}</span>
-                      </div>
-                    {%- endif -%}
-                  {%- endfor -%}
-                {%- endif -%}
-                {%- if block.settings.metafield_keys != blank -%}
-                  {%- assign mf_rows = block.settings.metafield_keys | newline_to_br | split: '<br />' -%}
+              {%- when 'specs' -%}
+                <div class="sf-pdp-specs">
+                  {%- if block.settings.spec_lines != blank -%}
+                    {%- assign rows = block.settings.spec_lines | newline_to_br | split: '<br />' -%}
+                    {%- for line in rows -%}
+                      {%- assign trimmed = line | strip -%}
+                      {%- if trimmed != blank and trimmed contains ':' -%}
+                        {%- assign pair = trimmed | split: ':' -%}
+                        {%- assign spec_label = pair[0] | strip -%}
+                        {%- assign spec_val = trimmed | remove_first: pair[0] | remove_first: ':' | strip -%}
+                        <div class="sf-pdp-specs__row">
+                          <span class="sf-pdp-specs__label">{{ spec_label | escape }}</span>
+                          <span class="sf-pdp-specs__value">{{ spec_val | escape }}</span>
+                        </div>
+                      {%- endif -%}
+                    {%- endfor -%}
+                  {%- endif -%}
+                  {%- if block.settings.metafield_keys != blank -%}
+                    {%- assign mf_rows = block.settings.metafield_keys | newline_to_br | split: '<br />' -%}
+                  {%- else -%}
+                    {%- assign mf_rows = 'dimensions: Dimensions|material: Material|fabric: Fabric & Composition|fit: Fit & Sizing|finish: Finish|weight: Weight|capacity: Capacity & Volume|power: Power & Output|compatibility: Compatibility|mounting: Installation|light_control: Light Control|key_ingredients: Key Ingredients|skin_type: Suitable For|usage: How to Use|age_range: Recommended For|whats_in_box: What is Included|care: Care Instructions|warranty: Support & Warranty' | split: '|' -%}
+                  {%- endif -%}
                   {%- for mf_line in mf_rows -%}
                     {%- assign mf_trim = mf_line | strip -%}
                     {%- if mf_trim contains ':' -%}
@@ -76,83 +80,91 @@
                       {%- endif -%}
                     {%- endif -%}
                   {%- endfor -%}
-                {%- endif -%}
-                {%- if product.vendor != blank and block.settings.show_brand -%}
-                  <div class="sf-pdp-specs__row">
-                    <span class="sf-pdp-specs__label">{{ block.settings.brand_label | default: 'Brand' | escape }}</span>
-                    <span class="sf-pdp-specs__value">{{ product.vendor | escape }}</span>
-                  </div>
-                {%- endif -%}
-                {%- if product.selected_or_first_available_variant.sku != blank and block.settings.show_sku -%}
-                  <div class="sf-pdp-specs__row">
-                    <span class="sf-pdp-specs__label">SKU</span>
-                    <span class="sf-pdp-specs__value">{{ product.selected_or_first_available_variant.sku | escape }}</span>
-                  </div>
-                {%- endif -%}
-              </div>
-
-            {%- when 'richtext' -%}
-              <div class="sf-pdp-tabs__richtext rte">
-                {%- if block.settings.body != blank -%}
-                  {{ block.settings.body }}
-                {%- endif -%}
-                {%- if block.settings.page != blank -%}
-                  {{ block.settings.page.content }}
-                {%- endif -%}
-              </div>
-
-            {%- when 'shipping_returns' -%}
-              <div class="sf-pdp-policy-cards">
-                <div class="sf-pdp-policy-card">
-                  <h3>{{ block.settings.shipping_heading | default: 'Shipping & Delivery' | escape }}</h3>
-                  {%- if block.settings.shipping_body != blank -%}
-                    {{ block.settings.shipping_body }}
+                  {%- if product.has_only_default_variant == false -%}
+                    {%- for option in product.options_with_values -%}
+                      <div class="sf-pdp-specs__row">
+                        <span class="sf-pdp-specs__label">{{ option.name | escape }}</span>
+                        <span class="sf-pdp-specs__value">{{ option.values | join: ', ' | escape }}</span>
+                      </div>
+                    {%- endfor -%}
                   {%- endif -%}
-                  {%- if shop.shipping_policy.url != blank -%}
-                    <a href="{{ shop.shipping_policy.url | escape }}">{{ block.settings.shipping_link_label | default: 'Read full Shipping Policy' | escape }} &#8594;</a>
+                  {%- if product.vendor != blank and block.settings.show_brand -%}
+                    <div class="sf-pdp-specs__row">
+                      <span class="sf-pdp-specs__label">{{ block.settings.brand_label | default: 'Brand' | escape }}</span>
+                      <span class="sf-pdp-specs__value">{{ product.vendor | escape }}</span>
+                    </div>
+                  {%- endif -%}
+                  {%- if product.selected_or_first_available_variant.sku != blank and block.settings.show_sku -%}
+                    <div class="sf-pdp-specs__row">
+                      <span class="sf-pdp-specs__label">SKU</span>
+                      <span class="sf-pdp-specs__value">{{ product.selected_or_first_available_variant.sku | escape }}</span>
+                    </div>
                   {%- endif -%}
                 </div>
-                <div class="sf-pdp-policy-card">
-                  <h3>{{ block.settings.returns_heading | default: 'Returns & Refunds' | escape }}</h3>
-                  {%- if block.settings.returns_body != blank -%}
-                    {{ block.settings.returns_body }}
+
+              {%- when 'richtext' -%}
+                <div class="sf-pdp-tabs__richtext rte">
+                  {%- if block.settings.body != blank -%}
+                    {{ block.settings.body }}
                   {%- endif -%}
-                  {%- if shop.refund_policy.url != blank -%}
-                    <a href="{{ shop.refund_policy.url | escape }}">{{ block.settings.returns_link_label | default: 'Read full Return & Refund Policy' | escape }} &#8594;</a>
+                  {%- if block.settings.page != blank -%}
+                    {{ block.settings.page.content }}
                   {%- endif -%}
                 </div>
-              </div>
 
-            {%- when 'faq' -%}
-              <div class="sf-faq-guide__list">
-                {%- if block.settings.q1 != blank and block.settings.a1 != blank -%}
-                  <details class="sf-faq-guide__item" open>
-                    <summary class="sf-faq-guide__question"><span>{{ block.settings.q1 | escape }}</span><span class="sf-faq-guide__icon" aria-hidden="true">+</span></summary>
-                    <div class="sf-faq-guide__answer">{{ block.settings.a1 }}</div>
-                  </details>
-                {%- endif -%}
-                {%- if block.settings.q2 != blank and block.settings.a2 != blank -%}
-                  <details class="sf-faq-guide__item">
-                    <summary class="sf-faq-guide__question"><span>{{ block.settings.q2 | escape }}</span><span class="sf-faq-guide__icon" aria-hidden="true">+</span></summary>
-                    <div class="sf-faq-guide__answer">{{ block.settings.a2 }}</div>
-                  </details>
-                {%- endif -%}
-                {%- if block.settings.q3 != blank and block.settings.a3 != blank -%}
-                  <details class="sf-faq-guide__item">
-                    <summary class="sf-faq-guide__question"><span>{{ block.settings.q3 | escape }}</span><span class="sf-faq-guide__icon" aria-hidden="true">+</span></summary>
-                    <div class="sf-faq-guide__answer">{{ block.settings.a3 }}</div>
-                  </details>
-                {%- endif -%}
-                {%- if block.settings.q4 != blank and block.settings.a4 != blank -%}
-                  <details class="sf-faq-guide__item">
-                    <summary class="sf-faq-guide__question"><span>{{ block.settings.q4 | escape }}</span><span class="sf-faq-guide__icon" aria-hidden="true">+</span></summary>
-                    <div class="sf-faq-guide__answer">{{ block.settings.a4 }}</div>
-                  </details>
-                {%- endif -%}
-              </div>
-          {%- endcase -%}
-        </div>
-      {%- endfor -%}
+              {%- when 'shipping_returns' -%}
+                <div class="sf-pdp-policy-cards">
+                  <div class="sf-pdp-policy-card">
+                    <h3>{{ block.settings.shipping_heading | default: 'Shipping & Delivery' | escape }}</h3>
+                    {%- if block.settings.shipping_body != blank -%}
+                      {{ block.settings.shipping_body }}
+                    {%- endif -%}
+                    {%- if shop.shipping_policy.url != blank -%}
+                      <a href="{{ shop.shipping_policy.url | escape }}">{{ block.settings.shipping_link_label | default: 'Read full Shipping Policy' | escape }} &#8594;</a>
+                    {%- endif -%}
+                  </div>
+                  <div class="sf-pdp-policy-card">
+                    <h3>{{ block.settings.returns_heading | default: 'Returns & Refunds' | escape }}</h3>
+                    {%- if block.settings.returns_body != blank -%}
+                      {{ block.settings.returns_body }}
+                    {%- endif -%}
+                    {%- if shop.refund_policy.url != blank -%}
+                      <a href="{{ shop.refund_policy.url | escape }}">{{ block.settings.returns_link_label | default: 'Read full Return & Refund Policy' | escape }} &#8594;</a>
+                    {%- endif -%}
+                  </div>
+                </div>
+
+              {%- when 'faq' -%}
+                <div class="sf-faq-guide__list">
+                  {%- if block.settings.q1 != blank and block.settings.a1 != blank -%}
+                    <details class="sf-faq-guide__item" open>
+                      <summary class="sf-faq-guide__question"><span>{{ block.settings.q1 | escape }}</span><span class="sf-faq-guide__icon" aria-hidden="true">+</span></summary>
+                      <div class="sf-faq-guide__answer">{{ block.settings.a1 }}</div>
+                    </details>
+                  {%- endif -%}
+                  {%- if block.settings.q2 != blank and block.settings.a2 != blank -%}
+                    <details class="sf-faq-guide__item">
+                      <summary class="sf-faq-guide__question"><span>{{ block.settings.q2 | escape }}</span><span class="sf-faq-guide__icon" aria-hidden="true">+</span></summary>
+                      <div class="sf-faq-guide__answer">{{ block.settings.a2 }}</div>
+                    </details>
+                  {%- endif -%}
+                  {%- if block.settings.q3 != blank and block.settings.a3 != blank -%}
+                    <details class="sf-faq-guide__item">
+                      <summary class="sf-faq-guide__question"><span>{{ block.settings.q3 | escape }}</span><span class="sf-faq-guide__icon" aria-hidden="true">+</span></summary>
+                      <div class="sf-faq-guide__answer">{{ block.settings.a3 }}</div>
+                    </details>
+                  {%- endif -%}
+                  {%- if block.settings.q4 != blank and block.settings.a4 != blank -%}
+                    <details class="sf-faq-guide__item">
+                      <summary class="sf-faq-guide__question"><span>{{ block.settings.q4 | escape }}</span><span class="sf-faq-guide__icon" aria-hidden="true">+</span></summary>
+                      <div class="sf-faq-guide__answer">{{ block.settings.a4 }}</div>
+                    </details>
+                  {%- endif -%}
+                </div>
+            {%- endcase -%}
+          </div>
+        {%- endfor -%}
+      </div>
     </div>
   </section>
 
@@ -190,7 +202,7 @@
   "enabled_on": { "templates": ["product"] },
   "settings": [
     { "type": "text", "id": "aria_label", "label": "Accessible tablist label", "default": "Product details" },
-    { "type": "color", "id": "background", "label": "Background color", "default": "#faf8f3" },
+    { "type": "color", "id": "background", "label": "Background color", "default": "#f2ede5" },
     { "type": "color", "id": "foreground", "label": "Text color", "default": "#1e2320" }
   ],
   "blocks": [

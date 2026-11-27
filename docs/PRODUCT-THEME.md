@@ -59,15 +59,24 @@
     "mobile": "保留完整器型，触控购买区先于延伸搭配"
   },
   "visual_system": {
-    "paper": "#faf8f3", "ink": "#232323", "accent": "#274831", "on_accent": "#ffffff",
-    "heading_font": "editorial-serif", "body_font": "system-sans",
-    "spacing": "generous", "button_shape": "soft"
+    "paper": "#FAF8F4", "surface": "#EFE9DF",
+    "dark_surface": "#1F1B1D", "on_dark": "#F7F4EE",
+    "ink": "#221E20", "accent": "#752D3B", "on_accent": "#FFFFFF",
+    "accent_secondary": "#B88B58",
+    "heading_font": "editorial-serif", "body_font": "modern-grotesk",
+    "spacing": "generous", "button_shape": "soft",
+    "ambient_effect": "editorial-glow", "footer_tone": "dark"
   },
-  "discovery": {"columns_desktop": 3, "columns_mobile": "2", "image_ratio": "adapt"}
+  "footer_columns": [
+    {"heading": "Shop", "menu": "footer-shop"},
+    {"heading": "Customer Care", "menu": "footer-care"},
+    {"heading": "Company & Legal", "menu": "footer-legal"}
+  ],
+  "discovery": {"columns_desktop": 3, "columns_mobile": "2", "image_ratio": "square"}
 }
 ```
 
-字体支持 `editorial-serif`、`humanist-sans`、`system-sans` 以及 Dawn 已配置的 `dawn-heading`、`dawn-body`。间距可选 `compact` 或 `generous`，按钮形状可选 `square`、`soft` 或 `pill`。分类和搜索的商品图支持 `adapt`、`portrait` 和 `square`。根据真实商品与手机裁切决定。补丁保留原模板中的其他区块、筛选、排序和应用配置。
+字体支持 `editorial-serif`、`luxury-didot`、`modern-grotesk`、`geometric-sans`、`warm-humanist`、`humanist-sans`、`system-sans` 以及 Dawn 已配置的 `dawn-heading`、`dawn-body`（自动覆盖 `:root` 全部 Dawn 字体变量确保全站零字体打架）。氛围特效 `ambient_effect` 支持 `editorial-glow`、`soft-mesh`、`subtle-grain`、`clean`；页脚色调 `footer_tone` 支持 `dark`（默认旗舰深色锚点）、`tinted`、`light`。首页完整支持 10 大组件：`sf-hero`、`sf-value-bar`、`sf-category-grid`、`featured-collection`、`sf-feature-grid`、`sf-compare-grid`、`sf-story`、`sf-lookbook`、`sf-faq-guide`、`sf-newsletter`。可调用 `python3 scripts/factory.py category-profile <category>` 获取 8 大跨境核心品类的推荐画幅（`portrait` / `square`）、视觉方向、首页模块编排与产品页 `factory_details` 规格键；补丁默认同步美化 Dawn 侧滑抽屉购物车（建议在主题设置启用 `cart_type: "drawer"`）与相关推荐区。
 
 ## 员工确认文件
 

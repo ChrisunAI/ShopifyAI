@@ -1,58 +1,124 @@
 .sf-story {
-  background: var(--sf-bg);
-  color: var(--sf-ink);
-  padding-block: clamp(5.2rem, 7.5vw, 9.6rem);
+  position: relative;
+  background: var(--sf-bg, var(--sf-brand-surface, #f2ece3));
+  color: var(--sf-ink, var(--sf-brand-ink, #1e2320));
+  padding-block: clamp(5.6rem, 8vw, 10.4rem);
+  overflow: hidden;
+}
+
+.sf-story--tone-dark {
+  background:
+    radial-gradient(ellipse 68% 80% at 82% 24%, color-mix(in srgb, var(--sf-brand-accent-2, #b88b58) 18%, transparent), transparent 68%),
+    radial-gradient(ellipse 55% 65% at 12% 85%, color-mix(in srgb, var(--sf-brand-accent, #752d3b) 22%, transparent), transparent 72%),
+    var(--sf-bg, var(--sf-brand-dark, #1c181a));
+  color: var(--sf-ink, var(--sf-brand-on-dark, #f7f3ec));
+}
+
+.sf-story--tone-tinted {
+  background:
+    radial-gradient(ellipse 70% 75% at 15% 20%, color-mix(in srgb, var(--sf-brand-accent-2, #b88b58) 10%, transparent), transparent 66%),
+    var(--sf-bg, var(--sf-brand-surface, #f2ece3));
 }
 
 .sf-story__inner {
+  position: relative;
+  z-index: 1;
   display: grid;
   align-items: center;
-  gap: clamp(3rem, 5vw, 6.4rem);
+  gap: clamp(3.2rem, 5.5vw, 7.2rem);
 }
 
 .sf-story--split .sf-story__inner { grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); }
-.sf-story--grid .sf-story__inner { grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); }
+.sf-story--grid .sf-story__inner { grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); }
 .sf-story--image-first .sf-story__inner { grid-template-columns: minmax(0, 6fr) minmax(0, 5fr); }
 .sf-story--image-first .sf-story__content { order: 2; }
 .sf-story--stack .sf-story__inner { grid-template-columns: minmax(0, 1fr); text-align: center; justify-items: center; }
 .sf-story:not(:has(.sf-story__media)) .sf-story__inner { grid-template-columns: minmax(0, 1fr); }
 
 .sf-story__content {
-  max-width: 58rem;
+  max-width: 56rem;
 }
 
 .sf-story__eyebrow {
-  margin: 0 0 1.2rem;
-  font-size: 1.2rem;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.8rem;
+  margin: 0 0 1.4rem;
+  font-family: var(--sf-font-body, inherit);
+  font-size: 1.18rem;
   font-weight: 600;
-  letter-spacing: 0.14em;
+  letter-spacing: 0.16em;
   text-transform: uppercase;
-  opacity: 0.68;
+  color: var(--sf-brand-accent-2, currentColor);
+  opacity: 0.92;
+}
+
+.sf-story__eyebrow::before {
+  content: "";
+  width: 2.2rem;
+  height: 1.5px;
+  background: currentColor;
+  opacity: 0.72;
 }
 
 .sf-story__content h1,
 .sf-story__content h2 {
+  font-family: var(--sf-font-heading, inherit);
   color: inherit;
   overflow-wrap: anywhere;
   margin: 0;
+  font-weight: 500;
   letter-spacing: -0.025em;
 }
 
-.sf-story__content h1 { font-size: clamp(3.4rem, 5.4vw, 6.4rem); line-height: 1.06; }
-.sf-story__content h2 { font-size: clamp(2.8rem, 3.8vw, 4.4rem); line-height: 1.12; }
+.sf-story__content h1 { font-size: clamp(3.4rem, 5.2vw, 6.2rem); line-height: 1.06; }
+.sf-story__content h2 { font-size: clamp(2.8rem, 3.6vw, 4.4rem); line-height: 1.12; }
 
 .sf-story__copy {
-  margin-top: 1.8rem;
-  font-size: 1.65rem;
-  line-height: 1.72;
+  margin-top: 2rem;
+  font-size: 1.62rem;
+  line-height: 1.74;
   opacity: 0.88;
 }
 
 .sf-story__copy p { margin: 0 0 1.2rem; }
 .sf-story__copy p:last-child { margin-bottom: 0; }
 
+.sf-story__highlights {
+  list-style: none;
+  margin: 2.4rem 0 0;
+  padding: 2rem 0 0;
+  border-top: 1px solid color-mix(in srgb, currentColor 16%, transparent);
+  display: grid;
+  gap: 1.1rem;
+}
+
+.sf-story__highlights li {
+  display: flex;
+  align-items: flex-start;
+  gap: 1rem;
+  font-size: 1.48rem;
+  line-height: 1.5;
+  opacity: 0.92;
+}
+
+.sf-story__check {
+  flex: 0 0 2.1rem;
+  width: 2.1rem;
+  height: 2.1rem;
+  margin-top: 0.1rem;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 1.1rem;
+  font-weight: 700;
+  background: color-mix(in srgb, var(--sf-brand-accent-2, currentColor) 20%, transparent);
+  color: var(--sf-brand-accent-2, currentColor);
+}
+
 .sf-story__actions {
-  margin-top: 2.6rem;
+  margin-top: 2.8rem;
   display: flex;
   flex-wrap: wrap;
   gap: 1.2rem;
@@ -64,26 +130,44 @@
   color: inherit;
   display: inline-flex;
   align-items: center;
-  gap: 0.8rem;
-  min-height: 4.8rem;
-  padding: 0.9rem 2.2rem;
-  border: 1px solid currentColor;
-  border-radius: var(--sf-btn-radius, 0.6rem);
-  font-size: 1.48rem;
+  gap: 0.85rem;
+  min-height: 5rem;
+  padding: 1rem 2.4rem;
+  border: 1px solid color-mix(in srgb, currentColor 42%, transparent);
+  border-radius: var(--sf-btn-radius, 0.8rem);
+  font-family: var(--sf-font-body, inherit);
+  font-size: 1.46rem;
   font-weight: 600;
+  letter-spacing: 0.015em;
   text-decoration: none;
-  transition: transform 0.2s ease, opacity 0.2s ease;
+  transition: transform 0.22s ease, box-shadow 0.22s ease, background-color 0.22s ease, opacity 0.22s ease;
 }
 
 .sf-story__link:hover {
-  transform: translateY(-1px);
-  opacity: 0.88;
+  transform: translateY(-2px);
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.14);
+}
+
+.sf-story__arrow {
+  transition: transform 0.2s ease;
+}
+
+.sf-story__link:hover .sf-story__arrow {
+  transform: translateX(3px);
+}
+
+.sf-story--tone-dark .sf-story__link:first-of-type {
+  background: var(--sf-brand-on-dark, #f7f3ec);
+  color: var(--sf-brand-dark, #1c181a);
+  border-color: var(--sf-brand-on-dark, #f7f3ec);
 }
 
 .sf-story__media {
-  border-radius: clamp(0.8rem, 1.2vw, 1.6rem);
+  position: relative;
+  border-radius: clamp(1rem, 1.4vw, 1.8rem);
   overflow: hidden;
-  box-shadow: 0 18px 44px rgba(15, 23, 20, 0.08);
+  border: 1px solid color-mix(in srgb, currentColor 12%, transparent);
+  box-shadow: 0 24px 56px rgba(10, 14, 16, 0.16);
   aspect-ratio: 4 / 3;
 }
 
@@ -92,10 +176,15 @@
   width: 100%;
   height: 100%;
   object-fit: cover;
+  transition: transform 0.6s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.sf-story__media:hover img {
+  transform: scale(1.03);
 }
 
 @media screen and (max-width: 749px) {
-  .sf-story { padding-block: 4rem; }
+  .sf-story { padding-block: 4.4rem; }
   .sf-story--split .sf-story__inner,
   .sf-story--grid .sf-story__inner,
   .sf-story--image-first .sf-story__inner { grid-template-columns: minmax(0, 1fr); }

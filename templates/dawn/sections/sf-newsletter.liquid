@@ -1,0 +1,93 @@
+{{ 'sf-sections.css' | asset_url | stylesheet_tag }}
+
+{%- assign tone_class = section.settings.surface_tone | default: 'dark' -%}
+<section
+  class="sf-section sf-newsletter sf-newsletter--tone-{{ tone_class }}"
+  style="--sf-bg: {{ section.settings.background }}; --sf-fg: {{ section.settings.foreground }}; --sf-cta-bg: {{ section.settings.cta_background }}; --sf-cta-ink: {{ section.settings.cta_foreground }};"
+>
+  <div class="page-width">
+    <div class="sf-newsletter__panel">
+      <div class="sf-newsletter__copy">
+        {%- if section.settings.eyebrow != blank -%}
+          <p class="sf-newsletter__eyebrow">{{ section.settings.eyebrow | escape }}</p>
+        {%- endif -%}
+        {%- if section.settings.heading != blank -%}
+          <h2 class="sf-newsletter__title">{{ section.settings.heading | escape }}</h2>
+        {%- endif -%}
+        {%- if section.settings.body != blank -%}
+          <div class="sf-newsletter__body">{{ section.settings.body }}</div>
+        {%- endif -%}
+      </div>
+
+      <div class="sf-newsletter__form-wrap">
+        {%- form 'customer', id: 'SfNewsletterForm', class: 'sf-newsletter__form' -%}
+          <input type="hidden" name="contact[tags]" value="newsletter">
+          <div class="sf-newsletter__controls">
+            <label class="visually-hidden" for="SfNewsletterEmail-{{ section.id }}">
+              {{ section.settings.placeholder | default: 'Email address' | escape }}
+            </label>
+            <input
+              id="SfNewsletterEmail-{{ section.id }}"
+              class="sf-newsletter__input"
+              type="email"
+              name="contact[email]"
+              value="{{ form.email }}"
+              autocomplete="email"
+              autocorrect="off"
+              autocapitalize="off"
+              placeholder="{{ section.settings.placeholder | default: 'Enter your email address' | escape }}"
+              required
+            >
+            <button type="submit" class="sf-newsletter__submit">
+              <span>{{ section.settings.button_label | default: 'Subscribe' | escape }}</span>
+              <span aria-hidden="true">&#8594;</span>
+            </button>
+          </div>
+          {%- if form.errors -%}
+            <p class="sf-newsletter__status sf-newsletter__status--error" role="alert">
+              {{ form.errors.translated_fields.email | capitalize }} {{ form.errors.messages.email }}
+            </p>
+          {%- elsif form.posted_successfully? -%}
+            <p class="sf-newsletter__status sf-newsletter__status--ok" role="status">
+              {{ section.settings.success_message | default: 'Thank you for subscribing.' | escape }}
+            </p>
+          {%- endif -%}
+        {%- endform -%}
+        {%- if section.settings.note != blank -%}
+          <p class="sf-newsletter__note">{{ section.settings.note | escape }}</p>
+        {%- endif -%}
+      </div>
+    </div>
+  </div>
+</section>
+
+{% schema %}
+{
+  "name": "Brand newsletter banner",
+  "settings": [
+    {
+      "type": "select",
+      "id": "surface_tone",
+      "label": "Surface style",
+      "default": "dark",
+      "options": [
+        { "value": "dark", "label": "Deep brand contrast" },
+        { "value": "tinted", "label": "Soft tinted editorial" },
+        { "value": "light", "label": "Clean light card" }
+      ]
+    },
+    { "type": "text", "id": "eyebrow", "label": "Eyebrow label" },
+    { "type": "text", "id": "heading", "label": "Heading" },
+    { "type": "richtext", "id": "body", "label": "Short description" },
+    { "type": "text", "id": "placeholder", "label": "Email placeholder", "default": "Enter your email address" },
+    { "type": "text", "id": "button_label", "label": "Submit button label", "default": "Subscribe" },
+    { "type": "text", "id": "success_message", "label": "Success message", "default": "Thank you for subscribing." },
+    { "type": "text", "id": "note", "label": "Privacy micro-note" },
+    { "type": "color", "id": "background", "label": "Background", "default": "#1e181b" },
+    { "type": "color", "id": "foreground", "label": "Text color", "default": "#f7f4ee" },
+    { "type": "color", "id": "cta_background", "label": "Button background", "default": "#752d3b" },
+    { "type": "color", "id": "cta_foreground", "label": "Button text", "default": "#ffffff" }
+  ],
+  "presets": [{ "name": "Brand newsletter banner" }]
+}
+{% endschema %}

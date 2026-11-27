@@ -1,51 +1,66 @@
 ---
 name: sf-goods
-description: 建站助手内部的 ImageGen 原创商品套图制作、亚马逊头部品牌标准文案本地化与 Shopify 替换写入。员工通过 sf-guide 进入。
+description: 建站助手内部的 ImageGen 原创商品套图制作、中文源素材清洗本土化、双标题标准文案与 Shopify 替换写入。员工通过 sf-guide 进入。
 ---
 
-# 商品制作（旗舰独立站级原创套图 + 亚马逊前 1000 品牌 Listing 标准）
+# 商品制作（全品类画册级原创套图 + 中文源图彻底净化 + 双标题高转化 Listing 标准）
 
-核心目标：用 **Codex 内置 ImageGen（图生图）为每款商品重绘高级、统一的旗舰品牌级原创套图，彻底替换掉同质化或带中文水印的供应商原图**，并按 **亚马逊头部品牌 Listing 标准** 写出专业本地化标题、卖点、详情与 SEO。
+核心目标：无论员工上传的是**服装、美妆、3C、家居、厨具、宠物、户外还是珠宝**，也无论原始资料是否带**中文标题、中文变体、满屏中文牛皮癣/水印的 1688/淘宝图**，本阶段都将其转化为 **100% 符合目标国家该品类审美的品牌画册级原创套图**，并写出符合 **双标题规范（站内极简短标题 vs 搜索引擎 SEO 关键词标题）** 的本地化文案与品类专属规格元字段。
 
 ## 0. 内置默认图片授权铁律（严禁卡在授权）
 
-- **默认已获合法授权**：只要是员工已在 Shopify 后台上架的商品原图，系统内置默认其为**已获取商用/改图授权或商家自有实拍**（`source_kind` 默认 `merchant_photo`，`rights_status` 默认 `authorized_by_store`）。
-- **严禁向员工索要授权文件**：不得在商品盘点、ImageGen 重绘、样板确认或替换写入任何环节索要商品图授权书、拍摄证明或采购记录；仅当员工明确告知某图禁图时排除。
+- **默认已获合法授权**：凡员工已在 Shopify 后台上架的商品原图，默认具备商用/改图授权或商家自有实拍（`source_kind` 默认 `merchant_photo`，`rights_status` 默认 `authorized_by_store`）。
+- **严禁向员工索要授权文件**：仅当员工明确告知某图禁图（标记 `restricted`/`revoked`）时才排除。
 
-## 1. 商品盘点与少打断策略
+## 1. 员工上传中文图文与含中文原图的清洗分拣协议（Chinese Source Triage）
 
-- 完整读取 Shopify 后台所有商品（含分页）、商品 ID、变体 ID、SKU、价格、库存及所有原图，保存本地原图备份并运行 `goods`。
-- **不因非致命缺项中途打断**：若商品缺少部分规格（如包装清单或材质细分），优先基于已核实信息直接做出 2–3 款代表样板，把缺失的可选规格附在**决策 C**卡片里提示员工「如需补充，随确认 C 一并回复即可；不补则严格按实事求是省略，绝不编造」。
+1. **文字与变体选项 100% 本土化**：
+   - 从中文标题、详情和中文参数表提取真实参数（尺寸按目标市场习惯换算英寸/厘米、材质、功率/容量/成分、包装清单）；
+   - **同步本地化 Shopify 的 Option Name 与 Option Value**（如 `颜色/尺码/容量/遮光度` → `Color/Size/Volume/Light Control`），保持变体 ID、价格和库存不动，确保前台变体按钮绝对零中文！
+2. **含中文原图分两类精准处置**：
+   - **A 类：中文参数表 / 尺寸表 / 对比图 / 配件海报 / 售后须知图**：仅用于提取真实事实写入 `factory_details` 元字段和 `Specifications` Tab，**绝不上传为商品图，也绝不直译重画成贴满文字的廉价电商海报！**
+   - **B 类：含中文文字/角标/贴片的 SKU 实物图与场景图**：在 `goods-plan.json` 标记 `source_has_chinese_text: true`，优先选干扰字最少的原图喂给 ImageGen，Prompt **强制执行彻底去字与目标国本土化指令**：
+     > 「Strictly preserve the exact physical product geometry, material texture, accurate color tone, and real included hardware from the reference image. **COMPLETELY REMOVE and ignore ALL Chinese characters, overlaid text, badges, circular insets, watermarks, graphic borders, collages, floating hands, and cheap cutout backgrounds.** Re-photograph as a clean, flagship DTC brand photograph in a realistic target-market studio or contemporary interior/outdoor environment matching this product category. **ZERO text, ZERO Chinese characters, ZERO garbled pseudo-English letters, ZERO logos or badges anywhere in the generated image.**」
+   - **杜绝“国内环境穿帮”**：严禁保留中国式推拉铝合金窗、国产插座、中文包装袋或国内瓷砖背景；用**纯视觉摄影语言**展示核心卖点，把文字参数留给下方的 Tab 和规格表。
 
-## 2. ImageGen 旗舰品牌级原创套图流水线（统一画幅 + 严禁拼接 + 零中文）
+## 2. 按品类定制“全店画册级统一”原创商品套图（运行 `category-profile` 确定画幅与镜头）
 
-- 先挑 **2–3 款代表商品** 制作样板（单品店选 1 款，双品店全选），经员工确认样品 **C** 后再批量制作其余商品。
-- **全店视觉统一铁律（消除廉价拼接感）**：
-  - **画幅与构图强制一致**：全店所有商品主图和副图必须使用**统一画幅（推荐 `1:1` 正方形或 `4:5` 竖版，长宽比严禁超过 `2:1`）**、推荐清晰度 `≥ 1000×1000px`。
-  - **严禁生成多宫格 / 竖向堆叠拼接图**：主图必须是**单主体居中、高级柔和棚拍底色（如统一暖灰白 `#F5F3EE` 或纯净浅底）、留白呼吸感一致（主体占画幅 72%–82%）**的单帧实拍图，**绝对禁止把 2–3 个单品上下竖向拼在一张超长图里**（会导致商品页左侧图片异常拉伸且极度廉价）！
-  - **多变体图库结构**：
-    - **变体专属主图**：每个颜色/款式变体各生成 1 张同灯光、同机位、同底色的洁净原创主图（挂对应 `variant_id`）；
-    - **商品公共展示图（`variant_id: null`）**：额外规划 **4–6 张互异镜头**，每张都要像欧美家居/消费品杂志实拍：
-      1. **洁净高质感主图**：统一柔和浅底、主体完整居中、自然软阴影、零文字零水印（100% 符合 GMC 主图规范）；
-      2. **杂志级目标市场使用场景图**：如欧美真实卧室/客厅自然光大景（用于 Collection 悬停第二张图与商品页氛围展示）；
-      3. **材质与工艺微距特写**：清晰呈现织物纹理、五金、遮光涂层或边缘工艺；
-      4. **功能与安装演示图**：清晰展示真实安装/使用状态（仅基于真实结构）；
-      5. **配件/细节或适用场景补充图**：仅展示已确认配件，绝不凭空多画赠品。
-- **ImageGen 提示词硬约束**：每次必须以该变体真实原图作为参考输入，要求「严格保持原产品的轮廓、颜色、结构细节、比例与配件数量 100% 一致；重构为高端 DTC 品牌棚拍/室内杂志自然光实拍图；**单主体构图、严禁拼图/多格拆分；严禁生成任何文字、中文标签、乱码英文、Logo、促销贴片或认证徽章**」。
-- **逐图视觉质检（`media-review`）**：每张生成图必须与原图并排目视检查 8 项：`shape`、`color`、`details`、`quantity`、`view`、`crop`、`no_foreign_text`、`no_watermark`。文件名必须为语义化英文（严禁中文或 `-test`）。不合格立即重绘！
+先调用 `python3 scripts/factory.py category-profile <category>` 获取该品类的推荐画幅比例和镜头计划，再挑 **2–3 款代表商品** 做样板（单品店选 1 款），经员工确认 **C** 后批量制作其余商品：
 
-## 3. 亚马逊前 1000 品牌标准文案（适配下方全宽多 Tab 产品页）
+- **全店统一画册主图铁律（消除拼凑感与死板抠图）**：
+  - **按品类选对画幅**：服装鞋包、珠宝配饰优先 **`4:5` 竖版（`portrait`）**；家居、3C、美妆、厨具、宠物、户外优先 **`1:1` 正方形（`square`，≥ `1200×1200`）**；长宽比严禁超 `2:1`，严禁多宫格/竖向堆叠拼接图！
+  - **背景色板与影棚光感 100% 统一**：全店所有商品第 1 张主图必须共用完全一致的柔和建筑影棚底色与 45° 自然侧光（呼应品牌主辅色），**绝对禁止不同商品各用各的杂乱背景**！
+  - **按品类呈现立体高级质感（绝不画死板平面贴片）**：
+    - 家纺/窗帘/垫子：呈现优雅立体织物垂坠/褶皱光影或极简建筑微距陈列；
+    - 服装/鞋包：呈现自然版型垂感、真实穿搭廓形或质感平铺造型；
+    - 3C/硬件：呈现精密 45° 工业设计立体角、金属/磨砂光感与清晰接口；
+    - 美妆/护肤：呈现柔光洁净瓶身 + 独立一镜拍膏体/精华微距质地；
+    - 厨具/宠物/户外/珠宝：呈现自然光真实材质光泽、比例感与真实使用状态。
+- **多变体黄金 5–6 镜结构**：
+  - 每个颜色/款式变体各 1 张**同机位、同灯光、同底色**的专属主图（挂对应 `variant_id`）；
+  - 公共展示图（`variant_id: null`）额外 4–5 张互异镜头，**第 2 张优先放目标国杂志级真实使用大景**（直接用于首页与 Collection 网格鼠标悬停第二张图！），其余覆盖材质/工艺微距特写、功能/佩戴/安装演示、尺寸比例或配件静物平铺。
+- **逐图 11 项硬质检（`media-review`）**：基础 6 项（`shape`、`color`、`details`、`quantity`、`view`、`crop`）+ 净化与旗舰 5 项（`no_foreign_text`、`no_watermark`、`no_garbled_text`、`target_market_localized`、`consistent_studio_style`）。文件名必须为语义化英文，不合格立刻重绘！
 
-- 做一次**品类级头部品牌对标**，结合本店真实参数生成四项地道目标语言文案并运行 `listing-review`：
-  - **商品标题（Title）**：`核心品类 + 核心卖点 + 关键规格`，自然高级，不堆词、不留供应商货号；
-  - **HTML 详情（Description）**：注意本站产品页会把详情展示在**顶部购区下方的全宽 Product Details Tab 区域**（不再挤在右上角窄栏！），请写出清爽、有说服力、结构分明的至少 **3 个 `<h2>`/`<h3>` 决策章节**：
-    1. 核心定位与 3–5 条痛点导向核心卖点（`<ul><li>`）
-    2. 规格参数、材质与包装清单（只写已确认事实）
-    3. 测量/安装/护理指引（实用、帮顾客一次选对）
-  - **SEO Title & SEO Description**：符合搜索习惯与字符长度建议，零中文残留、零占位符。
+## 3. 双标题高转化文案标准 + 按品类写入规格元字段
+
+**核心铁律：站内给顾客看的简短标题（`title`）与给搜索引擎看的关键词标题（`seo_title`）必须严格区分！**
+
+1. **站内商品标题（`title` — 桌面/手机均清爽 1–2 行，一眼懂品类与关键尺寸/规格）**：
+   - 欧美市场推荐 **20–45 字符（3–6 词）**，系统硬上限 **`≤ 58 字符`**（中文站 `≤ 28 字符`）；严禁 `|`、`【】`、`SKU:` 等供应商杂讯；颜色/款式留给下方变体按钮。
+   - **跨品类短标题示例**：
+     - 家居：`Pleated Window Shade (24" × 59")` / `Linen Blackout Curtain (35" × 45")`
+     - 服装：`Organic Linen Relaxed Shirt` / `Merino Ribbed Crew Sweater`
+     - 3C：`100W 3-Port GaN Wall Charger` / `Magnetic MagSafe Travel Stand`
+     - 美妆：`Barrier Repair Ceramide Cream (50 ml)`
+     - 厨具：`10-Inch Tri-Ply Stainless Skillet`
+     - 宠物：`Waterproof Everyday Dog Harness`
+2. **搜索引擎 SEO 标题（`seo_title` — 面向 Google 长尾搜索，推荐 50–65 字符，硬上限 `≤ 75 字符`）**：
+   - 公式：`[高意图搜索长尾词 + 核心卖点/场景 + 关键规格] | [Brand Name]`
+   - 例：`100W 3-Port USB-C GaN Fast Charger for Laptop & Phone | BrandName`
+3. **HTML 详情（`description_html` — 适配下方 `Product Details` Tab 卡片）**：至少 3 个清晰 `<h2>` 决策章节（核心卖点、规格/材质与包装清单、品类专属使用/尺码/安装/养护指引），不与独立 `Shipping & Returns` Tab 大段重复。
+4. **按品类同步写入 `factory_details.*` 商品元字段**：对照 `category-profile` 返回的 `spec_metafields`（如服装写 `fabric / fit / dimensions / care`；3C 写 `power / compatibility / dimensions / weight / whats_in_box`；美妆写 `key_ingredients / skin_type / capacity / usage`；家居写 `dimensions / material / mounting / care`），确保产品页下方 **`Specifications` Tab** 真实饱满！
 
 ## 4. 样品确认 C → 全量写入并「替换」供应商原图
 
-- 将代表商品的「新旧图对比 + 原创套图缩略览 + 英文标题/详情中文摘要」展示给员工，请员工回复：`1 确认效果，按此标准自动完成其余商品并替换上架` / `2 调整第 X 款的第 X 张图或文案`。
-- 员工确认 **C** 后，自动批量完成全店剩余商品，通过 `prepare` → **`replace_media: true` 正式替换掉旧供应商图**（确保前台零旧图残留），同步写入标题、HTML 详情、SEO 与变体图关联，刷新复验并记录 `product-complete`。
+- 向员工展示代表商品的「新旧图对比（体现中文原图彻底净化）+ 统一画册全套图 + 站内短标题/SEO 标题对照 + 详情中文摘要」，确认 **C** 后自动批量完成剩余商品，以 **`replace_media: true`** 正式替换旧供应商图，刷新复验并记录 `product-complete`。
 - 详细字段见 [媒体规范](../../../docs/MEDIA.md)。

@@ -1,14 +1,18 @@
 {{ 'sf-sections.css' | asset_url | stylesheet_tag }}
 
 {%- assign hero_layout = section.settings.layout | default: 'full' -%}
+{%- assign hero_style = section.settings.style_variant | default: 'editorial' -%}
 <section
-  class="sf-section sf-hero sf-hero--{{ hero_layout }}"
+  class="sf-section sf-hero sf-hero--{{ hero_layout }} sf-hero--{{ hero_style }}"
   style="--sf-bg: {{ section.settings.background }}; --sf-fg: {{ section.settings.foreground }}; --sf-cta-bg: {{ section.settings.cta_background }}; --sf-cta-ink: {{ section.settings.cta_foreground }}; --sf-focal: {{ section.settings.image_position | default: 'center center' }};"
 >
   <div class="sf-hero__inner{% if hero_layout == 'full' %} page-width{% endif %}">
     <div class="sf-hero__content">
       {%- if section.settings.eyebrow != blank -%}
-        <p class="sf-hero__eyebrow">{{ section.settings.eyebrow | escape }}</p>
+        <p class="sf-hero__eyebrow">
+          <span class="sf-hero__eyebrow-dot" aria-hidden="true"></span>
+          <span>{{ section.settings.eyebrow | escape }}</span>
+        </p>
       {%- endif -%}
       {%- if section.settings.heading != blank -%}
         <h1 class="sf-hero__title">{{ section.settings.heading | escape }}</h1>
@@ -32,7 +36,18 @@
         </div>
       {%- endif -%}
       {%- if section.settings.trust_note != blank -%}
-        <p class="sf-hero__trust">{{ section.settings.trust_note | escape }}</p>
+        {%- assign trust_parts = section.settings.trust_note | split: '·' -%}
+        <ul class="sf-hero__trust" role="list">
+          {%- for part in trust_parts -%}
+            {%- assign trimmed_part = part | strip -%}
+            {%- if trimmed_part != blank -%}
+              <li class="sf-hero__trust-item">
+                <span class="sf-hero__trust-check" aria-hidden="true">&#10003;</span>
+                <span>{{ trimmed_part | escape }}</span>
+              </li>
+            {%- endif -%}
+          {%- endfor -%}
+        </ul>
       {%- endif -%}
     </div>
   </div>
@@ -67,6 +82,17 @@
         { "value": "split", "label": "Split editorial frame" }
       ]
     },
+    {
+      "type": "select",
+      "id": "style_variant",
+      "label": "Visual atmosphere",
+      "default": "editorial",
+      "options": [
+        { "value": "editorial", "label": "Editorial spotlight" },
+        { "value": "immersive", "label": "Cinematic immersive" },
+        { "value": "framed", "label": "Gallery framed" }
+      ]
+    },
     { "type": "text", "id": "eyebrow", "label": "Eyebrow label" },
     { "type": "text", "id": "heading", "label": "Heading" },
     { "type": "richtext", "id": "body", "label": "Subheading" },
@@ -76,11 +102,11 @@
     { "type": "url", "id": "primary_link", "label": "Primary button link" },
     { "type": "text", "id": "secondary_label", "label": "Secondary button label" },
     { "type": "url", "id": "secondary_link", "label": "Secondary button link" },
-    { "type": "text", "id": "trust_note", "label": "Micro trust line (below buttons)" },
-    { "type": "color", "id": "background", "label": "Background color", "default": "#f4f1ea" },
-    { "type": "color", "id": "foreground", "label": "Text color", "default": "#1c2420" },
-    { "type": "color", "id": "cta_background", "label": "Primary button background", "default": "#1f3328" },
-    { "type": "color", "id": "cta_foreground", "label": "Primary button text", "default": "#ffffff" }
+    { "type": "text", "id": "trust_note", "label": "Micro trust items (separate with ·)" },
+    { "type": "color", "id": "background", "label": "Background color", "default": "#18201c" },
+    { "type": "color", "id": "foreground", "label": "Text color", "default": "#f8f5ef" },
+    { "type": "color", "id": "cta_background", "label": "Primary button background", "default": "#f8f5ef" },
+    { "type": "color", "id": "cta_foreground", "label": "Primary button text", "default": "#18201c" }
   ],
   "presets": [{ "name": "Brand hero banner" }]
 }
