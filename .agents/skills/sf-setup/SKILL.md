@@ -24,7 +24,7 @@ description: 建站助手内部的 Shopify 浏览器连接、Dawn 主题检测�
   3. **GMC 完整运输参数**：实际发货国与仓库、承运商、每日截单时间与时区（`cutoff`）、处理时间（Min–Max 工作日）+ 处理工作日（`business_days`）、运输时间（Min–Max 工作日）+ 承运工作日（`transit_business_days`）、标准运费与关税说明。
   4. **GMC 完整退货与退款参数**：30 天退货窗口与起算日（`Delivery`）、退货方式（`By mail`）、**完整退货仓库地址**（若与公司/发货地址一致一键确认，不同则填独立退货仓地址）、退货运费承担（瑕疵商家付 vs 改变主意顾客付）、**退货标签方式（`label_source`）**、**补货费（`restocking_fee`，默认 0 / 无补货费）**、商品状态条件、**退款处理时间（`refund_timeline`，默认收货验货后 5–7 个工作日）**与原路退款方式。
 - **并行提醒外部人工待办（避免卡在第 7 步）**：如后台盘点发现尚未开通在线收款（PayPal / Shopify Payments）、未设置销售税或主域名尚未解析，在决策 A 卡片底部用 1–2 行注明「【同步待办，不影响我继续建草稿，上线前办好即可】」，让员工在 Codex 制图装修期间并行处理。
-- 员工明确回复确认 A 后，调用 `update-facts` 与 `approve ... A ...`。
+- 员工明确回复确认 A 后，调用 `update-facts`（将 `market.<M>.returns.label_source`、`market.<M>.returns.restocking_fee`、`market.<M>.returns.refund_timeline` 与 `market.<M>.shipping.transit_business_days` 全部同步落库，确保退货政策正文与第 7 步 GMC 资料零缺项、零二次返工）与 `approve ... A ...`。
 
 ## 3. 后台基础设置落地
 

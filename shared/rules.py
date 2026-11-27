@@ -19,12 +19,21 @@ def shipping_proposal(origin, market, currency):
     if (origin, market, currency) == ("US", "US", "USD"):
         handling, transit, carriers, fee = [1, 2], [4, 7], ["FedEx", "USPS"], "0"
         cutoff = {"time": "14:00", "timezone": "America/New_York"}
+    elif (origin, market, currency) == ("CN", "US", "USD"):
+        handling, transit, carriers, fee = [1, 3], [7, 12], ["YunExpress", "USPS"], "0"
+        cutoff = {"time": "14:00", "timezone": "America/New_York"}
     elif origin == "CN" and market in {"FR", "DE", "PL"} and currency in {"EUR", "PLN"}:
         handling, transit, carriers, fee = [1, 2], [7, 12], ["YunExpress"], "0"
         cutoff = {"time": "14:00", "timezone": "Europe/Berlin"}
     elif market in {"GB", "UK"} and currency == "GBP":
         handling, transit, carriers, fee = [1, 2], [5, 8], ["Royal Mail", "Evri"], "0"
         cutoff = {"time": "14:00", "timezone": "Europe/London"}
+    elif market == "CA" and currency == "CAD":
+        handling, transit, carriers, fee = [1, 2], [5, 9], ["Canada Post", "UPS"], "0"
+        cutoff = {"time": "14:00", "timezone": "America/Toronto"}
+    elif market == "AU" and currency == "AUD":
+        handling, transit, carriers, fee = [1, 2], [5, 9], ["Australia Post"], "0"
+        cutoff = {"time": "14:00", "timezone": "Australia/Sydney"}
     else:
         handling, transit, carriers, fee = None, None, [], None
         cutoff = None

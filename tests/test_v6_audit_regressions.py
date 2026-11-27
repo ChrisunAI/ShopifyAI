@@ -246,7 +246,9 @@ class V6AuditRegressionsTest(unittest.TestCase):
         self.assertIn(".sf-cat-tile__bottom {\n  margin-top: auto;", sections_css)
 
         cat_liquid = (root / "sections/sf-category-grid.liquid").read_text(encoding="utf-8")
-        self.assertIn("tile_col.products_count == 1 %}item{% else %}items{% endif %}", cat_liquid)
+        self.assertIn("request.locale.iso_code", cat_liquid)
+        self.assertIn("assign sf_unit = 'item'", cat_liquid)
+        self.assertIn("assign sf_unit = 'article'", cat_liquid)
 
         col_hero = (root / "sections/sf-collection-hero.liquid").read_text(encoding="utf-8")
         self.assertIn("collection.image | default: section.settings.image", col_hero)
@@ -255,6 +257,122 @@ class V6AuditRegressionsTest(unittest.TestCase):
         compare = (root / "sections/sf-compare-grid.liquid").read_text(encoding="utf-8")
         self.assertIn("card_product.price_varies", compare)
         self.assertIn("money_with_currency", compare)
+        self.assertIn("À partir de", compare)
+
+        # Light/tinted contrast fixes for newsletter status & story eyebrow, plus contact card
+        self.assertIn(".sf-newsletter__status--ok { color: #1b5e36; }", sections_css)
+        self.assertIn(".sf-newsletter--tone-dark .sf-newsletter__status--ok { color: #9be5b4; }", sections_css)
+        story_css = (root / "assets/sf-story.css").read_text(encoding="utf-8")
+        self.assertIn(".sf-story--tone-dark .sf-story__eyebrow", story_css)
+        policy_css = (root / "assets/sf-policy.css").read_text(encoding="utf-8")
+        self.assertIn(".contact.page-width--narrow", policy_css)
+
+    def test_non_english_pdp_specs_and_homepage_defaults_localized(self):
+        fr_store = demo.make_shop(self.root, "FR")
+        demo.install_facts(fr_store, "FR")
+        base = self._base_with_footer_liquid()
+        # Add related-products section to product.json fixture to test ratio & columns sync
+        prod = design.shopify_json(base / "templates/product.json")
+        prod["sections"]["related"] = dict(
+            type="related-products",
+            settings=dict(columns_desktop=4, products_to_show=4, image_ratio="adapt", show_secondary_image=False),
+        )
+        prod["order"].append("related")
+        (base / "templates/product.json").write_text(design.dump(prod), encoding="utf-8")
+
+        bp = dict(
+            shop_domain=fr_store.shop,
+            facts_version=1,
+            mode="original",
+            storefront=True,
+            brief=dict(category="apparel"),
+            visual_system=dict(
+                paper="#FAF8F4", surface="#EFE9DF", dark_surface="#1E181B", on_dark="#F7F4EE",
+                ink="#231D20", accent="#752D3B", on_accent="#FFFFFF", accent_secondary="#B88B58",
+                heading_font="editorial-serif", body_font="modern-grotesk", spacing="generous", button_shape="pill",
+            ),
+            discovery=dict(columns_desktop=3, columns_mobile="2", image_ratio="portrait"),
+            product_tabs=dict(tabs=[
+                dict(title="Détails", type="description"),
+                dict(title="Caractéristiques", type="specs"),
+                dict(title="Livraison & Retours", type="shipping_returns"),
+            ]),
+            home=[
+                dict(
+                    role="hero", layout="full", heading="Mode durable", body="Pièces essentielles.",
+                    background="#1E181B", foreground="#F7F4EE", cta_background="#752D3B", cta_foreground="#FFFFFF",
+                    image="shopify://shop_images/fr-hero.jpg", scope_evidence=self.proof,
+                    links=[dict(label="Voir tout", url="/collections/all")],
+                ),
+                dict(
+                    role="category_grid", heading="Catégories", scope_evidence=self.proof,
+                    categories=[
+                        dict(title="Hauts", url="/collections/all", image="shopify://shop_images/fr-c1.jpg"),
+                        dict(title="Robes", url="/collections/all", image="shopify://shop_images/fr-c2.jpg"),
+                    ],
+                ),
+                dict(
+                    role="lookbook", heading="Lookbook", scope_evidence=self.proof,
+                    tiles=[
+                        dict(caption="Matin", image="shopify://shop_images/fr-l1.jpg", url="/collections/all"),
+                        dict(caption="Midi", image="shopify://shop_images/fr-l2.jpg", url="/collections/all"),
+                        dict(caption="Soir", image="shopify://shop_images/fr-l3.jpg", url="/collections/all"),
+                    ],
+                ),
+                dict(
+                    role="faq_guide", heading="Guide des tailles", body="Prenez vos mesures.",
+                    scope_evidence=self.proof, faqs=[dict(question="Quelle taille ?", answer="Taille normale.")],
+                ),
+                dict(role="newsletter", scope_evidence=self.proof),
+            ],
+            product_gallery="thumbnail_slider",
+            product_contact_page="contact",
+        )
+        design.build(fr_store, base, bp)
+
+        idx = fr_store.read("dawn-patch/templates/index.json")
+        self.assertEqual(idx["sections"]["sf1"]["blocks"]["cat0"]["settings"]["cta_label"], "Découvrir")
+        self.assertEqual(idx["sections"]["sf2"]["blocks"]["tile0"]["settings"]["link_label"], "Voir le produit")
+        self.assertEqual(idx["sections"]["sf4"]["settings"]["button_label"], "S'inscrire")
+
+        pdp = fr_store.read("dawn-patch/templates/product.json")
+        specs = pdp["sections"]["sf_product_tabs"]["blocks"]["tab1"]["settings"]
+        self.assertIn("fabric: Tissu et composition", specs["metafield_keys"])
+        self.assertEqual(specs["brand_label"], "Marque")
+        # Related products synced to portrait & 3 columns
+        rel = pdp["sections"]["related"]["settings"]
+        self.assertEqual(rel["image_ratio"], "portrait")
+        self.assertEqual(rel["columns_desktop"], 3)
+        self.assertTrue(rel["show_secondary_image"])
+
+        # Global contact form & button radius synced in sf-brand.css (pill buttons keep 0.8rem inputs)
+        css = fr_store.file("dawn-patch/assets/sf-brand.css").read_text(encoding="utf-8")
+        self.assertIn("--buttons-radius: 999px;", css)
+        self.assertIn("--inputs-radius: 0.8rem;", css)
+        self.assertIn(".contact .contact__button .button", css)
+
+    def test_gmc_return_label_restocking_fee_and_extended_shipping_proposals(self):
+        from shared import rules
+        f = self.store.read("store-facts.json")
+        f["fields"]["market.US.returns.label_source"] = facts.make_record(
+            "Prepaid label for defective items; customer-provided label for change-of-mind returns",
+            "merchant", "confirmed", self.proof, actor="merchant",
+        )
+        f["fields"]["market.US.returns.restocking_fee"] = facts.make_record(
+            "None ($0)", "merchant", "confirmed", self.proof, actor="merchant",
+        )
+        self.store.write("store-facts.json", f)
+        out = pages.auto_draft(self.store, "US")
+        ret_html = out["pages"]["returns"]["body_html"]
+        about_html = out["pages"]["about"]["body_html"]
+        self.assertIn("Return shipping label:", ret_html)
+        self.assertIn("Restocking fee: None ($0).", ret_html)
+        self.assertNotIn("everyday home essentials", about_html)
+
+        # Extended cross-border shipping proposals (CA / AU / CN->US)
+        self.assertEqual(rules.shipping_proposal("CA", "CA", "CAD")["carriers"], ["Canada Post", "UPS"])
+        self.assertEqual(rules.shipping_proposal("AU", "AU", "AUD")["carriers"], ["Australia Post"])
+        self.assertEqual(rules.shipping_proposal("CN", "US", "USD")["transit_days"], [7, 12])
 
     def test_free_shipping_prose_business_days_and_delivery_casing(self):
         f = self.store.read("store-facts.json")

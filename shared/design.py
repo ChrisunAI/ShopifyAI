@@ -477,7 +477,7 @@ def story(entry):
     return dict(type="sf-story", settings=settings, blocks=blocks, block_order=list(blocks))
 
 
-def category_grid_section(entry):
+def category_grid_section(entry, lang="en"):
     tiles = entry.get("categories") or entry.get("tiles") or []
     if not isinstance(tiles, list) or not 2 <= len(tiles) <= 6:
         raise ValueError("品类视觉入口模块需配置 2–6 个品类卡片")
@@ -491,6 +491,7 @@ def category_grid_section(entry):
     surface_tone = entry.get("surface_tone")
     if surface_tone not in {"light", "tinted", "dark"}:
         surface_tone = "dark" if _luminance(bg) < 0.22 else "light"
+    default_cta = {"fr": "Découvrir", "de": "Entdecken", "pl": "Odkryj"}.get(lang, "Explore")
     blocks = {}
     for i, tile in enumerate(tiles):
         if not isinstance(tile, dict) or not (str(tile.get("title", "")).strip() or tile.get("collection")):
@@ -499,7 +500,7 @@ def category_grid_section(entry):
             tag=tile.get("tag", ""),
             title=tile.get("title", ""),
             subtitle=tile.get("subtitle", ""),
-            cta_label=tile.get("cta_label", "Explore"),
+            cta_label=tile.get("cta_label", default_cta),
             link=local_link(tile["url"]) if tile.get("url") else "",
         )
         if tile.get("collection"):
@@ -577,7 +578,7 @@ def feature_grid_section(entry):
     )
 
 
-def lookbook_section(entry):
+def lookbook_section(entry, lang="en"):
     tiles = entry.get("tiles") or entry.get("scenes") or []
     if not isinstance(tiles, list) or not 3 <= len(tiles) <= 6:
         raise ValueError("品牌生活方式场景画廊（Lookbook）需配置 3–6 张场景图")
@@ -585,6 +586,7 @@ def lookbook_section(entry):
     fg = entry.get("foreground", "#1e2320")
     if contrast(bg, fg) < 4.5:
         raise ValueError("场景画廊模块对比度低于 4.5")
+    default_shop = {"fr": "Voir le produit", "de": "Zum Produkt", "pl": "Zobacz produkt"}.get(lang, "Shop look")
     blocks = {}
     for i, tile in enumerate(tiles):
         if not isinstance(tile, dict) or not (tile.get("image") or tile.get("product")):
@@ -592,7 +594,7 @@ def lookbook_section(entry):
         settings = dict(
             tag=tile.get("tag", ""),
             caption=tile.get("caption", ""),
-            link_label=tile.get("link_label", "Shop look"),
+            link_label=tile.get("link_label", default_shop),
             link=local_link(tile["url"]) if tile.get("url") else "",
         )
         if tile.get("product"):
@@ -620,7 +622,7 @@ def lookbook_section(entry):
     )
 
 
-def newsletter_section(entry):
+def newsletter_section(entry, lang="en"):
     bg = entry.get("background", "#1e181b")
     fg = entry.get("foreground", "#f7f4ee")
     if contrast(bg, fg) < 4.5:
@@ -632,16 +634,21 @@ def newsletter_section(entry):
     surface_tone = entry.get("surface_tone")
     if surface_tone not in {"dark", "tinted", "light"}:
         surface_tone = "dark" if _luminance(bg) < 0.22 else "tinted"
+    defaults = {
+        "fr": ("Restez informé", "Votre adresse e-mail", "S'inscrire", "Merci pour votre inscription."),
+        "de": ("Auf dem Laufenden bleiben", "Ihre E-Mail-Adresse", "Anmelden", "Vielen Dank für Ihre Anmeldung."),
+        "pl": ("Bądź na bieżąco", "Twój adres e-mail", "Zapisz się", "Dziękujemy za zapisanie się."),
+    }.get(lang, ("Stay in the loop", "Enter your email address", "Subscribe", "Thank you for subscribing."))
     return dict(
         type="sf-newsletter",
         settings=dict(
             surface_tone=surface_tone,
             eyebrow=entry.get("eyebrow", ""),
-            heading=entry.get("heading", "Stay in the loop"),
+            heading=entry.get("heading", defaults[0]),
             body=f"<p>{html.escape(entry.get('body', ''))}</p>" if entry.get("body") else "",
-            placeholder=entry.get("placeholder", "Enter your email address"),
-            button_label=entry.get("button_label", "Subscribe"),
-            success_message=entry.get("success_message", "Thank you for subscribing."),
+            placeholder=entry.get("placeholder", defaults[1]),
+            button_label=entry.get("button_label", defaults[2]),
+            success_message=entry.get("success_message", defaults[3]),
             note=entry.get("note", ""),
             background=bg,
             foreground=fg,
@@ -1001,6 +1008,52 @@ def product_details(config):
     return dict(type="sf-product-details", settings=dict(heading=heading), blocks=blocks, block_order=list(blocks))
 
 
+LOCALIZED_SPEC_LABELS = {
+    "fr": {
+        "dimensions": "Dimensions", "material": "Matériau", "fabric": "Tissu et composition",
+        "fit": "Coupe et taille", "finish": "Finition", "weight": "Poids",
+        "capacity": "Capacité / Volume", "power": "Puissance et sortie",
+        "compatibility": "Compatibilité", "mounting": "Installation",
+        "light_control": "Contrôle de la lumière", "key_ingredients": "Ingrédients clés",
+        "skin_type": "Type de peau", "usage": "Conseils d'utilisation",
+        "age_range": "Recommandé pour", "whats_in_box": "Contenu du colis",
+        "care": "Entretien", "warranty": "Garantie et assistance",
+    },
+    "de": {
+        "dimensions": "Abmessungen", "material": "Material", "fabric": "Stoff & Zusammensetzung",
+        "fit": "Passform & Größe", "finish": "Oberfläche", "weight": "Gewicht",
+        "capacity": "Fassungsvermögen", "power": "Leistung & Ausgang",
+        "compatibility": "Kompatibilität", "mounting": "Montage",
+        "light_control": "Lichtkontrolle", "key_ingredients": "Hauptinhaltsstoffe",
+        "skin_type": "Geeignet für", "usage": "Anwendung",
+        "age_range": "Empfohlen für", "whats_in_box": "Lieferumfang",
+        "care": "Pflegehinweise", "warranty": "Support & Garantie",
+    },
+    "pl": {
+        "dimensions": "Wymiary", "material": "Materiał", "fabric": "Skład materiału",
+        "fit": "Krój i rozmiar", "finish": "Wykończenie", "weight": "Waga",
+        "capacity": "Pojemność", "power": "Moc i wyjście",
+        "compatibility": "Kompatybilność", "mounting": "Montaż",
+        "light_control": "Kontrola światła", "key_ingredients": "Kluczowe składniki",
+        "skin_type": "Przeznaczenie", "usage": "Sposób użycia",
+        "age_range": "Zalecane dla", "whats_in_box": "Zawartość zestawu",
+        "care": "Pielęgnacja", "warranty": "Wsparcie i gwarancja",
+    },
+}
+
+
+def _localized_spec_metafield_lines(category, lang):
+    """Build localized factory_details metafield mapping lines for PDP Specifications tab across EN/FR/DE/PL."""
+    if category:
+        pairs = category_profile(category)["spec_metafields"]
+    elif lang in LOCALIZED_SPEC_LABELS:
+        pairs = list(LOCALIZED_SPEC_LABELS[lang].items())
+    else:
+        return ""
+    loc_map = LOCALIZED_SPEC_LABELS.get(lang, {})
+    return "\n".join(f"{k}: {loc_map.get(k, label)}" for k, label in pairs)
+
+
 def _default_product_tabs(confirmed, visual_system=None, category=None):
     """Build a flagship full-width PDP tabbed info section grounded strictly in confirmed store facts
     and automatically tailored to the store's product category."""
@@ -1057,11 +1110,7 @@ def _default_product_tabs(confirmed, visual_system=None, category=None):
     pal = resolve_palette(visual_system) if isinstance(visual_system, dict) and {"paper", "ink", "accent", "on_accent"} <= visual_system.keys() else None
     bg = pal["surface"] if pal else (visual_system or {}).get("paper", "#f2ede5")
     fg = pal["ink"] if pal else (visual_system or {}).get("ink", "#1e2320")
-    mf_lines = ""
-    if category:
-        prof = category_profile(category)
-        if lang == "en":
-            mf_lines = "\n".join(f"{k}: {label}" for k, label in prof["spec_metafields"])
+    mf_lines = _localized_spec_metafield_lines(category, lang)
     blocks = {
         "tab_details": dict(type="description", settings=dict(title=t_details, fallback_body="")),
         "tab_specs": dict(type="specs", settings=dict(title=t_specs, spec_lines="", metafield_keys=mf_lines, show_brand=True, brand_label=brand_label, show_sku=True)),
@@ -1096,13 +1145,17 @@ def product_tabs_section(config, confirmed, visual_system=None, category=None):
             blocks[f"tab{i}"] = dict(type="description", settings=dict(
                 title=tab["title"], fallback_body=f"<p>{html.escape(tab.get('fallback_body', ''))}</p>" if tab.get("fallback_body") else ""))
         elif kind == "specs":
+            lang = _primary_language(confirmed)
+            default_brand = {"fr": "Marque", "de": "Marke", "pl": "Marka"}.get(lang, "Brand")
             spec_lines = "\n".join(f"{row['label']}: {row['value']}" for row in tab.get("rows", [])
                                    if isinstance(row, dict) and row.get("label") and row.get("value")) if isinstance(tab.get("rows"), list) else str(tab.get("spec_lines", ""))
             mf_lines = "\n".join(f"{row['key']}: {row['label']}" for row in tab.get("metafields", [])
                                  if isinstance(row, dict) and row.get("key") and row.get("label")) if isinstance(tab.get("metafields"), list) else str(tab.get("metafield_keys", ""))
+            if not mf_lines.strip():
+                mf_lines = _localized_spec_metafield_lines(category, lang)
             blocks[f"tab{i}"] = dict(type="specs", settings=dict(
                 title=tab["title"], spec_lines=spec_lines, metafield_keys=mf_lines,
-                show_brand=bool(tab.get("show_brand", True)), brand_label=tab.get("brand_label", "Brand"),
+                show_brand=bool(tab.get("show_brand", True)), brand_label=tab.get("brand_label", default_brand),
                 show_sku=bool(tab.get("show_sku", True))))
         elif kind == "shipping_returns":
             default_ship = _default_product_tabs(confirmed, visual_system)["blocks"]["tab_shipping"]["settings"]
@@ -1195,6 +1248,21 @@ def build_product(store, source, options, confirmed, live):
         add_product_section(product, "sf_product_tabs", tabs_section, anchor)
         anchor = "sf_product_tabs"
 
+    # Sync Dawn's native related-products grid with store discovery ratio & columns (e.g. 4:5 portrait for apparel, 3 cols for small catalogs)
+    discovery = options.get("discovery")
+    if isinstance(discovery, dict):
+        for sec in sections.values():
+            if sec.get("type") == "related-products":
+                rel_settings = sec.setdefault("settings", {})
+                if discovery.get("image_ratio") in {"adapt", "portrait", "square"}:
+                    rel_settings["image_ratio"] = discovery["image_ratio"]
+                if isinstance(discovery.get("columns_desktop"), int):
+                    rel_settings["columns_desktop"] = max(2, min(discovery["columns_desktop"], 4))
+                    rel_settings["products_to_show"] = rel_settings["columns_desktop"]
+                if discovery.get("columns_mobile") in {"1", "2"}:
+                    rel_settings["columns_mobile"] = discovery["columns_mobile"]
+                rel_settings["show_secondary_image"] = True
+
     if "product_details" in options:
         add_product_section(product, "sf_product_details", product_details(options["product_details"]), anchor)
         anchor = "sf_product_details"
@@ -1238,6 +1306,8 @@ def build(store, base, blueprint):
         raise ValueError("首页需要一个首屏和独立的后续区块")
     if reference:
         entries = align_reference(entries, reference["regions"])
+    confirmed = facts.confirmed(fact_data)
+    lang = _primary_language(confirmed)
     storefront = blueprint.get("storefront") is True
     if storefront:
         check_home(store, entries)
@@ -1250,17 +1320,17 @@ def build(store, base, blueprint):
         elif role == "value_bar":
             sections[f"sf{i}"] = value_bar_section(entry)
         elif role == "category_grid":
-            sections[f"sf{i}"] = category_grid_section(entry)
+            sections[f"sf{i}"] = category_grid_section(entry, lang=lang)
         elif role == "feature_grid":
             sections[f"sf{i}"] = feature_grid_section(entry)
         elif role == "compare":
             sections[f"sf{i}"] = compare_section(entry)
         elif role == "lookbook":
-            sections[f"sf{i}"] = lookbook_section(entry)
+            sections[f"sf{i}"] = lookbook_section(entry, lang=lang)
         elif role == "faq_guide":
             sections[f"sf{i}"] = faq_guide_section(entry)
         elif role == "newsletter":
-            sections[f"sf{i}"] = newsletter_section(entry)
+            sections[f"sf{i}"] = newsletter_section(entry, lang=lang)
         elif role == "collection":
             handle = entry["collection"]
             if not re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)*", handle):
@@ -1277,7 +1347,6 @@ def build(store, base, blueprint):
         else:
             raise ValueError("未知首页区块")
 
-    confirmed = facts.confirmed(fact_data)
     live = run["mode"] == "live"
     default_template = "templates/product.json"
     default_gallery = blueprint["product_gallery"]
@@ -1444,6 +1513,7 @@ def brand_styles(system):
     else:
         page_bg_css = paper
 
+    input_radius = "0.8rem" if radius == "999px" else radius
     return f"""/* Shopify Store Factory V4 — World-Class Multi-Tone Brand Design System */
 :root {{
   --sf-brand-paper: {paper};
@@ -1455,6 +1525,10 @@ def brand_styles(system):
   --sf-brand-accent-2: {accent2};
   --sf-brand-on-accent: {on_accent};
   --sf-btn-radius: {radius};
+  --buttons-radius: {radius};
+  --buttons-radius-outset: {radius};
+  --inputs-radius: {input_radius};
+  --inputs-radius-outset: {input_radius};
   --sf-font-heading: {heading};
   --sf-font-body: {body};{root_font_override_css}
   --grid-desktop-horizontal-spacing: 28px;
@@ -1870,6 +1944,38 @@ main .product-form__input--pill input[type='radio']:checked + label,
   font-weight: 500;
   letter-spacing: -0.02em;
   margin-bottom: 2.8rem;
+}}
+
+/* Cohesive Native Contact Form & Utility Buttons */
+.contact .field__input,
+.contact .text-area,
+.template-search .field__input {{
+  border-radius: {input_radius};
+  background-color: #ffffff;
+  color: {ink};
+  border: 1px solid color-mix(in srgb, {ink} 18%, transparent);
+}}
+
+.contact .field::after,
+.contact .field::before {{
+  border-radius: {input_radius};
+  box-shadow: none;
+}}
+
+.contact .contact__button .button {{
+  background-color: {accent};
+  color: {on_accent};
+  border-radius: {radius};
+  min-height: 4.8rem;
+  padding-inline: 3.2rem;
+  font-family: var(--sf-font-body);
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}}
+
+.contact .contact__button .button::after,
+.contact .contact__button .button::before {{
+  border-radius: {radius};
 }}
 
 /* Editorial Story & Legacy Details */

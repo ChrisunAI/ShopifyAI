@@ -329,37 +329,54 @@ export async function auditStorefront(browser, baseUrl, output, { pages = DEFAUL
     let paymentPolicyMentionsCards = false;
 
     const allPages = [...new Set([...pages, ...discoveredNavPaths])];
+    const collectionHeadings = [];
+    let checkedMobileCollection = false;
     for (const rel of allPages) {
       const target = withPreview(rel);
       try {
         await page.setViewportSize({ width: 1440, height: 1000 });
         const res = await page.goto(target, { waitUntil: 'domcontentloaded', timeout: 20000 });
         const status = res?.status() || 0;
-        if (rel === '/collections/all') await settleImages(page);
+        if (rel.startsWith('/collections/')) await settleImages(page);
         const body = await page.evaluate(() => {
           const mainEl = document.querySelector('main') || document.body;
           const text = (mainEl.innerText || '').trim().slice(0, 6000);
           return {
             title: document.title,
+            h1: (mainEl.querySelector('h1')?.innerText || '').trim(),
             text,
             hasCjk: /[\u4e00-\u9fff\u3400-\u4dbf]/.test(text),
             detailsCount: mainEl.querySelectorAll('details').length,
+            hasContactForm: Boolean(mainEl.querySelector('form[action*="/contact"]')),
             productLinks: [...mainEl.querySelectorAll('a[href*="/products/"]')].map((a) => new URL(a.href).pathname),
           };
         });
+        let mobileOverflow = false;
+        if (rel.startsWith('/collections/') && status === 200 && !checkedMobileCollection) {
+          checkedMobileCollection = true;
+          await page.setViewportSize({ width: 390, height: 844 });
+          mobileOverflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 2);
+          if (mobileOverflow) results.issues.push({ severity: 'P1', area: `${rel}-390`, reason: '分类页手机端存在横向溢出' });
+        }
         if (rel === '/collections/all') {
           for (const p of body.productLinks) discoveredProductPaths.add(p);
           if (status === 200 && body.productLinks.length === 0) {
             results.issues.push({ severity: 'P1', area: rel, reason: '全部分类页未展示任何在售商品卡片' });
           }
+          if (status === 200 && /^products$/i.test(body.h1)) {
+            results.issues.push({ severity: 'P2', area: rel, reason: '全部分类页仍显示默认通用标题 "Products"，建议设置 collection_hero.heading_override' });
+          }
+        } else if (rel.startsWith('/collections/') && status === 200 && body.h1) {
+          collectionHeadings.push({ path: rel, h1: body.h1 });
         }
         const leaked = checkForbidden(body.text);
         const placeholderMatch = body.text.match(placeholderRegex);
-        results.pages.push({ path: rel, url: stripQuery(page.url()), status, title: body.title, has_cjk: body.hasCjk, details_count: body.detailsCount, placeholder: placeholderMatch ? placeholderMatch[0] : '', leaked_terms: leaked, text_length: body.text.length, excerpt: body.text.slice(0, 400) });
+        results.pages.push({ path: rel, url: stripQuery(page.url()), status, title: body.title, h1: body.h1, has_cjk: body.hasCjk, details_count: body.detailsCount, has_contact_form: body.hasContactForm, mobile_overflow: mobileOverflow, placeholder: placeholderMatch ? placeholderMatch[0] : '', leaked_terms: leaked, text_length: body.text.length, excerpt: body.text.slice(0, 400) });
         if (status !== 200 || new URL(page.url()).pathname.includes('/password')) results.issues.push({ severity: 'P1', area: rel, reason: `页面不可访问 HTTP ${status}` });
         if (!allowCjk && body.hasCjk) results.issues.push({ severity: 'P1', area: rel, reason: '非中文站点页面检测到中文残留字符' });
         if (placeholderMatch) results.issues.push({ severity: 'P1', area: rel, reason: `页面残留模板占位词：${placeholderMatch[0]}` });
         if (rel.includes('/faq') && status === 200 && body.detailsCount === 0) results.issues.push({ severity: 'P2', area: rel, reason: 'FAQ 页面未使用折叠手风琴样式（<details>），建议改为折叠式排版' });
+        if (rel.endsWith('/contact') && status === 200 && !body.hasContactForm) results.issues.push({ severity: 'P1', area: rel, reason: '联系页面未检测到原生联系表单（请确认页面模板已设为 contact）' });
         if (rel.includes('/payment') && status === 200 && /\b(?:credit|debit|visa|mastercard|card)\b|信用卡|借记卡/i.test(body.text)) {
           paymentPolicyMentionsCards = true;
         }
@@ -367,6 +384,17 @@ export async function auditStorefront(browser, baseUrl, output, { pages = DEFAUL
       } catch (err) {
         results.pages.push({ path: rel, url: stripQuery(target), status: 0, error: String(err.message || err) });
         results.issues.push({ severity: 'P1', area: rel, reason: '页面加载失败' });
+      }
+    }
+
+    if (collectionHeadings.length >= 2) {
+      const uniqueH1s = new Set(collectionHeadings.map((c) => c.h1.toLowerCase()));
+      if (uniqueH1s.size === 1) {
+        results.issues.push({
+          severity: 'P1',
+          area: 'collections',
+          reason: `多个不同商品分类页（${collectionHeadings.map((c) => c.path).join(', ')}）渲染了完全相同的 H1 标题 "${collectionHeadings[0].h1}"，请检查 sf-collection-hero.liquid`,
+        });
       }
     }
 
@@ -380,9 +408,10 @@ export async function auditStorefront(browser, baseUrl, output, { pages = DEFAUL
       });
     }
 
-    // 抽查 1–2 个商品页（破图、中文残留、划线原价、Tab 详情结构与手机端溢出）
+    // 抽查 1–2 个商品页（破图、中文残留、变体按钮中文、划线原价、Tab 详情结构与 390px 手机端溢出）
     const sampleProducts = [...discoveredProductPaths].slice(0, 2);
-    for (const prodPath of sampleProducts) {
+    for (let pIdx = 0; pIdx < sampleProducts.length; pIdx++) {
+      const prodPath = sampleProducts[pIdx];
       const target = withPreview(prodPath);
       try {
         await page.setViewportSize({ width: 1440, height: 1000 });
@@ -397,6 +426,8 @@ export async function auditStorefront(browser, baseUrl, output, { pages = DEFAUL
           const hasTabs = Boolean(mainEl.querySelector('.sf-pdp-tabs, [role="tablist"]'));
           const hasCompareAt = Boolean(mainEl.querySelector('.price__sale s.price-item--regular, .price--on-sale'));
           const addBtn = mainEl.querySelector('button[name="add"], .product-form__submit');
+          const variantLabels = [...mainEl.querySelectorAll('.product-form__input label, .product-form__input legend')].map((el) => (el.innerText || '').trim());
+          const variantHasCjk = variantLabels.some((lbl) => /[\u4e00-\u9fff\u3400-\u4dbf]/.test(lbl));
           const h1El = mainEl.querySelector('.product__title h1, h1');
           const h1Text = (h1El?.innerText || '').trim();
           const h1Style = h1El ? getComputedStyle(h1El) : null;
@@ -408,6 +439,7 @@ export async function auditStorefront(browser, baseUrl, output, { pages = DEFAUL
             h1Lines,
             textLength: text.length,
             hasCjk: /[\u4e00-\u9fff\u3400-\u4dbf]/.test(text),
+            variantHasCjk,
             brokenImgs,
             hasTabs,
             hasCompareAt,
@@ -415,11 +447,21 @@ export async function auditStorefront(browser, baseUrl, output, { pages = DEFAUL
             text: text.slice(0, 4000),
           };
         });
+        if (pIdx === 0 && status === 200) {
+          await page.screenshot({ path: path.join(output, 'product-1440.png'), fullPage: true, timeout: 20000 }).catch(() => null);
+        }
+        await page.setViewportSize({ width: 390, height: 844 });
+        const mobileOverflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 2);
+        if (pIdx === 0 && status === 200) {
+          await page.screenshot({ path: path.join(output, 'product-390.png'), fullPage: true, timeout: 20000 }).catch(() => null);
+        }
         const leaked = checkForbidden(info.text);
-        results.products.push({ path: prodPath, url: stripQuery(page.url()), status, title: info.title, h1_text: info.h1Text, h1_lines: info.h1Lines, has_cjk: info.hasCjk, has_tabs: info.hasTabs, has_compare_at_price: info.hasCompareAt, broken_images: info.brokenImgs, add_button_disabled: info.addButtonDisabled });
+        results.products.push({ path: prodPath, url: stripQuery(page.url()), status, title: info.title, h1_text: info.h1Text, h1_lines: info.h1Lines, has_cjk: info.hasCjk, variant_has_cjk: info.variantHasCjk, mobile_overflow: mobileOverflow, has_tabs: info.hasTabs, has_compare_at_price: info.hasCompareAt, broken_images: info.brokenImgs, add_button_disabled: info.addButtonDisabled });
         if (status !== 200) results.issues.push({ severity: 'P1', area: prodPath, reason: `商品页不可访问 HTTP ${status}` });
         if (info.brokenImgs.length) results.issues.push({ severity: 'P1', area: prodPath, reason: `商品页存在破图 (${info.brokenImgs.length})` });
         if (!allowCjk && info.hasCjk) results.issues.push({ severity: 'P1', area: prodPath, reason: '非中文站点商品页检测到中文残留字符' });
+        if (!allowCjk && info.variantHasCjk) results.issues.push({ severity: 'P1', area: prodPath, reason: '商品页变体选项按钮存在未翻译的中文字符' });
+        if (mobileOverflow) results.issues.push({ severity: 'P1', area: `${prodPath}-390`, reason: '商品页手机端（390px）存在横向溢出' });
         if (leaked.length) results.issues.push({ severity: 'P0', area: prodPath, reason: `商品页泄露后台注册主体：${leaked.join(', ')}` });
         if (status === 200 && !info.hasTabs) results.issues.push({ severity: 'P2', area: prodPath, reason: '商品页下方未使用品牌级多 Tab 详情区（sf-product-tabs）' });
         if (status === 200 && (info.h1Lines > 2 || (!allowCjk && info.h1Text.length > 58))) results.issues.push({ severity: 'P2', area: prodPath, reason: `站内商品标题偏长或桌面端折行超过 2 行（${info.h1Lines} 行 / ${info.h1Text.length} 字符），建议精简站内 title 并将关键词放入 seo_title` });

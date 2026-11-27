@@ -67,7 +67,7 @@ SECTIONS = {
 }
 PUBLIC_FIELDS = {field for field, (_, surfaces) in facts.COMMON.items() if surfaces} | {
     f"market.{field}" for field, (_, surfaces) in facts.MARKET.items() if surfaces
-}
+} | {"market.returns.label_source", "market.returns.restocking_fee"}
 
 
 def valid_id(value):
@@ -577,6 +577,8 @@ def auto_draft(store, country, *, market_path="", assortment="", evidence_ref=No
     origin = qa.normalize(f"market.{country}.shipping.origin_country", market_vals["market.shipping.origin_country"])
     cross_border = origin != country
     has_return_dest = "market.returns.destination_country" in market_vals
+    has_label_source = bool(str(market_vals.get("market.returns.label_source", "")).strip())
+    has_restocking_fee = bool(str(market_vals.get("market.returns.restocking_fee", "")).strip())
     assortment_text = assortment.strip() if isinstance(assortment, str) and assortment.strip() else None
 
     def sec(heading, *paras):
@@ -620,10 +622,10 @@ def auto_draft(store, country, *, market_path="", assortment="", evidence_ref=No
                                    "Conditions applicables : {{market.returns.conditions}}. Exclusions : {{market.returns.exclusions}}."),
                 "request": sec("Procédure de retour et frais d'envoi",
                                "Procédure : {{market.returns.method}}. Contactez {{company.support_email}} avec votre numéro de commande et le motif du retour.",
-                               "Prise en charge des frais de retour : {{market.returns.shipping_payer}}. " + return_dest_line),
+                               "Prise en charge des frais de retour : {{market.returns.shipping_payer}}. " + ("Étiquette de retour : {{market.returns.label_source}}. " if has_label_source else "") + return_dest_line),
                 "refund": sec("Inspection et remboursements",
                               "Délai de traitement du remboursement : {{market.returns.refund_timeline}}.",
-                              "Mode de remboursement : {{market.returns.refund_method}}."),
+                              "Mode de remboursement : {{market.returns.refund_method}}." + (" Frais de restockage : {{market.returns.restocking_fee}}." if has_restocking_fee else "")),
             }),
             "privacy": dict(title="Politique de confidentialité", handle="privacy-policy", nav=["footer"], sections={
                 "controller": sec("Responsable du traitement", "{{company.legal_name}} exploite cette boutique et assume la responsabilité du traitement des données personnelles. Contact : {{company.support_email}}."),
@@ -712,10 +714,10 @@ def auto_draft(store, country, *, market_path="", assortment="", evidence_ref=No
                                    "Bedingungen: {{market.returns.conditions}}. Ausnahmen: {{market.returns.exclusions}}."),
                 "request": sec("Rückgabe anmelden und Rücksendekosten",
                                "Ablauf: {{market.returns.method}}. Schreiben Sie an {{company.support_email}} mit Ihrer Bestellnummer.",
-                               "Rücksendekosten: {{market.returns.shipping_payer}}. " + return_dest_line),
+                               "Rücksendekosten: {{market.returns.shipping_payer}}. " + ("Rücksendeetikett: {{market.returns.label_source}}. " if has_label_source else "") + return_dest_line),
                 "refund": sec("Prüfung und Erstattung",
                               "Bearbeitungsdauer der Erstattung: {{market.returns.refund_timeline}}.",
-                              "Erstattungsweg: {{market.returns.refund_method}}."),
+                              "Erstattungsweg: {{market.returns.refund_method}}." + (" Wiedereinlagerungsgebühr: {{market.returns.restocking_fee}}." if has_restocking_fee else "")),
             }),
             "privacy": dict(title="Datenschutzerklärung", handle="privacy-policy", nav=["footer"], sections={
                 "controller": sec("Verantwortlicher", "Verantwortlich für die Datenverarbeitung ist {{company.legal_name}} (Kontakt: {{company.support_email}})."),
@@ -799,10 +801,10 @@ def auto_draft(store, country, *, market_path="", assortment="", evidence_ref=No
                                    "Warunki: {{market.returns.conditions}}. Wyłączenia: {{market.returns.exclusions}}."),
                 "request": sec("Jak zgłosić zwrot",
                                "Sposób zgłoszenia: {{market.returns.method}}. Napisz na {{company.support_email}}, podając numer zamówienia.",
-                               "Koszt odesłania: {{market.returns.shipping_payer}}. " + return_dest_line),
+                               "Koszt odesłania: {{market.returns.shipping_payer}}. " + ("Etykieta zwrotna: {{market.returns.label_source}}. " if has_label_source else "") + return_dest_line),
                 "refund": sec("Zwrot środków",
                               "Termin realizacji zwrotu pieniędzy: {{market.returns.refund_timeline}}.",
-                              "Forma zwrotu: {{market.returns.refund_method}}."),
+                              "Forma zwrotu: {{market.returns.refund_method}}." + (" Opłata za przyjęcie zwrotu: {{market.returns.restocking_fee}}." if has_restocking_fee else "")),
             }),
             "privacy": dict(title="Polityka prywatności", handle="privacy-policy", nav=["footer"], sections={
                 "controller": sec("Administrator danych", "Administratorem danych osobowych jest {{company.legal_name}} (kontakt: {{company.support_email}})."),
@@ -852,12 +854,12 @@ def auto_draft(store, country, *, market_path="", assortment="", evidence_ref=No
                 "effects": sec("Skutki odstąpienia", "Po otrzymaniu zwracanego towaru lub dowodu jego odesłania zwracamy płatność tą samą metodą płatności."),
             })
     else:
-        assortment_copy = assortment_text or "{{brand.display_name}} curates practical, well-made everyday essentials chosen for real homes—backed by honest photography, accurate dimensions, and clear setup guidance."
+        assortment_copy = assortment_text or "{{brand.display_name}} curates practical, well-made everyday essentials—backed by honest photography, accurate specifications, and clear product guidance."
         return_dest_line = "Approved returns are routed to {{market.returns.destination_country}} with full mailing instructions provided by email." if has_return_dest else "Please wait for our support team to confirm your return instructions and mailing address before shipping an item back."
         drafts = {
             "about": dict(title="About Us", handle="about-us", nav=["header", "footer"], sections={
                 "merchant": sec("Our Brand & Mission",
-                                "{{brand.display_name}} is operated by {{company.legal_name}}. We built this store around a simple idea: shopping online for everyday home essentials should feel clear, dependable, and free of guesswork.",
+                                "{{brand.display_name}} is operated by {{company.legal_name}}. We built this store around a simple idea: shopping online for everyday essentials should feel clear, dependable, and free of guesswork.",
                                 "Instead of vague claims or cluttered catalogs, we focus on straightforward product photography, verified measurements, and responsive customer support before and after your order arrives."),
                 "assortment": sec("What We Offer", assortment_copy,
                                   "Every listing on our store is reviewed for accurate dimensions, material details, and practical usage guidance so you can compare options and order with confidence."),
@@ -892,10 +894,10 @@ def auto_draft(store, country, *, market_path="", assortment="", evidence_ref=No
                                    "Condition requirements: {{market.returns.conditions}}. Exclusions: {{market.returns.exclusions}}."),
                 "request": sec("How to Start a Return & Return Shipping",
                                "Return method: {{market.returns.method}}. Email {{company.support_email}} with your order number and reason for return; if an item arrived damaged, defective, or incorrect, please attach photos so we can resolve it promptly.",
-                               "Return shipping responsibility: {{market.returns.shipping_payer}}. " + return_dest_line),
+                               "Return shipping responsibility: {{market.returns.shipping_payer}}. " + ("Return shipping label: {{market.returns.label_source}}. " if has_label_source else "") + return_dest_line),
                 "refund": sec("Inspection & Refund Processing",
                               "Once we receive and inspect your returned item, we notify you by email. Refund timeline: {{market.returns.refund_timeline}}.",
-                              "Refund method: {{market.returns.refund_method}}."),
+                              "Refund method: {{market.returns.refund_method}}." + (" Restocking fee: {{market.returns.restocking_fee}}." if has_restocking_fee else "")),
             }),
             "privacy": dict(title="Privacy Policy", handle="privacy-policy", nav=["footer"], sections={
                 "controller": sec("Data Controller & Scope",

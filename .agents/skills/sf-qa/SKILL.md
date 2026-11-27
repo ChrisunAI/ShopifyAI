@@ -39,4 +39,4 @@ description: 建站助手内部的自动化全站巡检、GMC 虚假陈述预审
 
 - 将结果喂给 `factory.py qa SHOP capture.json` 生成 `qa-draft.json`（或 `qa-public.json`）。
 - **低风险站内问题**：Codex 自动修复并刷新复验，直到 P0/P1 清零；外部人工项整理成极简中文清单告知具体后台位置。
-- P0/P1 清零后，展示最终 1440px / 390px 实拍图与预审摘要，请员工确认 **D（发布主题）**；发布后在未登录浏览器完成公开站复查，随即进入 [GMC 交接](../sf-gmc/SKILL.md)。
+- P0/P1 清零后，展示最终 1440px / 390px 实拍图与预审摘要，请员工确认 **D（发布主题）**；发布后在未登录浏览器完成公开站复查（若对已上线站做了新版主题改版与重新发布，须同步以**新主题 ID** 刷新 `qa-draft` → `approve D` → `publish` → `qa-public`，确保 `run-state.json` 与线上主题一致），随即进入 [GMC 交接](../sf-gmc/SKILL.md)。

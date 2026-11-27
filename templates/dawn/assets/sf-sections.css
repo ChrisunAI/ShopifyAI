@@ -1547,6 +1547,10 @@
   font-weight: 600;
   letter-spacing: 0.15em;
   text-transform: uppercase;
+  color: var(--sf-accent);
+}
+
+.sf-newsletter--tone-dark .sf-newsletter__eyebrow {
   color: var(--sf-accent-2);
 }
 
@@ -1630,8 +1634,10 @@
   font-weight: 500;
 }
 
-.sf-newsletter__status--ok { color: #9be5b4; }
-.sf-newsletter__status--error { color: #ffb4ab; }
+.sf-newsletter__status--ok { color: #1b5e36; }
+.sf-newsletter__status--error { color: #9e2a2b; }
+.sf-newsletter--tone-dark .sf-newsletter__status--ok { color: #9be5b4; }
+.sf-newsletter--tone-dark .sf-newsletter__status--error { color: #ffb4ab; }
 
 /* =========================================================
    Responsive Breakpoints

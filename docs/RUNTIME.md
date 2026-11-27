@@ -13,9 +13,10 @@
 - `prepare SHOP change.json` 核查 `kind,target,before,desired,location,backup`，保存可复验任务。每次修改前从最新 UI 读取 before，将恢复所需内容存本地，准备完成后在已核对店铺的浏览器执行。若脚本返回 verified 就跳过写入。已有待核操作先刷新，若已达到 desired，按现有 ID 验证。发生人工编辑时停写该对象、重新合并。用 `verify SHOP readback.json` 提交 `identifier,after,evidence,observed_at`。after 以刷新读到的值重建。日志只储必要路径和值摘要。真实运行中，`theme_draft` 的 `before.role` 需为 `unpublished`、`development` 或新草稿 `new_unpublished`，`desired.role` 只能为前两种。已有线上店的全局写入附 `live_impact_evidence` 记录真实授权；已授权测试店按测试范围。备份中间状态显示已保存可用 `reconcile:true` 做仅复验；回读仍是原值可用 `abandon:true` 核销失败尝试。针对发布的 before 自现场回读 `theme_snapshot`，必须和预审中的同一修改时间戳或配置指纹相等。
 - 真实店铺的常规 `prepare` 和 `verify` 传入当前聊天的 `binding_id`（60 分钟会话有效），操作前确认当前浏览器标签属于目标店铺即可，无需每次写入重复跳转域名页写新文件。高风险操作（如 `publish`）须附 5 分钟内新采集的 `admin_check` 且不可复用旧证据。发现当前后台与任务域名不符时，立即停止并提示两个完整域名，自动暂停当前任务。
 - `sync SHOP snapshot.json` 同步当前 Shopify 后台主题（含是否已安装 Dawn）、商品、独立页面与导航清单，并生成 `status-summary.md` 便于长任务无缝续接。
-- `design-proposals SHOP proposals.json` 在动主题代码前保存 2–3 套有明显差异的视觉设计方案（含配色、Logo 方向、至少 4 个首页逐模块说明及 Hero/模块 ImageGen 素材计划）供员工选择。
+- `category-profile CATEGORY` 输出 8 大跨境核心品类（`home`/`apparel`/`electronics`/`beauty`/`kitchen`/`pet`/`outdoor`/`jewelry` 及常见别名）的画幅比例、对标美学、首页模块组合、拍摄镜头指南与 `factory_details` 规格元字段。
+- `design-proposals SHOP proposals.json` 在动主题代码前保存 2–3 套有明显差异的视觉设计方案（含配色、Logo 方向、至少 4 个首页逐模块说明及 Hero/模块 ImageGen 素材计划）供员工选择；若 `store-facts.json` 已有确认的 `brand.logo_asset` 会自动记录复用。
 - `pages-draft SHOP COUNTRY [--market-path PATH] [--assortment TEXT]` 根据当前 `store-facts.json` 一键生成地道目标语言的全套 GMC 必备政策/独立页面及顶部/页脚导航蓝图，并落盘 `pages/COUNTRY.json`。
-- `node scripts/browser.mjs audit URL PRIVATE-DIR [--password 密码] [--forbidden 敏感词1,敏感词2]` 自动解锁密码保护页并巡检目标站点 1440px/390px 截图、死链、横向溢出、破图、中文残留、后台主体防泄露与导航/政策页，生成 `storefront-audit.json` 辅助 QA。
+- `node scripts/browser.mjs audit URL PRIVATE-DIR [--password 密码] [--forbidden 敏感词1,敏感词2] [--expect-cards]` 自动解锁密码保护页并巡检目标站点 1440px/390px 首页与商品/分类页截图、死链、横向溢出、破图、中文/变体中文残留、后台主体防泄露、页脚支付卡图标、去 `Powered by Shopify`、CSS 字体变量生效、Lookbook 排版、联系表单与全部导航/政策页，生成 `storefront-audit.json` 辅助 QA。
 - `qa SHOP observation.json` 输出 `qa-draft.json` 或 `qa-public.json`。`gmc SHOP` 导出 `delivery/vN/`。缺失证据或过期版本退回补查。
 - `catalog-status SHOP` 逐件返回商品 ID、SKU、图文待审、待原生写入复验或已完成状态。优先继续可执行商品，汇总缺少的实物资料，再用 `catalog-check SHOP` 验证全量完成。
 - 模拟演练由开发者运行。生产工作不能写入 `templates/`、`tests/`、`docs/` 或发布目录。

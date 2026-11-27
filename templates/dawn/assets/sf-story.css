@@ -49,8 +49,12 @@
   font-weight: 600;
   letter-spacing: 0.16em;
   text-transform: uppercase;
-  color: var(--sf-brand-accent-2, currentColor);
+  color: var(--sf-brand-accent, currentColor);
   opacity: 0.92;
+}
+
+.sf-story--tone-dark .sf-story__eyebrow {
+  color: var(--sf-brand-accent-2, currentColor);
 }
 
 .sf-story__eyebrow::before {

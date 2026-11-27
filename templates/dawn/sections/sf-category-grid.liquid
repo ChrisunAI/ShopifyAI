@@ -59,7 +59,28 @@
             {%- if block.settings.tag != blank -%}
               <span class="sf-cat-tile__tag">{{ block.settings.tag | escape }}</span>
             {%- elsif tile_col != blank and tile_col.products_count > 0 -%}
-              <span class="sf-cat-tile__tag">{{ tile_col.products_count }} {% if tile_col.products_count == 1 %}item{% else %}items{% endif %}</span>
+              {%- liquid
+                assign sf_lang = request.locale.iso_code | slice: 0, 2 | downcase
+                if sf_lang == 'fr'
+                  assign sf_unit = 'articles'
+                  if tile_col.products_count == 1
+                    assign sf_unit = 'article'
+                  endif
+                elsif sf_lang == 'de'
+                  assign sf_unit = 'Artikel'
+                elsif sf_lang == 'pl'
+                  assign sf_unit = 'produkty'
+                  if tile_col.products_count == 1
+                    assign sf_unit = 'produkt'
+                  endif
+                else
+                  assign sf_unit = 'items'
+                  if tile_col.products_count == 1
+                    assign sf_unit = 'item'
+                  endif
+                endif
+              -%}
+              <span class="sf-cat-tile__tag">{{ tile_col.products_count }} {{ sf_unit }}</span>
             {%- endif -%}
             <div class="sf-cat-tile__bottom">
               {%- if tile_title != blank -%}

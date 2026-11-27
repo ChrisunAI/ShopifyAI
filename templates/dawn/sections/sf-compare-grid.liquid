@@ -48,8 +48,19 @@
                 <h3 class="sf-compare__heading">{{ block.settings.heading | escape }}</h3>
               {%- endif -%}
               {%- if card_product != blank and card_product.price != blank -%}
+                {%- liquid
+                  assign sf_lang = request.locale.iso_code | slice: 0, 2 | downcase
+                  assign sf_from_label = 'From'
+                  if sf_lang == 'fr'
+                    assign sf_from_label = 'À partir de'
+                  elsif sf_lang == 'de'
+                    assign sf_from_label = 'Ab'
+                  elsif sf_lang == 'pl'
+                    assign sf_from_label = 'Od'
+                  endif
+                -%}
                 <span class="sf-compare__price">
-                  {%- if card_product.price_varies -%}From {% endif -%}
+                  {%- if card_product.price_varies -%}{{ sf_from_label }} {% endif -%}
                   {%- if settings.currency_code_enabled -%}
                     {{ card_product.price_min | money_with_currency }}
                   {%- else -%}
