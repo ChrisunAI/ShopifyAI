@@ -304,6 +304,12 @@ def summary_card_html(key, values, language):
     return f'<div class="sf-summary-grid">{items}</div>'
 
 
+def _format_business_days_prose(value, lang):
+    if isinstance(value, list) and [str(d).strip().lower()[:3] for d in value] == ["mon", "tue", "wed", "thu", "fri"]:
+        return {"fr": "lundi–vendredi", "de": "Montag–Freitag", "pl": "poniedziałek–piątek"}.get(lang, "Monday–Friday")
+    return _format_public_fact(value)
+
+
 def paragraphs_html(key, page, values, language="en"):
     sections = page.get("sections")
     required = SECTIONS.get(key, {})
@@ -313,12 +319,17 @@ def paragraphs_html(key, page, values, language="en"):
     if missing:
         raise ValueError(f"{key} 缺少正文项 {', '.join(missing)}")
     public_fields = PUBLIC_FIELDS if key == "legal" else PUBLIC_FIELDS - {"company.registered_address"}
+    lang = str(language or "en").lower().split("-", 1)[0]
 
     def resolve(match):
         token = match.group(1)
         if token not in public_fields or token not in values or values[token] == []:
             raise ValueError(f"{key} 的事实字段未确认、为空或不可公开 {token}")
         value = values[token]
+        if token == "market.shipping.fee":
+            return html.escape(_format_shipping_fee_summary(value, lang))
+        if token == "market.shipping.business_days":
+            return html.escape(_format_business_days_prose(value, lang))
         if isinstance(value, list) and all(isinstance(item, str) for item in value):
             return html.escape(", ".join(value))
         return html.escape(format_value(value))
@@ -360,6 +371,8 @@ def paragraphs_html(key, page, values, language="en"):
                 raise ValueError(f"{context} 无法解析的事实引用")
             # 自动清理因公司法定名自带句点（如 Inc. / Ltd.）拼接产生的双句点 ".."，保留省略号 "..."
             rendered = re.sub(r"(?<!\.)\.\.(?!\.)", ".", rendered)
+            if lang == "en":
+                rendered = re.sub(r"\b(of|from)\s+Delivery\b", r"\1 delivery", rendered)
             rendered_paras.append(f"<p>{rendered}</p>")
         if key == "faq":
             open_attr = " open" if idx == 0 else ""

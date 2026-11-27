@@ -59,7 +59,7 @@
             {%- if block.settings.tag != blank -%}
               <span class="sf-cat-tile__tag">{{ block.settings.tag | escape }}</span>
             {%- elsif tile_col != blank and tile_col.products_count > 0 -%}
-              <span class="sf-cat-tile__tag">{{ tile_col.products_count }} items</span>
+              <span class="sf-cat-tile__tag">{{ tile_col.products_count }} {% if tile_col.products_count == 1 %}item{% else %}items{% endif %}</span>
             {%- endif -%}
             <div class="sf-cat-tile__bottom">
               {%- if tile_title != blank -%}

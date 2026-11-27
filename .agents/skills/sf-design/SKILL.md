@@ -15,9 +15,10 @@ description: 建站助手内部的首页 ImageGen 素材定制、Dawn 2.0 组件
 ## 2. 强制使用 ImageGen 按本品类调性定制全站视觉素材
 
 - **Hero 大图、品类入口视觉卡片图（`sf-category-grid`）、Collection 分类页头图、深色品牌工艺大图、选购对比配图、Lookbook 生活方式场景图集（`sf-lookbook`）、指南配图** 必须通过 Codex 内置 ImageGen 按所选品类与多色阶品牌调性定制生成，并上传至 Shopify Files（`shopify://shop_images/...`）。ImageGen 原创图默认具备使用权，**无需索要版权证明**。
+- **跨模块零重复贴图铁律（代码硬校验）**：首页每个视觉模块（Hero / Category Grid / Compare Grid / Story / Lookbook / FAQ Guide）必须使用**各自独立的场景/特写图**，严禁把同一张图反复贴在 2–3 个不同模块里！若全店商品数 ≤ 3 款，推荐精简为 7–8 个高信息密度模块（或为每个视觉卡生成互异镜头），确保每一屏都有新鲜视觉层次。
 - **素材硬标准（每张必检）**：严格契合该品类欧美头部官网摄影语言（服装重穿搭廓形与自然光、3C 重桌面工程美学、美妆重质地通透感、家居重建筑空间光影）；全站色温统一；**绝对零文字乱码 / 零中文 / 零虚构认证贴片 / 零假评价截图**。
 
-## 3. 使用 Dawn 2.0 完整 10 模块组件库落地全站（严禁手改 footer.liquid）
+## 3. 使用 Dawn 2.0 完整 10 模块组件库落地全站（由 `factory.py dawn` 统一生成补丁）
 
 - 确认店铺已有 Dawn 草稿主题（**绝不直接改动已发布的在线主题**）。
 - 可先运行 `python3 scripts/factory.py category-profile <category>` 核对本品类的画幅比例（`portrait` vs `square`）、推荐首页模块组合与产品页 `factory_details` 规格字段。
@@ -35,13 +36,13 @@ description: 建站助手内部的首页 ImageGen 素材定制、Dawn 2.0 组件
      - `sf-faq-guide`（贴合本品类的选购/尺码/测量/使用指南 + 卡片式折叠 FAQ）；
      - `sf-newsletter`（品牌级底部邮件订阅收口横幅，调用 Shopify 原生客户订阅表单，不编造虚假折扣码）。
   3. **品牌级 Collection 分类页（`templates/collection.json`）**：
-     - 配置 `discovery`（`image_ratio` 按品类选 `portrait` 或 `square`）与 `collection_hero`（必须填 **`heading_override`** 替换 `"Products"`、配 `eyebrow`、`fallback_description`、**`pills` 快捷品类胶囊**、`highlights` 与 ImageGen 横版大片）。
+     - 配置 `discovery`（`image_ratio` 按品类选 `portrait` 或 `square`）与 `collection_hero`（填 `heading_override` 仅替换 `/collections/all` 的默认 `"Products"`，不会覆盖具名子分类标题；配 `eyebrow`、`fallback_description`、**`pills` 快捷品类胶囊**、`highlights` 与 ImageGen 横版大片；有条件时为各分类单独上传 Shopify Collection Image 实现每类专属头图）。
   4. **清爽高端、按品类定制的产品页（`templates/product.json`）**：
      - 系统自动启用 **`media_size: "medium"`（55/45 舒展比例）**、`thumbnail_slider`、`mobile_thumbnails: "show"`，右侧仅留核心购区（短标题 + 价格 + 变体 + 数量 + 加购 + 3 列等宽 `sf-product-support`）；
      - 下方 `sf-product-tabs`（白底卡片 + 胶囊 Tab 导航 + 手机端零截字）按品类配置专属 Tab（例如服装设 `Size, Fit & Care`、美妆设 `Ingredients & How to Use`、3C 设 `Compatibility & Setup`、家居设 `Measuring, Fit & Care`），并确保 `Specifications` Tab 自动读取本品类已写入的 `factory_details` 元字段 + 变体选项 + Brand + SKU！
      - 如已有老店安装了真实评价 App Block，保留原位绝不破坏。
-  5. **100% 字体统一的原生 4 列旗舰页脚（`sections/footer-group.json`）**：
-     - **严禁手改 `sections/footer.liquid` 塞自定义 `<nav>`！** 在蓝图里配置 `footer_columns` 绑定 Shopify 后台 3 个原生页脚菜单（`Shop` / `Customer Care` / `Company & Legal`），系统自动将第 1 列经营主体/联系方式与 3 列原生菜单并列同排且字号/字重/链接样式 100% 统一。
+  5. **100% 字体统一、完整支付图标且零 `Powered by Shopify` 的原生 4 列旗舰页脚**：
+     - **严禁手写自定义 `<nav>` 破坏 Dawn 原生网格！** 在蓝图配置 `footer_columns` 绑定 3 个原生页脚菜单（`Shop` / `Customer Care` / `Company & Legal`），`factory.py dawn` 会自动完成三件事：① 注入第 1 列经营主体与联系方式并统一 4 列字号/字重；② 自动生成 `sections/footer.liquid` 标准补丁移除 `Powered by Shopify`；③ 自动依据 `store-facts.json` 已确认的支付方式补全真实支付图标（解决 PayPal 承接信用卡时 `shop.enabled_payment_types` 只吐单个 PayPal 图标的 Shopify 限制）。**打包推送时必须包含清单中生成的 `sections/footer.liquid`，切勿用官方未补丁版本覆盖它！**
 - **同步配齐 Dawn `settings_data.json` 高转化电商全局设置**：
   - 配置 **Logo**、**Favicon**、**顶部 Announcement Bar**、**开启侧滑抽屉购物车（`cart_type: "drawer"`）**、`spacing_grid_horizontal: 28`、`spacing_grid_vertical: 36`、Header 菜单绑定与支付图标开启；清理所有默认占位残留。
 

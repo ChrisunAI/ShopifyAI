@@ -21,6 +21,7 @@ REQUIRED_PATCH = {"templates/index.json", "templates/product.json", *design.PATC
 POLICY_PATCH = {"layout/theme.liquid", "assets/sf-policy.css"}
 DESIGN_PATCH = {"assets/sf-brand.css", "templates/collection.json", "templates/search.json"}
 FOOTER_PATCH = {"sections/footer-group.json", "sections/sf-footer-contact.liquid"}
+OPTIONAL_FOOTER_PATCH = {"sections/footer.liquid"}
 ALTERNATE_PRODUCT = re.compile(r"templates/product\.[a-z0-9]+(?:-[a-z0-9]+)*\.json\Z")
 SUPPORT_WARNING = ("snippets/sf-product-support.liquid", "OrphanedSnippet", "warning",
                    "This snippet is not referenced by any other files")
@@ -50,7 +51,7 @@ def overlay_patch(store, draft, base_version):
                 or (POLICY_PATCH & paths and not POLICY_PATCH <= paths)
                 or (FOOTER_PATCH & paths and not FOOTER_PATCH <= paths)
                 or any(not ALTERNATE_PRODUCT.fullmatch(path)
-                       for path in paths - REQUIRED_PATCH - POLICY_PATCH - DESIGN_PATCH - FOOTER_PATCH)):
+                       for path in paths - REQUIRED_PATCH - POLICY_PATCH - DESIGN_PATCH - FOOTER_PATCH - OPTIONAL_FOOTER_PATCH)):
             raise ValueError("主题补丁清单文件缺失或包含其他类型的文件")
         patch = store.file("dawn-patch")
         sources = {path: store.file(f"dawn-patch/{path}") for path in paths}

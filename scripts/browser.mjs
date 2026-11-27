@@ -144,7 +144,7 @@ const DEFAULT_AUDIT_PAGES = [
   '/policies/terms-of-service',
 ];
 
-export async function auditStorefront(browser, baseUrl, output, { pages = DEFAULT_AUDIT_PAGES, password = '', forbiddenTerms = [], allowCjk = false, localFixture = false } = {}) {
+export async function auditStorefront(browser, baseUrl, output, { pages = DEFAULT_AUDIT_PAGES, password = '', forbiddenTerms = [], allowCjk = false, expectCards = false, localFixture = false } = {}) {
   const originUrl = new URL(baseUrl);
   const previewThemeId = originUrl.searchParams.get('preview_theme_id') || '';
   if (!localFixture) {
@@ -182,9 +182,10 @@ export async function auditStorefront(browser, baseUrl, output, { pages = DEFAUL
         results.password_unlocked = !new URL(page.url()).pathname.includes('/password');
       }
     }
-    const placeholderRegex = /lorem ipsum|talk about your brand|example product title|share information about your brand|your store name|pair text with an image to focus on your chosen|powered by shopify/i;
+    const placeholderRegex = /lorem ipsum|talk about your brand|example product title|share information about your brand|your store name|pair text with an image to focus on your chosen/i;
     const discoveredProductPaths = new Set();
     const discoveredNavPaths = new Set();
+    let footerPaymentIcons = [];
     for (const [width, height] of [[1440, 1000], [390, 844]]) {
       await page.setViewportSize({ width, height });
       const res = await page.goto(baseUrl, { waitUntil: 'domcontentloaded', timeout: 24000 });
@@ -207,12 +208,65 @@ export async function auditStorefront(browser, baseUrl, output, { pages = DEFAUL
         const footerBlocks = footerEl ? [...footerEl.querySelectorAll('.footer-block')] : [];
         const footerHasContactInBlocks = footerBlocks.some((blk) => /mailto:|tel:/.test(blk.innerHTML) || /@/.test(blk.innerText || ''));
         const contactOutsideFooter = Boolean(document.querySelector('.sf-footer-contact') && !document.querySelector('footer .sf-footer-contact'));
+        const footerPoweredBy = Boolean(footerEl && /powered by shopify/i.test(footerEl.innerText || ''));
+        const paymentIcons = footerEl ? [...footerEl.querySelectorAll('.list-payment li svg')].map((svg) => {
+          const raw = svg.getAttribute('aria-labelledby') || svg.querySelector('title')?.textContent || svg.id || 'unknown';
+          return raw.replace(/^pi-/i, '').trim().toLowerCase();
+        }) : [];
         const footerHeadingSizes = footerEl ? [...footerEl.querySelectorAll('.footer-block__heading, nav h2')].map((el) => parseFloat(getComputedStyle(el).fontSize)).filter(Boolean) : [];
         const footerLinkSizes = footerEl ? [...footerEl.querySelectorAll('.footer-block__details-content p, .footer-block__details-content a, nav li a')].map((el) => parseFloat(getComputedStyle(el).fontSize)).filter(Boolean) : [];
         const spread = (arr) => (arr.length > 1 ? Math.max(...arr) - Math.min(...arr) : 0);
         const footerFontMismatch = spread(footerHeadingSizes) > 1.5 || spread(footerLinkSizes) > 1.5;
+        const rootStyle = getComputedStyle(document.documentElement);
+        const hasSfBrand = Boolean(document.querySelector('link[href*="sf-brand.css"]'));
+        const sfHeadingVar = rootStyle.getPropertyValue('--sf-font-heading').trim();
+        const sfBodyVar = rootStyle.getPropertyValue('--sf-font-body').trim();
+        const fontVarBroken = hasSfBrand && (!sfHeadingVar || !sfBodyVar);
+        const lookbookTopOverlay = [...document.querySelectorAll('.sf-lookbook__tile')].some((tile) => {
+          const bar = tile.querySelector('.sf-lookbook__bar');
+          if (!bar) return false;
+          const tr = tile.getBoundingClientRect();
+          const br = bar.getBoundingClientRect();
+          return tr.height > 120 && br.top < tr.top + tr.height * 0.4;
+        });
+        let lookbookHasHole = false;
+        const mosaic = document.querySelector('.sf-lookbook__mosaic');
+        if (mosaic) {
+          const tiles = [...mosaic.querySelectorAll('.sf-lookbook__tile')];
+          const mr = mosaic.getBoundingClientRect();
+          if (tiles.length >= 3 && mr.width > 500 && mr.height > 200) {
+            const tileArea = tiles.reduce((acc, el) => {
+              const r = el.getBoundingClientRect();
+              return acc + r.width * r.height;
+            }, 0);
+            if (tileArea / (mr.width * mr.height) < 0.78) lookbookHasHole = true;
+          }
+        }
+        const singularPluralBug = [...document.querySelectorAll('.sf-cat-tile__tag')].some((el) => /\b1\s+items\b/i.test(el.innerText || ''));
+        const sectionImgMap = new Map();
+        const sectionSelectors = ['.sf-hero', '.sf-cat-grid', '.sf-compare', '.sf-story', '.sf-lookbook', '.sf-faq-guide'];
+        for (const sel of sectionSelectors) {
+          const sec = document.querySelector(sel);
+          if (!sec) continue;
+          const seenInSec = new Set();
+          for (const img of sec.querySelectorAll('img')) {
+            const rawSrc = img.currentSrc || img.getAttribute('src') || '';
+            if (!rawSrc) continue;
+            const file = rawSrc.split('?')[0].split('/').pop();
+            if (!file || seenInSec.has(file)) continue;
+            seenInSec.add(file);
+            if (!sectionImgMap.has(file)) sectionImgMap.set(file, []);
+            sectionImgMap.get(file).push(sel);
+          }
+        }
+        const duplicateSectionImages = [...sectionImgMap.entries()].filter(([, secs]) => secs.length > 1).map(([file, secs]) => `${file} (${secs.join(', ')})`);
         const productLinks = [...document.querySelectorAll('a[href*="/products/"]')].map((a) => new URL(a.href).pathname);
-        return { overflow, hasCjk, text, brokenImgs, deadHashLinks, hasFavicon, footerHasContactInBlocks, contactOutsideFooter, footerFontMismatch, productLinks, title: document.title, h1: document.querySelector('h1')?.innerText?.trim() || '', nav };
+        return {
+          overflow, hasCjk, text, brokenImgs, deadHashLinks, hasFavicon,
+          footerHasContactInBlocks, contactOutsideFooter, footerPoweredBy, paymentIcons, footerFontMismatch,
+          fontVarBroken, lookbookTopOverlay, lookbookHasHole, singularPluralBug, duplicateSectionImages,
+          productLinks, title: document.title, h1: document.querySelector('h1')?.innerText?.trim() || '', nav,
+        };
       });
       await page.screenshot({ path: path.join(output, `home-${width}.png`), fullPage: true, timeout: 20000 });
       const leaked = checkForbidden(metrics.text);
@@ -226,6 +280,12 @@ export async function auditStorefront(browser, baseUrl, output, { pages = DEFAUL
         has_favicon: metrics.hasFavicon,
         footer_contact_in_grid: metrics.footerHasContactInBlocks,
         contact_outside_footer: metrics.contactOutsideFooter,
+        footer_powered_by: metrics.footerPoweredBy,
+        payment_icons: metrics.paymentIcons,
+        font_var_broken: metrics.fontVarBroken,
+        lookbook_top_overlay: metrics.lookbookTopOverlay,
+        lookbook_has_hole: metrics.lookbookHasHole,
+        duplicate_section_images: metrics.duplicateSectionImages,
         placeholder: placeholderMatch ? placeholderMatch[0] : '',
         dead_hash_links: metrics.deadHashLinks,
         leaked_terms: leaked,
@@ -234,6 +294,7 @@ export async function auditStorefront(browser, baseUrl, output, { pages = DEFAUL
         h1: metrics.h1,
       };
       if (width === 1440) {
+        footerPaymentIcons = metrics.paymentIcons;
         results.nav_links = metrics.nav.map(({ rawHref, ...item }) => ({ ...item, href: stripQuery(item.href) }));
         for (const p of metrics.productLinks) discoveredProductPaths.add(p);
         for (const item of metrics.nav) {
@@ -254,9 +315,18 @@ export async function auditStorefront(browser, baseUrl, output, { pages = DEFAUL
       if (width === 1440 && metrics.contactOutsideFooter) results.issues.push({ severity: 'P1', area: 'footer', reason: '页脚经营主体与联系方式落在版权栏外部，应与页脚导航栏并列同排展示' });
       if (width === 1440 && !metrics.footerHasContactInBlocks) results.issues.push({ severity: 'P1', area: 'footer', reason: '页脚导航列区域未检测到公开联系方式（邮箱/电话/地址）' });
       if (width === 1440 && metrics.footerFontMismatch) results.issues.push({ severity: 'P1', area: 'footer', reason: '页脚各列标题或链接字体大小不一致，请使用原生 footer_columns 并统一页脚样式' });
+      if (width === 1440 && metrics.footerPoweredBy) results.issues.push({ severity: 'P1', area: 'footer', reason: '页脚残留 Powered by Shopify 默认版权标识，请通过标准补丁清理' });
+      if (width === 1440 && metrics.paymentIcons.length === 0) results.issues.push({ severity: 'P1', area: 'footer', reason: '页脚未渲染任何支付方式图标，请开启 payment_enable 并核对已确认支付方式' });
+      if (width === 1440 && metrics.fontVarBroken) results.issues.push({ severity: 'P1', area: 'typography', reason: '检测到 CSS 字体变量失效（疑似 --font-heading-family 自引用循环），品牌字体未生效' });
+      if (width === 1440 && metrics.lookbookHasHole) results.issues.push({ severity: 'P1', area: 'lookbook', reason: 'Lookbook 网格存在明显空缺格，请核对 sf-sections.css 对应数量布局' });
+      if (metrics.lookbookTopOverlay) results.issues.push({ severity: 'P1', area: `lookbook-${width}`, reason: 'Lookbook 卡片标题与按钮漂浮在图片顶部，未锚定在底部暗角区' });
+      if (width === 1440 && metrics.singularPluralBug) results.issues.push({ severity: 'P2', area: 'category-grid', reason: '品类卡片角标存在单复数语法错误（1 items）' });
+      if (width === 1440 && metrics.duplicateSectionImages.length) results.issues.push({ severity: 'P2', area: 'home-1440', reason: `首页多个模块重复使用了相同图片：${metrics.duplicateSectionImages.slice(0, 4).join('; ')}` });
       if (width === 1440 && !metrics.hasFavicon) results.issues.push({ severity: 'P2', area: 'brand', reason: '未检测到浏览器 Favicon 图标' });
       if (leaked.length) results.issues.push({ severity: 'P0', area: `home-${width}`, reason: `疑似泄露后台注册主体或敏感词：${leaked.join(', ')}` });
     }
+
+    let paymentPolicyMentionsCards = false;
 
     const allPages = [...new Set([...pages, ...discoveredNavPaths])];
     for (const rel of allPages) {
@@ -290,11 +360,24 @@ export async function auditStorefront(browser, baseUrl, output, { pages = DEFAUL
         if (!allowCjk && body.hasCjk) results.issues.push({ severity: 'P1', area: rel, reason: '非中文站点页面检测到中文残留字符' });
         if (placeholderMatch) results.issues.push({ severity: 'P1', area: rel, reason: `页面残留模板占位词：${placeholderMatch[0]}` });
         if (rel.includes('/faq') && status === 200 && body.detailsCount === 0) results.issues.push({ severity: 'P2', area: rel, reason: 'FAQ 页面未使用折叠手风琴样式（<details>），建议改为折叠式排版' });
+        if (rel.includes('/payment') && status === 200 && /\b(?:credit|debit|visa|mastercard|card)\b|信用卡|借记卡/i.test(body.text)) {
+          paymentPolicyMentionsCards = true;
+        }
         if (leaked.length) results.issues.push({ severity: 'P0', area: rel, reason: `页面泄露后台注册主体：${leaked.join(', ')}` });
       } catch (err) {
         results.pages.push({ path: rel, url: stripQuery(target), status: 0, error: String(err.message || err) });
         results.issues.push({ severity: 'P1', area: rel, reason: '页面加载失败' });
       }
+    }
+
+    const cardIconSet = new Set(['visa', 'master', 'mastercard', 'american_express', 'discover', 'maestro', 'jcb', 'diners_club']);
+    if ((expectCards || paymentPolicyMentionsCards) && footerPaymentIcons.length > 0
+        && !footerPaymentIcons.some((icon) => cardIconSet.has(icon))) {
+      results.issues.push({
+        severity: 'P1',
+        area: 'footer',
+        reason: `付款政策或配置包含信用卡/借记卡收款，但页脚仅显示 [${footerPaymentIcons.join(', ')}]，缺失 Visa/Mastercard 等信用卡图标`,
+      });
     }
 
     // 抽查 1–2 个商品页（破图、中文残留、划线原价、Tab 详情结构与手机端溢出）
@@ -366,13 +449,14 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   const password = flag('--password') || process.env.SHOPIFY_STORE_PASSWORD || '';
   const forbiddenTerms = flag('--forbidden').split(',').map((s) => s.trim()).filter(Boolean);
   const allowCjk = argv.includes('--allow-cjk');
+  const expectCards = argv.includes('--expect-cards');
   const browser = await chromium(await referencePin(new URL(url)));
   try {
     if (command === 'reference') {
       const result = await captureReference(browser, url, output);
       console.log(`已采集 ${result.regions.length} 个布局区域。`);
     } else {
-      const result = await auditStorefront(browser, url, output, { password, forbiddenTerms, allowCjk });
+      const result = await auditStorefront(browser, url, output, { password, forbiddenTerms, allowCjk, expectCards });
       console.log(`已完成站点巡检：检查 ${result.pages.length} 个页面、${result.products.length} 个商品页，发现 ${result.issues.length} 个问题。`);
     }
   } finally {

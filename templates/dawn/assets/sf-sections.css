@@ -1208,6 +1208,10 @@
   -webkit-backdrop-filter: blur(8px);
 }
 
+.sf-cat-tile__bottom {
+  margin-top: auto;
+}
+
 .sf-cat-tile__title {
   margin: 0;
   color: #ffffff;
@@ -1400,13 +1404,26 @@
   grid-row: span 2;
 }
 
+.sf-lookbook__mosaic--count-4 {
+  grid-template-columns: 1.15fr 1fr 1fr;
+}
+
 .sf-lookbook__mosaic--count-4 .sf-lookbook__tile--lead {
   grid-column: span 1;
   grid-row: span 2;
 }
 
-.sf-lookbook__mosaic--count-4 {
+.sf-lookbook__mosaic--count-4 .sf-lookbook__tile:nth-child(4) {
+  grid-column: span 2;
+}
+
+.sf-lookbook__mosaic--count-5 {
   grid-template-columns: 1.2fr 1fr 1fr;
+}
+
+.sf-lookbook__mosaic--count-5 .sf-lookbook__tile--lead {
+  grid-column: span 1;
+  grid-row: span 2;
 }
 
 .sf-lookbook__media {
@@ -1451,6 +1468,7 @@
 }
 
 .sf-lookbook__bar {
+  margin-top: auto;
   display: flex;
   flex-wrap: wrap;
   justify-content: space-between;
@@ -1630,14 +1648,22 @@
   }
 
   .sf-lookbook__mosaic,
-  .sf-lookbook__mosaic--count-4 {
+  .sf-lookbook__mosaic--count-4,
+  .sf-lookbook__mosaic--count-5 {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     grid-auto-rows: minmax(22rem, 34vw);
   }
 
   .sf-lookbook__tile--lead,
-  .sf-lookbook__mosaic--count-4 .sf-lookbook__tile--lead {
+  .sf-lookbook__mosaic--count-5 .sf-lookbook__tile--lead {
     grid-column: span 2;
+    grid-row: span 1;
+  }
+
+  .sf-lookbook__mosaic--count-4 .sf-lookbook__tile--lead,
+  .sf-lookbook__mosaic--count-4 .sf-lookbook__tile:nth-child(4),
+  .sf-lookbook__mosaic--count-6 .sf-lookbook__tile--lead {
+    grid-column: span 1;
     grid-row: span 1;
   }
 }
@@ -1652,14 +1678,19 @@
   }
 
   .sf-lookbook__mosaic,
-  .sf-lookbook__mosaic--count-4 {
+  .sf-lookbook__mosaic--count-4,
+  .sf-lookbook__mosaic--count-5 {
     grid-template-columns: minmax(0, 1fr);
     grid-auto-rows: minmax(26rem, 72vw);
   }
 
   .sf-lookbook__tile--lead,
-  .sf-lookbook__mosaic--count-4 .sf-lookbook__tile--lead {
+  .sf-lookbook__mosaic--count-4 .sf-lookbook__tile--lead,
+  .sf-lookbook__mosaic--count-4 .sf-lookbook__tile:nth-child(4),
+  .sf-lookbook__mosaic--count-5 .sf-lookbook__tile--lead,
+  .sf-lookbook__mosaic--count-6 .sf-lookbook__tile--lead {
     grid-column: span 1;
+    grid-row: span 1;
   }
 
   .sf-newsletter__submit {

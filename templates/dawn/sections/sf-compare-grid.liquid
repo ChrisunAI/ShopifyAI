@@ -48,7 +48,14 @@
                 <h3 class="sf-compare__heading">{{ block.settings.heading | escape }}</h3>
               {%- endif -%}
               {%- if card_product != blank and card_product.price != blank -%}
-                <span class="sf-compare__price">{{ card_product.price | money }}</span>
+                <span class="sf-compare__price">
+                  {%- if card_product.price_varies -%}From {% endif -%}
+                  {%- if settings.currency_code_enabled -%}
+                    {{ card_product.price_min | money_with_currency }}
+                  {%- else -%}
+                    {{ card_product.price_min | money }}
+                  {%- endif -%}
+                </span>
               {%- endif -%}
             </div>
             {%- if block.settings.body != blank -%}

@@ -60,7 +60,8 @@ description: 建站助手内部的 ImageGen 原创商品套图制作、中文源
 3. **HTML 详情（`description_html` — 适配下方 `Product Details` Tab 卡片）**：至少 3 个清晰 `<h2>` 决策章节（核心卖点、规格/材质与包装清单、品类专属使用/尺码/安装/养护指引），不与独立 `Shipping & Returns` Tab 大段重复。
 4. **按品类同步写入 `factory_details.*` 商品元字段**：对照 `category-profile` 返回的 `spec_metafields`（如服装写 `fabric / fit / dimensions / care`；3C 写 `power / compatibility / dimensions / weight / whats_in_box`；美妆写 `key_ingredients / skin_type / capacity / usage`；家居写 `dimensions / material / mounting / care`），确保产品页下方 **`Specifications` Tab** 真实饱满！
 
-## 4. 样品确认 C → 全量写入并「替换」供应商原图
+## 4. 样品确认 C → 全量写入并「清理替换」旧正面主图
 
 - 向员工展示代表商品的「新旧图对比（体现中文原图彻底净化）+ 统一画册全套图 + 站内短标题/SEO 标题对照 + 详情中文摘要」，确认 **C** 后自动批量完成剩余商品，以 **`replace_media: true`** 正式替换旧供应商图，刷新复验并记录 `product-complete`。
+- **严禁新旧两代正面主图混排**：当每个颜色/规格变体都已生成全新统一影棚主图并绑定变体后，**必须移除被替代的旧版白底/冷灰平拍正面图**，图库仅保留「新版统一影棚变体图 + 不重复的高质场景/材质细节/安装图」，杜绝同一商品缩略图里画风反复横跳和变体图重复。
 - 详细字段见 [媒体规范](../../../docs/MEDIA.md)。

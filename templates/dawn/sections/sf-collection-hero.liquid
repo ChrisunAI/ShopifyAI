@@ -1,7 +1,10 @@
 {{ 'sf-sections.css' | asset_url | stylesheet_tag }}
 
-{%- assign banner_image = section.settings.image | default: collection.image -%}
-{%- assign display_title = section.settings.heading_override | default: collection.title -%}
+{%- assign banner_image = collection.image | default: section.settings.image -%}
+{%- assign display_title = collection.title -%}
+{%- if collection.handle == 'all' or display_title == blank -%}
+  {%- assign display_title = section.settings.heading_override | default: collection.title -%}
+{%- endif -%}
 <section
   class="sf-section sf-collection-hero sf-surface--ambient{% if banner_image != blank %} sf-collection-hero--with-media{% endif %}"
   style="--sf-bg: {{ section.settings.background }}; --sf-fg: {{ section.settings.foreground }};"

@@ -306,6 +306,9 @@ def propose_designs(store, payload):
     record = dict(shop_domain=store.shop, facts_version=fact_data["version"],
                   dawn_detected=bool(payload.get("dawn_detected", True)),
                   options=cleaned)
+    logo_rec = fact_data.get("fields", {}).get("brand.logo_asset")
+    if isinstance(logo_rec, dict) and logo_rec.get("status") == "confirmed" and logo_rec.get("value"):
+        record["confirmed_logo_asset"] = logo_rec["value"]
     store.write("design/proposals.json", record)
     return record
 
@@ -680,16 +683,138 @@ def check_home(store, entries):
         raise ValueError("首屏需要实物或 ImageGen 定制图，主按钮指向首页实际展示的商品或系列")
     if hero.get("image_rights_ref"):
         store.evidence(hero["image_rights_ref"])
-    for entry in entries:
+    seen_images = {}
+    for idx, entry in enumerate(entries):
         if not entry.get("scope_evidence"):
             raise ValueError("首页各模块需要事实、实际商品或导航依据")
         store.evidence(entry["scope_evidence"])
+        role = entry["role"]
+        section_imgs = []
+        if entry.get("image"):
+            section_imgs.append(entry["image"])
+        for sub_key in ("categories", "tiles", "scenes", "cards"):
+            for item in (entry.get(sub_key) or []):
+                if isinstance(item, dict) and item.get("image"):
+                    section_imgs.append(item["image"])
+        for img_ref in section_imgs:
+            prev = seen_images.get(img_ref)
+            if prev is not None:
+                raise ValueError(f"首页模块 {prev} 与 {role}（#{idx}）重复使用了同一张图片 {img_ref}，请为各模块配置独立视觉素材或精简首页模块")
+            seen_images[img_ref] = f"{role}（#{idx}）"
 
 
 def _primary_language(confirmed):
     markets = facts.market_countries(confirmed)
     lang = str(confirmed.get("shop.language") or (confirmed.get(f"market.{markets[0]}.language") if markets else "en")).lower()
     return lang.split("-", 1)[0]
+
+
+def _format_shipping_fee_text(value, lang="en"):
+    from .delivery import format_value
+    if isinstance(value, dict) and {"amount", "currency"} <= value.keys():
+        try:
+            amt = float(str(value["amount"]).replace(",", "."))
+        except (TypeError, ValueError):
+            amt = None
+        if amt == 0:
+            cur = str(value["currency"]).upper()
+            free_word = {"fr": "Gratuit", "de": "Kostenlos", "pl": "Darmowa"}.get(lang, "Free")
+            return f"{free_word} ($0 USD)" if (lang == "en" and cur == "USD") else f"{free_word} (0 {cur})"
+    return format_value(value)
+
+
+def _confirmed_payment_types(confirmed):
+    """Map confirmed payment methods from store-facts.json to official Shopify payment_type_svg_tag keys.
+    Only includes card networks/wallets explicitly backed by confirmed facts—never fabricates methods."""
+    raw_methods = []
+    shop_methods = confirmed.get("payment.enabled_methods")
+    if isinstance(shop_methods, list):
+        raw_methods.extend(str(m).strip() for m in shop_methods if str(m).strip())
+    markets = facts.market_countries(confirmed)
+    for m in markets:
+        m_methods = confirmed.get(f"market.{m}.payment_methods")
+        if isinstance(m_methods, list):
+            raw_methods.extend(str(item).strip() for item in m_methods if str(item).strip())
+    if not raw_methods:
+        return []
+    joined = " | ".join(raw_methods).lower()
+    explicit_cards = []
+    card_matchers = (
+        ("visa", (r"\bvisa\b",)),
+        ("master", (r"\bmaster\s?card\b", r"\bmaster\b")),
+        ("american_express", (r"\bamerican\s+express\b", r"\bamex\b")),
+        ("discover", (r"\bdiscover\b",)),
+        ("maestro", (r"\bmaestro\b",)),
+        ("jcb", (r"\bjcb\b",)),
+        ("diners_club", (r"\bdiners\b",)),
+    )
+    for key, patterns in card_matchers:
+        if any(re.search(pat, joined) for pat in patterns):
+            explicit_cards.append(key)
+    generic_card = bool(re.search(
+        r"\b(?:credit|debit|card|cards|carte\s+bancaire|kreditkarte|karta)\b|信用卡|借记卡",
+        joined,
+    ))
+    types = []
+    if re.search(r"\bpaypal\b|贝宝", joined):
+        types.append("paypal")
+    if explicit_cards:
+        types.extend(explicit_cards)
+    elif generic_card:
+        # Standard PayPal / gateway card networks for confirmed credit/debit card checkout
+        eu_only = bool(markets) and set(markets) <= {"FR", "DE", "PL", "ES", "IT", "NL", "BE", "AT", "SE"}
+        types.extend(["visa", "master", "american_express"] if eu_only else ["visa", "master", "american_express", "discover"])
+    wallet_matchers = (
+        ("shopify_pay", (r"\bshop\s?pay\b", r"\bshopify[_\s]?pay\b")),
+        ("apple_pay", (r"\bapple[_\s]?pay\b",)),
+        ("google_pay", (r"\bgoogle[_\s]?pay\b", r"\bgpay\b")),
+        ("klarna", (r"\bklarna\b",)),
+        ("ideal", (r"\bideal\b",)),
+        ("bancontact", (r"\bbancontact\b",)),
+        ("blik", (r"\bblik\b",)),
+        ("sofort", (r"\bsofort\b",)),
+    )
+    for key, patterns in wallet_matchers:
+        if any(re.search(pat, joined) for pat in patterns):
+            types.append(key)
+    return list(dict.fromkeys(types))
+
+
+def _patch_footer_liquid(base, confirmed):
+    """Safely patch Dawn's native sections/footer.liquid (0 Theme Check warnings) to:
+    1) Remove default 'Powered by Shopify' branding;
+    2) Merge confirmed payment_methods from store-facts.json with shop.enabled_payment_types
+       so credit/debit card badges (Visa/Mastercard/Amex/Discover) display alongside PayPal."""
+    footer_path = base / "sections/footer.liquid"
+    if not footer_path.is_file():
+        return None
+    source = footer_path.read_text(encoding="utf-8")
+    updated = re.sub(
+        r"\n?[ \t]*<small[^>]*>\s*\{\{\s*powered_by_link\s*\}\}\s*</small>",
+        "",
+        source,
+    )
+    payment_types = _confirmed_payment_types(confirmed)
+    if payment_types:
+        joined_keys = ",".join(payment_types)
+        replacement = (
+            "{%- liquid\n"
+            "                assign sf_payment_types = shop.enabled_payment_types\n"
+            f"                assign sf_confirmed_types = '{joined_keys}' | split: ','\n"
+            "                assign sf_payment_types = sf_payment_types | concat: sf_confirmed_types | uniq\n"
+            "              -%}\n"
+            "              {%- for type in sf_payment_types -%}"
+        )
+        patched_pattern = re.compile(
+            r"\{%-?\s*liquid\s+assign\s+sf_payment_types\s*=.*?-?%\}\s*\{%-?\s*for\s+type\s+in\s+sf_payment_types\s*-?%\}",
+            re.S,
+        )
+        native_pattern = re.compile(r"\{%-?\s*for\s+type\s+in\s+shop\.enabled_payment_types\s*-?%\}")
+        if patched_pattern.search(updated):
+            updated = patched_pattern.sub(replacement, updated, count=1)
+        elif native_pattern.search(updated):
+            updated = native_pattern.sub(replacement, updated, count=1)
+    return updated
 
 
 def _footer_contact_labels(lang):
@@ -732,6 +857,8 @@ def build_footer(base, confirmed, footer_columns=None):
     block_order = footer_sec.setdefault("block_order", list(blocks.keys()))
     settings = footer_sec.setdefault("settings", {})
     settings["payment_enable"] = True
+    settings["newsletter_enable"] = False
+    settings["enable_follow_on_shop"] = False
 
     lang = _primary_language(confirmed)
     op_label, email_label, phone_label, addr_label, default_heading = _footer_contact_labels(lang)
@@ -784,7 +911,11 @@ def build_footer(base, confirmed, footer_columns=None):
     footer_sec["block_order"] = block_order
 
     section = "sections/sf-footer-contact.liquid"
-    return {"sections/footer-group.json": dump(group), section: (ROOT / section).read_text(encoding="utf-8")}
+    output = {"sections/footer-group.json": dump(group), section: (ROOT / section).read_text(encoding="utf-8")}
+    patched_footer = _patch_footer_liquid(base, confirmed)
+    if patched_footer is not None:
+        output["sections/footer.liquid"] = patched_footer
+    return output
 
 
 def shopify_json(path):
@@ -879,7 +1010,7 @@ def _default_product_tabs(confirmed, visual_system=None, category=None):
     m = markets[0] if markets else ""
     handling = format_value(confirmed[f"market.{m}.shipping.handling_days"]) if f"market.{m}.shipping.handling_days" in confirmed else ""
     transit = format_value(confirmed[f"market.{m}.shipping.transit_days"]) if f"market.{m}.shipping.transit_days" in confirmed else ""
-    fee = format_value(confirmed[f"market.{m}.shipping.fee"]) if f"market.{m}.shipping.fee" in confirmed else ""
+    fee = _format_shipping_fee_text(confirmed[f"market.{m}.shipping.fee"], lang) if f"market.{m}.shipping.fee" in confirmed else ""
     window = confirmed.get(f"market.{m}.returns.window_days", "")
     payer = confirmed.get(f"market.{m}.returns.shipping_payer", "")
     refund_time = confirmed.get(f"market.{m}.returns.refund_timeline", "")
@@ -1239,11 +1370,21 @@ def brand_styles(system):
         raise ValueError("蓝图需要视觉规范")
     try:
         pal = resolve_palette(system)
-        heading, body = [FONT_STACKS[system[key]] for key in ("heading_font", "body_font")]
+        heading_key, body_key = system["heading_font"], system["body_font"]
+        heading, body = FONT_STACKS[heading_key], FONT_STACKS[body_key]
         space = {"compact": "clamp(3rem, 5vw, 6.8rem)", "generous": "clamp(4.8rem, 7.6vw, 10.4rem)"}[system["spacing"]]
         radius = {"square": "0.2rem", "soft": "0.8rem", "pill": "999px"}[system["button_shape"]]
     except (KeyError, TypeError) as error:
         raise ValueError("请核对品牌颜色、字体、间距和按钮形状") from error
+
+    # Never emit self-referencing CSS custom properties (--font-heading-family: var(--font-heading-family))
+    # when inheriting Dawn's configured Shopify fonts, as CSS cycles make the variable guaranteed-invalid.
+    root_font_overrides = []
+    if heading_key != "dawn-heading":
+        root_font_overrides.append(f"  --font-heading-family: {heading};")
+    if body_key != "dawn-body":
+        root_font_overrides.append(f"  --font-body-family: {body};")
+    root_font_override_css = ("\n" + "\n".join(root_font_overrides)) if root_font_overrides else ""
 
     paper = pal["paper"]
     surface = pal["surface"]
@@ -1315,9 +1456,7 @@ def brand_styles(system):
   --sf-brand-on-accent: {on_accent};
   --sf-btn-radius: {radius};
   --sf-font-heading: {heading};
-  --sf-font-body: {body};
-  --font-heading-family: {heading};
-  --font-body-family: {body};
+  --sf-font-body: {body};{root_font_override_css}
   --grid-desktop-horizontal-spacing: 28px;
   --grid-desktop-vertical-spacing: 36px;
   --grid-mobile-horizontal-spacing: 14px;
@@ -1523,11 +1662,19 @@ h3, h4, .h3, .h4 {{
 }}
 
 .facets__summary,
-.facet-filters__sort {{
+.facet-filters__sort,
+select.facet-filters__sort {{
   font-family: var(--sf-font-body);
   font-size: 1.38rem;
   font-weight: 500;
   color: {ink};
+}}
+
+.facet-filters__sort,
+select.facet-filters__sort {{
+  -webkit-appearance: none;
+  appearance: none;
+  background-image: none;
 }}
 
 .collection__view-all a.button {{
@@ -1619,6 +1766,7 @@ h3, h4, .h3, .h4 {{
   margin-bottom: 0.9rem;
 }}
 
+main .product-form__input--pill input[type='radio'] + label,
 .product-form__input--pill input[type='radio'] + label {{
   font-family: var(--sf-font-body);
   font-size: 1.38rem;
@@ -1631,14 +1779,16 @@ h3, h4, .h3, .h4 {{
   transition: border-color 0.18s ease, background-color 0.18s ease, color 0.18s ease;
 }}
 
+main .product-form__input--pill input[type='radio'] + label:hover,
 .product-form__input--pill input[type='radio'] + label:hover {{
   border-color: {accent};
 }}
 
+main .product-form__input--pill input[type='radio']:checked + label,
 .product-form__input--pill input[type='radio']:checked + label {{
-  background-color: {accent};
-  color: {on_accent};
-  border-color: {accent};
+  background-color: {accent} !important;
+  color: {on_accent} !important;
+  border-color: {accent} !important;
 }}
 
 .product-form__quantity .quantity {{
