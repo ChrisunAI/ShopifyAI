@@ -1,0 +1,368 @@
+import { mkdir, writeFile } from 'node:fs/promises';
+import { lookup } from 'node:dns/promises';
+import { pathToFileURL } from 'node:url';
+import path from 'node:path';
+
+const viewports = [[1440, 1000], [768, 1024], [390, 844]];
+
+export async function chromium(dnsPin) {
+  const module = process.env.FACTORY_PLAYWRIGHT;
+  const playwright = await import(module ? pathToFileURL(module).href : 'playwright');
+  const args = dnsPin ? [`--host-resolver-rules=MAP ${dnsPin.hostname} ${dnsPin.address}, MAP * ~NOTFOUND`,
+    '--no-proxy-server'] : [];
+  return playwright.chromium.launch({ channel: process.env.FACTORY_CHROME_CHANNEL || undefined, args });
+}
+
+async function referencePin(url) {
+  if (url.protocol !== 'https:' || url.username || url.password || url.port
+      || !/^[a-z0-9.-]+$/.test(url.hostname)) throw Error('参考网址须为公开 HTTPS 地址。');
+  const addresses = await lookup(url.hostname, { all: true, family: 4 });
+  if (!addresses.length || addresses.some(({ address }) => !publicAddress(address))) {
+    throw Error('参考网址不能指向本地地址。');
+  }
+  return { hostname: url.hostname, address: addresses[0].address };
+}
+function getGeometry() {
+  const main = document.querySelector('main, [role=main]') || document.body;
+  const sections = [...main.querySelectorAll('section, [data-sf-region], article')].filter((el) =>
+    !el.parentElement.closest('section, [data-sf-region], article'));
+  const regions = sections.length ? sections : [...main.children];
+  return regions.filter((el) => el.getBoundingClientRect().height > 10).slice(0, 25).map((el, index) => {
+    const rect = el.getBoundingClientRect();
+    const css = getComputedStyle(el);
+    const hasHeading = !!el.querySelector('h1');
+    const hasProduct = !!el.querySelector('form[action*="/cart/add"]');
+    const productLinks = [...el.querySelectorAll('a[href*="/products/"]')].length;
+    let role = index === 0 || hasHeading ? 'hero' : hasProduct ? 'product' : productLinks >= 2 ? 'collection' : 'story';
+    const declared = el.getAttribute('data-sf-region');
+    if (['hero', 'product', 'collection', 'guide', 'story'].includes(declared)) role = declared;
+    const columns = css.gridTemplateColumns.split(' ').filter((entry) => entry !== 'none').length;
+    const layout = columns > 2 ? 'grid' : columns === 2 || (css.display.includes('flex') && css.flexDirection === 'row') ? 'split' : 'stack';
+    return {
+      role, layout,
+      bounds: { x: Math.round(rect.x), y: Math.round(rect.y + scrollY), width: Math.round(rect.width), height: Math.round(rect.height) },
+      interaction: { links: el.querySelectorAll('a[href]').length, buttons: el.querySelectorAll('button').length,
+        disclosures: el.querySelectorAll('details').length },
+    };
+  });
+}
+
+async function settleImages(page) {
+  await page.evaluate(async () => {
+    const step = Math.max(window.innerHeight, 600);
+    for (let y = 0; y <= document.body.scrollHeight; y += step) {
+      window.scrollTo(0, y);
+      await new Promise((r) => setTimeout(r, 80));
+    }
+    window.scrollTo(0, 0);
+    await Promise.all([...document.querySelectorAll('img')].map((img) => {
+      if (img.complete) return null;
+      return new Promise((resolve) => {
+        const timer = setTimeout(resolve, 2500);
+        img.addEventListener('load', () => { clearTimeout(timer); resolve(); }, { once: true });
+        img.addEventListener('error', () => { clearTimeout(timer); resolve(); }, { once: true });
+      });
+    }));
+  }).catch(() => null);
+}
+
+export async function captureReference(browser, address, output, { localFixture = false } = {}) {
+  const url = new URL(address);
+  if (!localFixture) {
+    await referencePin(url);
+  }
+  await mkdir(output, { recursive: true, mode: 0o700 });
+  const context = await browser.newContext({ serviceWorkers: 'block', acceptDownloads: false });
+  try {
+    if (!localFixture) {
+      // Only requests on the employee-supplied origin are allowed. Use the authorized Codex browser for external media and interactions.
+      await context.route('**/*', (route) => {
+        const request = route.request();
+        const target = new URL(request.url());
+        return target.origin === url.origin && ['GET','HEAD'].includes(request.method()) ? route.continue() : route.abort();
+      });
+    }
+    const page = await context.newPage();
+    const captures = {};
+    for (const [width, height] of viewports) {
+      await page.setViewportSize({ width, height });
+      const response = await page.goto(address, { waitUntil: 'domcontentloaded', timeout: 24000 });
+      if (!response?.ok() || new URL(page.url()).origin !== url.origin) throw Error('参考页面未成功打开。');
+      await page.locator('body').waitFor();
+      await settleImages(page);
+      const geometry = await page.evaluate(getGeometry);
+      await page.screenshot({ path: path.join(output, `reference-${width}.png`), fullPage: true, timeout: 20000 });
+      captures[width] = geometry;
+    }
+    const regions = captures[1440].map((region, index) => ({
+      role: region.role, layout: region.layout, interaction: region.interaction, desktop: region.bounds,
+      tablet: captures[768][index]?.role === region.role ? captures[768][index].bounds : null,
+      mobile: captures[390][index]?.role === region.role ? captures[390][index].bounds : null,
+    }));
+    const result = { url: address, regions };
+    await writeFile(path.join(output, 'reference.json'), JSON.stringify(result, null, 2), { mode: 0o600 });
+    return result;
+  } finally {
+    await context.close();
+  }
+}
+
+function publicAddress(address) {
+  // Only use public IPv4 for this optional CLI probe. The authorized browser handles IPv6-only references.
+  const octets = address.split('.').map(Number);
+  const [first, second, third] = octets;
+  return octets.length === 4 && !address.includes(':') && first > 0 && first < 224
+    && first !== 10 && first !== 127 && !(first === 169 && second === 254)
+    && !(first === 172 && second >= 16 && second <= 31) && !(first === 192 && second === 168)
+    && !(first === 100 && second >= 64 && second <= 127) && !(first === 198 && [18, 19].includes(second))
+    && !(first === 192 && [0, 88].includes(second)) && !(first === 198 && second === 51 && third === 100)
+    && !(first === 203 && second === 0 && third === 113);
+}
+
+function stripQuery(rawUrl) {
+  try {
+    const parsed = new URL(rawUrl);
+    return `${parsed.origin}${parsed.pathname}`;
+  } catch {
+    return rawUrl;
+  }
+}
+
+const DEFAULT_AUDIT_PAGES = [
+  '/collections/all',
+  '/pages/about-us',
+  '/pages/contact',
+  '/pages/faq',
+  '/pages/payment-policy',
+  '/pages/shipping-policy',
+  '/pages/return-refund-policy',
+  '/pages/privacy-policy',
+  '/pages/terms-of-service',
+  '/policies/shipping-policy',
+  '/policies/refund-policy',
+  '/policies/privacy-policy',
+  '/policies/terms-of-service',
+];
+
+export async function auditStorefront(browser, baseUrl, output, { pages = DEFAULT_AUDIT_PAGES, password = '', forbiddenTerms = [], allowCjk = false, localFixture = false } = {}) {
+  const originUrl = new URL(baseUrl);
+  const previewThemeId = originUrl.searchParams.get('preview_theme_id') || '';
+  if (!localFixture) {
+    await referencePin(originUrl);
+  }
+  await mkdir(output, { recursive: true, mode: 0o700 });
+  const context = await browser.newContext({ serviceWorkers: 'block', acceptDownloads: false });
+  const results = { base_url: stripQuery(baseUrl), checked_at: new Date().toISOString(), password_unlocked: false, viewports: {}, pages: [], products: [], nav_links: [], issues: [] };
+  const withPreview = (rel) => {
+    const u = new URL(rel, originUrl);
+    if (previewThemeId && !u.searchParams.has('preview_theme_id')) u.searchParams.set('preview_theme_id', previewThemeId);
+    return u.href;
+  };
+  const checkForbidden = (text) => forbiddenTerms.filter((term) => term && text.toLowerCase().includes(term.toLowerCase()));
+  try {
+    const page = await context.newPage();
+    if (password) {
+      await page.goto(baseUrl, { waitUntil: 'domcontentloaded', timeout: 24000 });
+      const pwdInput = page.locator('input[name="password"], input[type="password"]').first();
+      const onPasswordPage = new URL(page.url()).pathname.includes('/password') || (await pwdInput.count()) > 0;
+      if (onPasswordPage) {
+        if (!(await pwdInput.isVisible().catch(() => false))) {
+          const trigger = page.locator('summary.modal__toggle, .password-link, a[href*="LoginModal"], summary:has-text("password"), button:has-text("password")').first();
+          if ((await trigger.count()) > 0) {
+            await trigger.click().catch(() => null);
+            await pwdInput.waitFor({ state: 'visible', timeout: 5000 }).catch(() => null);
+          }
+        }
+        await pwdInput.fill(password);
+        const submit = page.locator('button[type="submit"], input[type="submit"]').first();
+        await Promise.all([
+          page.waitForNavigation({ waitUntil: 'domcontentloaded', timeout: 20000 }).catch(() => null),
+          submit.count().then((n) => (n > 0 ? submit.click() : pwdInput.press('Enter'))),
+        ]);
+        results.password_unlocked = !new URL(page.url()).pathname.includes('/password');
+      }
+    }
+    const placeholderRegex = /lorem ipsum|talk about your brand|example product title|share information about your brand|your store name|pair text with an image to focus on your chosen|powered by shopify/i;
+    const discoveredProductPaths = new Set();
+    const discoveredNavPaths = new Set();
+    for (const [width, height] of [[1440, 1000], [390, 844]]) {
+      await page.setViewportSize({ width, height });
+      const res = await page.goto(baseUrl, { waitUntil: 'domcontentloaded', timeout: 24000 });
+      await page.locator('body').waitFor();
+      await settleImages(page);
+      const metrics = await page.evaluate(() => {
+        const overflow = document.documentElement.scrollWidth > window.innerWidth + 2;
+        const text = (document.body.innerText || '').trim();
+        const hasCjk = /[\u4e00-\u9fff\u3400-\u4dbf]/.test(text);
+        const brokenImgs = [...document.querySelectorAll('img')].filter((i) => i.complete && i.naturalWidth === 0).map((i) => i.src);
+        const nav = [...document.querySelectorAll('header a[href], footer a[href]')].map((a) => ({
+          area: a.closest('header') ? 'header' : 'footer',
+          label: (a.innerText || a.getAttribute('aria-label') || '').trim(),
+          rawHref: (a.getAttribute('href') || '').trim(),
+          href: a.href,
+        })).filter((item) => item.href && !item.href.startsWith('javascript:'));
+        const deadHashLinks = nav.filter((item) => item.rawHref === '#' || item.rawHref === '').map((item) => `${item.area}:${item.label || '#'}`);
+        const hasFavicon = Boolean(document.querySelector('link[rel*="icon"][href]'));
+        const footerEl = document.querySelector('footer');
+        const footerBlocks = footerEl ? [...footerEl.querySelectorAll('.footer-block')] : [];
+        const footerHasContactInBlocks = footerBlocks.some((blk) => /mailto:|tel:/.test(blk.innerHTML) || /@/.test(blk.innerText || ''));
+        const contactOutsideFooter = Boolean(document.querySelector('.sf-footer-contact') && !document.querySelector('footer .sf-footer-contact'));
+        const productLinks = [...document.querySelectorAll('a[href*="/products/"]')].map((a) => new URL(a.href).pathname);
+        return { overflow, hasCjk, text, brokenImgs, deadHashLinks, hasFavicon, footerHasContactInBlocks, contactOutsideFooter, productLinks, title: document.title, h1: document.querySelector('h1')?.innerText?.trim() || '', nav };
+      });
+      await page.screenshot({ path: path.join(output, `home-${width}.png`), fullPage: true, timeout: 20000 });
+      const leaked = checkForbidden(metrics.text);
+      const placeholderMatch = metrics.text.match(placeholderRegex);
+      const isPasswordGate = new URL(page.url()).pathname.includes('/password');
+      results.viewports[width] = {
+        status: res?.status() || 0,
+        password_gate: isPasswordGate,
+        overflow: metrics.overflow,
+        has_cjk: metrics.hasCjk,
+        has_favicon: metrics.hasFavicon,
+        footer_contact_in_grid: metrics.footerHasContactInBlocks,
+        contact_outside_footer: metrics.contactOutsideFooter,
+        placeholder: placeholderMatch ? placeholderMatch[0] : '',
+        dead_hash_links: metrics.deadHashLinks,
+        leaked_terms: leaked,
+        broken_images: metrics.brokenImgs,
+        title: metrics.title,
+        h1: metrics.h1,
+      };
+      if (width === 1440) {
+        results.nav_links = metrics.nav.map(({ rawHref, ...item }) => ({ ...item, href: stripQuery(item.href) }));
+        for (const p of metrics.productLinks) discoveredProductPaths.add(p);
+        for (const item of metrics.nav) {
+          try {
+            const u = new URL(item.href);
+            if (u.origin === originUrl.origin && /^\/(pages|policies|collections)\//.test(u.pathname)) {
+              discoveredNavPaths.add(u.pathname);
+            }
+          } catch { /* ignore mailto/tel */ }
+        }
+      }
+      if (isPasswordGate) results.issues.push({ severity: 'P0', area: `home-${width}`, reason: '站点处于密码保护页，请传入 --password 参数解锁巡检' });
+      if (metrics.overflow) results.issues.push({ severity: 'P1', area: `home-${width}`, reason: '存在横向溢出' });
+      if (metrics.brokenImgs.length) results.issues.push({ severity: 'P1', area: `home-${width}`, reason: `存在破图 (${metrics.brokenImgs.length})` });
+      if (!allowCjk && metrics.hasCjk) results.issues.push({ severity: 'P1', area: `home-${width}`, reason: '非中文站点首页检测到中文残留字符' });
+      if (placeholderMatch) results.issues.push({ severity: 'P1', area: `home-${width}`, reason: `发现模板占位词或默认残留：${placeholderMatch[0]}` });
+      if (width === 1440 && metrics.deadHashLinks.length) results.issues.push({ severity: 'P1', area: 'navigation', reason: `页眉/页脚存在无效空链接 (#)：${metrics.deadHashLinks.slice(0, 5).join(', ')}` });
+      if (width === 1440 && metrics.contactOutsideFooter) results.issues.push({ severity: 'P1', area: 'footer', reason: '页脚经营主体与联系方式落在版权栏外部，应与页脚导航栏并列同排展示' });
+      if (width === 1440 && !metrics.footerHasContactInBlocks) results.issues.push({ severity: 'P1', area: 'footer', reason: '页脚导航列区域未检测到公开联系方式（邮箱/电话/地址）' });
+      if (width === 1440 && !metrics.hasFavicon) results.issues.push({ severity: 'P2', area: 'brand', reason: '未检测到浏览器 Favicon 图标' });
+      if (leaked.length) results.issues.push({ severity: 'P0', area: `home-${width}`, reason: `疑似泄露后台注册主体或敏感词：${leaked.join(', ')}` });
+    }
+
+    const allPages = [...new Set([...pages, ...discoveredNavPaths])];
+    for (const rel of allPages) {
+      const target = withPreview(rel);
+      try {
+        await page.setViewportSize({ width: 1440, height: 1000 });
+        const res = await page.goto(target, { waitUntil: 'domcontentloaded', timeout: 20000 });
+        const status = res?.status() || 0;
+        if (rel === '/collections/all') await settleImages(page);
+        const body = await page.evaluate(() => {
+          const mainEl = document.querySelector('main') || document.body;
+          const text = (mainEl.innerText || '').trim().slice(0, 6000);
+          return {
+            title: document.title,
+            text,
+            hasCjk: /[\u4e00-\u9fff\u3400-\u4dbf]/.test(text),
+            detailsCount: mainEl.querySelectorAll('details').length,
+            productLinks: [...mainEl.querySelectorAll('a[href*="/products/"]')].map((a) => new URL(a.href).pathname),
+          };
+        });
+        if (rel === '/collections/all') {
+          for (const p of body.productLinks) discoveredProductPaths.add(p);
+          if (status === 200 && body.productLinks.length === 0) {
+            results.issues.push({ severity: 'P1', area: rel, reason: '全部分类页未展示任何在售商品卡片' });
+          }
+        }
+        const leaked = checkForbidden(body.text);
+        const placeholderMatch = body.text.match(placeholderRegex);
+        results.pages.push({ path: rel, url: stripQuery(page.url()), status, title: body.title, has_cjk: body.hasCjk, details_count: body.detailsCount, placeholder: placeholderMatch ? placeholderMatch[0] : '', leaked_terms: leaked, text_length: body.text.length, excerpt: body.text.slice(0, 400) });
+        if (status !== 200 || new URL(page.url()).pathname.includes('/password')) results.issues.push({ severity: 'P1', area: rel, reason: `页面不可访问 HTTP ${status}` });
+        if (!allowCjk && body.hasCjk) results.issues.push({ severity: 'P1', area: rel, reason: '非中文站点页面检测到中文残留字符' });
+        if (placeholderMatch) results.issues.push({ severity: 'P1', area: rel, reason: `页面残留模板占位词：${placeholderMatch[0]}` });
+        if (rel.includes('/faq') && status === 200 && body.detailsCount === 0) results.issues.push({ severity: 'P2', area: rel, reason: 'FAQ 页面未使用折叠手风琴样式（<details>），建议改为折叠式排版' });
+        if (leaked.length) results.issues.push({ severity: 'P0', area: rel, reason: `页面泄露后台注册主体：${leaked.join(', ')}` });
+      } catch (err) {
+        results.pages.push({ path: rel, url: stripQuery(target), status: 0, error: String(err.message || err) });
+        results.issues.push({ severity: 'P1', area: rel, reason: '页面加载失败' });
+      }
+    }
+
+    // 抽查 1–2 个商品页（破图、中文残留、划线原价、Tab 详情结构与手机端溢出）
+    const sampleProducts = [...discoveredProductPaths].slice(0, 2);
+    for (const prodPath of sampleProducts) {
+      const target = withPreview(prodPath);
+      try {
+        await page.setViewportSize({ width: 1440, height: 1000 });
+        const res = await page.goto(target, { waitUntil: 'domcontentloaded', timeout: 20000 });
+        await page.locator('body').waitFor();
+        await settleImages(page);
+        const status = res?.status() || 0;
+        const info = await page.evaluate(() => {
+          const mainEl = document.querySelector('main') || document.body;
+          const text = (mainEl.innerText || '').trim();
+          const brokenImgs = [...mainEl.querySelectorAll('img')].filter((i) => i.complete && i.naturalWidth === 0).map((i) => i.src);
+          const hasTabs = Boolean(mainEl.querySelector('.sf-pdp-tabs, [role="tablist"]'));
+          const hasCompareAt = Boolean(mainEl.querySelector('.price__sale s.price-item--regular, .price--on-sale'));
+          const addBtn = mainEl.querySelector('button[name="add"], .product-form__submit');
+          return {
+            title: document.title,
+            textLength: text.length,
+            hasCjk: /[\u4e00-\u9fff\u3400-\u4dbf]/.test(text),
+            brokenImgs,
+            hasTabs,
+            hasCompareAt,
+            addButtonDisabled: addBtn ? addBtn.disabled : true,
+            text: text.slice(0, 4000),
+          };
+        });
+        const leaked = checkForbidden(info.text);
+        results.products.push({ path: prodPath, url: stripQuery(page.url()), status, title: info.title, has_cjk: info.hasCjk, has_tabs: info.hasTabs, has_compare_at_price: info.hasCompareAt, broken_images: info.brokenImgs, add_button_disabled: info.addButtonDisabled });
+        if (status !== 200) results.issues.push({ severity: 'P1', area: prodPath, reason: `商品页不可访问 HTTP ${status}` });
+        if (info.brokenImgs.length) results.issues.push({ severity: 'P1', area: prodPath, reason: `商品页存在破图 (${info.brokenImgs.length})` });
+        if (!allowCjk && info.hasCjk) results.issues.push({ severity: 'P1', area: prodPath, reason: '非中文站点商品页检测到中文残留字符' });
+        if (leaked.length) results.issues.push({ severity: 'P0', area: prodPath, reason: `商品页泄露后台注册主体：${leaked.join(', ')}` });
+        if (status === 200 && !info.hasTabs) results.issues.push({ severity: 'P2', area: prodPath, reason: '商品页下方未使用品牌级多 Tab 详情区（sf-product-tabs）' });
+        if (info.hasCompareAt) results.issues.push({ severity: 'P2', area: prodPath, reason: '商品页存在划线原价，请核实是否具有真实历史销售依据以免触发 GMC 虚假促销' });
+      } catch (err) {
+        results.products.push({ path: prodPath, url: stripQuery(target), status: 0, error: String(err.message || err) });
+      }
+    }
+
+    await writeFile(path.join(output, 'storefront-audit.json'), JSON.stringify(results, null, 2), { mode: 0o600 });
+    return results;
+  } finally {
+    await context.close();
+  }
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  const argv = process.argv.slice(2);
+  const [command, url, output] = argv;
+  if (!['reference', 'audit'].includes(command) || !url || !output) {
+    throw Error('用法 node scripts/browser.mjs <reference|audit> URL PRIVATE-DIR [--password 密码] [--forbidden 敏感词1,敏感词2] [--allow-cjk]');
+  }
+  const flag = (name) => {
+    const idx = argv.indexOf(name);
+    return idx >= 0 && idx + 1 < argv.length ? argv[idx + 1] : '';
+  };
+  const password = flag('--password') || process.env.SHOPIFY_STORE_PASSWORD || '';
+  const forbiddenTerms = flag('--forbidden').split(',').map((s) => s.trim()).filter(Boolean);
+  const allowCjk = argv.includes('--allow-cjk');
+  const browser = await chromium(await referencePin(new URL(url)));
+  try {
+    if (command === 'reference') {
+      const result = await captureReference(browser, url, output);
+      console.log(`已采集 ${result.regions.length} 个布局区域。`);
+    } else {
+      const result = await auditStorefront(browser, url, output, { password, forbiddenTerms, allowCjk });
+      console.log(`已完成站点巡检：检查 ${result.pages.length} 个页面、${result.products.length} 个商品页，发现 ${result.issues.length} 个问题。`);
+    }
+  } finally {
+    await browser.close();
+  }
+}

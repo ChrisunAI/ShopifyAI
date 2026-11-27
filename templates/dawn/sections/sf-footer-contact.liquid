@@ -1,0 +1,29 @@
+<div class="page-width sf-footer-contact-wrap">
+  <address class="sf-footer-contact">
+    {%- if section.settings.legal_name != blank -%}
+      <p class="sf-footer-contact__entity"><strong>{{ section.settings.legal_name | escape }}</strong></p>
+    {%- endif -%}
+    <p class="sf-footer-contact__line">
+      <a href="mailto:{{ section.settings.email | escape }}">{{ section.settings.email | escape }}</a>
+      <span aria-hidden="true"> &middot; </span>
+      <a href="tel:{{ section.settings.telephone | escape }}">{{ section.settings.phone | escape }}</a>
+    </p>
+    {%- if section.settings.address != blank -%}
+      <p class="sf-footer-contact__line">{{ section.settings.address | escape }}</p>
+    {%- endif -%}
+  </address>
+</div>
+
+{% schema %}
+{
+  "name": "Store contact details",
+  "enabled_on": { "groups": ["footer"] },
+  "settings": [
+    { "type": "text", "id": "legal_name", "label": "Operating legal entity" },
+    { "type": "text", "id": "email", "label": "Support email" },
+    { "type": "text", "id": "phone", "label": "Support phone" },
+    { "type": "text", "id": "telephone", "label": "Telephone link number" },
+    { "type": "text", "id": "address", "label": "Public contact address" }
+  ]
+}
+{% endschema %}

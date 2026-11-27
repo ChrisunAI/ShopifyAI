@@ -1,0 +1,66 @@
+{{ 'sf-sections.css' | asset_url | stylesheet_tag }}
+
+{%- assign banner_image = section.settings.image | default: collection.image -%}
+<section
+  class="sf-section sf-collection-hero{% if banner_image != blank %} sf-collection-hero--with-media{% endif %}"
+  style="--sf-bg: {{ section.settings.background }}; --sf-fg: {{ section.settings.foreground }};"
+>
+  <div class="page-width sf-collection-hero__inner">
+    <div class="sf-collection-hero__content">
+      <nav class="sf-breadcrumb" aria-label="Breadcrumb">
+        <a href="{{ routes.root_url }}">{{ section.settings.home_label | default: 'Home' | escape }}</a>
+        <span aria-hidden="true">/</span>
+        <span aria-current="page">{{ collection.title | escape }}</span>
+      </nav>
+      {%- if section.settings.eyebrow != blank -%}
+        <p class="sf-collection-hero__eyebrow">{{ section.settings.eyebrow | escape }}</p>
+      {%- endif -%}
+      <div class="sf-collection-hero__title-row">
+        <h1 class="sf-collection-hero__title">{{ collection.title | escape }}</h1>
+        {%- if section.settings.show_count and collection.products_count != blank -%}
+          <span class="sf-collection-hero__count">{{ collection.products_count }}</span>
+        {%- endif -%}
+      </div>
+      {%- if collection.description != blank -%}
+        <div class="sf-collection-hero__desc rte">{{ collection.description }}</div>
+      {%- elsif section.settings.fallback_description != blank -%}
+        <div class="sf-collection-hero__desc rte">{{ section.settings.fallback_description }}</div>
+      {%- endif -%}
+      {%- if section.settings.highlights != blank -%}
+        <p class="sf-collection-hero__highlights">{{ section.settings.highlights | escape }}</p>
+      {%- endif -%}
+    </div>
+    {%- if banner_image != blank -%}
+      <div class="sf-collection-hero__media">
+        {%- assign col_alt = banner_image.alt | default: collection.title -%}
+        {{
+          banner_image
+          | image_url: width: 1200
+          | image_tag:
+            widths: '400, 720, 1080, 1200',
+            sizes: '(min-width: 990px) 42vw, 100vw',
+            loading: 'eager',
+            alt: col_alt
+        }}
+      </div>
+    {%- endif -%}
+  </div>
+</section>
+
+{% schema %}
+{
+  "name": "Brand collection hero",
+  "enabled_on": { "templates": ["collection"] },
+  "settings": [
+    { "type": "text", "id": "home_label", "label": "Home breadcrumb label", "default": "Home" },
+    { "type": "text", "id": "eyebrow", "label": "Eyebrow label" },
+    { "type": "richtext", "id": "fallback_description", "label": "Fallback description (when collection has none)" },
+    { "type": "text", "id": "highlights", "label": "Collection promise strip" },
+    { "type": "image_picker", "id": "image", "label": "Optional editorial banner image" },
+    { "type": "checkbox", "id": "show_count", "label": "Show item count badge", "default": true },
+    { "type": "color", "id": "background", "label": "Background color", "default": "#f5f3ee" },
+    { "type": "color", "id": "foreground", "label": "Text color", "default": "#1d2420" }
+  ],
+  "presets": [{ "name": "Brand collection hero" }]
+}
+{% endschema %}

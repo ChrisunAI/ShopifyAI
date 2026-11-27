@@ -1,0 +1,79 @@
+{%- capture details -%}
+  {%- for block in section.blocks -%}
+    {%- assign detail = product.metafields.factory_details[block.settings.key] -%}
+    {%- if block.settings.label != blank and detail.value != blank -%}
+      {%- case detail.type -%}
+        {%- when 'single_line_text_field', 'multi_line_text_field', 'rich_text_field' -%}
+          <details class="sf-product-details__row" {{ block.shopify_attributes }}>
+            <summary class="sf-product-details__summary focus-inset">
+              <span>{{ block.settings.label | escape }}</span>
+              <span class="svg-wrapper" aria-hidden="true">{{ 'icon-caret.svg' | inline_asset_content }}</span>
+            </summary>
+            <div class="sf-product-details__copy rte">{{ detail | metafield_tag }}</div>
+          </details>
+      {%- endcase -%}
+    {%- endif -%}
+  {%- endfor -%}
+{%- endcapture -%}
+
+{%- if details != blank -%}
+  {% style %}
+    .sf-product-details__layout {
+      display: grid;
+      gap: 1.4rem 5rem;
+      padding-block: clamp(2.6rem, 5vw, 6rem);
+    }
+    .sf-product-details__heading { margin: 0; overflow-wrap: anywhere; }
+    .sf-product-details__row { border-block-end: 1px solid rgba(var(--color-foreground), .16); }
+    .sf-product-details__row:first-child { border-block-start: 1px solid rgba(var(--color-foreground), .16); }
+    .sf-product-details__summary {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      min-height: 52px;
+      padding-block: 1rem;
+      gap: 1.5rem;
+      font-weight: 600;
+      overflow-wrap: anywhere;
+    }
+    .sf-product-details__summary::-webkit-details-marker { display: none; }
+    .sf-product-details__summary .svg-wrapper { flex: 0 0 1.2rem; height: 1.2rem; }
+    .sf-product-details__row[open] .svg-wrapper { transform: rotate(180deg); }
+    .sf-product-details__copy { padding-block-end: 1.6rem; overflow-wrap: anywhere; }
+    @media screen and (min-width: 750px) {
+      .sf-product-details__layout { grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); }
+      .sf-product-details__rows:only-child { grid-column: 1 / -1; }
+    }
+  {% endstyle %}
+  <div class="color-{{ section.settings.color_scheme }} gradient">
+    <div class="sf-product-details__layout page-width">
+      {%- if section.settings.heading != blank -%}
+        <h2 class="sf-product-details__heading">{{ section.settings.heading | escape }}</h2>
+      {%- endif -%}
+      <div class="sf-product-details__rows">{{ details }}</div>
+    </div>
+  </div>
+{%- endif -%}
+
+{% schema %}
+{
+  "name": "Product details",
+  "enabled_on": {"templates": ["product"]},
+  "settings": [
+    {"type": "text", "id": "heading", "label": "Heading"},
+    {"type": "color_scheme", "id": "color_scheme", "label": "Color scheme", "default": "scheme-1"}
+  ],
+  "blocks": [
+    {
+      "type": "detail",
+      "name": "Product detail",
+      "settings": [
+        {"type": "text", "id": "label", "label": "Row label"},
+        {"type": "text", "id": "key", "label": "Metafield key", "info": "Use a public product metafield key in the factory_details namespace."}
+      ]
+    }
+  ],
+  "max_blocks": 8,
+  "presets": [{"name": "Product details"}]
+}
+{% endschema %}

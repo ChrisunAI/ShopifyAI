@@ -1,0 +1,54 @@
+# Codex 操作接口
+
+在项目根目录运行 `python3 scripts/factory.py <命令>`。员工只用中文聊天。
+
+- `capabilities` 探测本地工具。浏览器必须真实打开目标页面、确认账号与域名。ImageGen 在实际出图后才记可用。文件和登录上下文只针对当前店铺。
+- `init SHOP PRIMARY live --shop-use new_store` 创建或打开新建店铺私有目录（推荐用于菜单 1 新建站，确认 A/B/C/D 后免除逐项全局影响文书打断）。对已公开发布的在营老店（菜单 3 整改）使用 `--shop-use existing`；授权测试店使用 `--shop-use trial`。演练限定 `test-*.myshopify.com` 与 `.example`。
+- `menu`、`list`、`progress SHOP`、`reset SHOP`。真实店铺先到授权后台核对完整 `myshopify.com` 域名和主域名。在该店目录保存实际观察对象 `{"shop_domain":"实际后台域名","checked_at":"含时区的实际读取时间","evidence":"evidence/本次核对记录.md"}`，调用 `bind SHOP admin-observation.json`。本次返回的 `id` 仅用于本聊天；新绑定使同店旧 ID 失效。
+- 使用 `route SHOP --menu 1 --binding-id ID`（新建站）或新聊天用 `route SHOP --menu 2 --command 继续 --binding-id ID`（续做任务）；`--menu 3` 检查整改现有站；`--menu 4` 生成或更新 GMC 资料。每次开始、继续或进入已有站复查/交接，先做新的后台核对和绑定。恢复时读取该店事实和阶段，按返回的 `pending_actions` 逐个读回 Shopify 后台，然后接续 `next_action`。暂停前通过 `phase` 保存本阶段、已有证据、待复验动作和下一步，再用 `route SHOP --command 暂停 --binding-id ID`。仅查看进度或纯公开信息核验可保持只读。
+- `facts SHOP` 读版本和待同步位置。把新事实记录写入店铺私有目录，调用 `update-facts SHOP changes.json VERSION`。每项记录含 `value,source,status,evidence_ref,confidence,confirmed_by,verified_at`。来源、审核时间与字段类型见 [事实类型](../shared/facts.py)。未确认项不进入页面。仅修改已有核心事实时才失效旧版 A 审批；首次补充空细项（如承运商/截单时间）不推翻已通过的 A 审批。
+- `approve SHOP A ACTOR evidence/confirmation-A.md VERSION TARGET` 记录员工实际确认。门 B/C/D 各使用被确认的主题/蓝图、样品集、待发布主题 ID。保留员工实际确认对象、范围和版本。真实 D 绑定已通过的同主题预审及其版本。菜单 4 已上线站可用 `--purpose existing_public` 只读交接，确认后重新生成当前公开 QA。
+- `phase SHOP PHASE STATUS ACTOR evidence/phase-input.json` 记录阶段。参数文件接受 `evidence`、`actions`、`issues`（数组）及 `next_action`（文本）。真实店铺附本聊天的 `binding_id`，菜单 1 纯公开核验除外。完成必须有本地实际证据。
+- `route` 和 `phase` 返回 `handoff`，包括 `next_phase,title,owner,instruction`。用于向员工报告当前阶段及下一动作。待回读写入优先，逐步确认时等员工回复「继续」。
+- `prepare SHOP change.json` 核查 `kind,target,before,desired,location,backup`，保存可复验任务。每次修改前从最新 UI 读取 before，将恢复所需内容存本地，准备完成后在已核对店铺的浏览器执行。若脚本返回 verified 就跳过写入。已有待核操作先刷新，若已达到 desired，按现有 ID 验证。发生人工编辑时停写该对象、重新合并。用 `verify SHOP readback.json` 提交 `identifier,after,evidence,observed_at`。after 以刷新读到的值重建。日志只储必要路径和值摘要。真实运行中，`theme_draft` 的 `before.role` 需为 `unpublished`、`development` 或新草稿 `new_unpublished`，`desired.role` 只能为前两种。已有线上店的全局写入附 `live_impact_evidence` 记录真实授权；已授权测试店按测试范围。备份中间状态显示已保存可用 `reconcile:true` 做仅复验；回读仍是原值可用 `abandon:true` 核销失败尝试。针对发布的 before 自现场回读 `theme_snapshot`，必须和预审中的同一修改时间戳或配置指纹相等。
+- 真实店铺的常规 `prepare` 和 `verify` 传入当前聊天的 `binding_id`（60 分钟会话有效），操作前确认当前浏览器标签属于目标店铺即可，无需每次写入重复跳转域名页写新文件。高风险操作（如 `publish`）须附 5 分钟内新采集的 `admin_check` 且不可复用旧证据。发现当前后台与任务域名不符时，立即停止并提示两个完整域名，自动暂停当前任务。
+- `sync SHOP snapshot.json` 同步当前 Shopify 后台主题（含是否已安装 Dawn）、商品、独立页面与导航清单，并生成 `status-summary.md` 便于长任务无缝续接。
+- `design-proposals SHOP proposals.json` 在动主题代码前保存 2–3 套有明显差异的视觉设计方案（含配色、Logo 方向、至少 4 个首页逐模块说明及 Hero/模块 ImageGen 素材计划）供员工选择。
+- `pages-draft SHOP COUNTRY [--market-path PATH] [--assortment TEXT]` 根据当前 `store-facts.json` 一键生成地道目标语言的全套 GMC 必备政策/独立页面及顶部/页脚导航蓝图，并落盘 `pages/COUNTRY.json`。
+- `node scripts/browser.mjs audit URL PRIVATE-DIR [--password 密码] [--forbidden 敏感词1,敏感词2]` 自动解锁密码保护页并巡检目标站点 1440px/390px 截图、死链、横向溢出、破图、中文残留、后台主体防泄露与导航/政策页，生成 `storefront-audit.json` 辅助 QA。
+- `qa SHOP observation.json` 输出 `qa-draft.json` 或 `qa-public.json`。`gmc SHOP` 导出 `delivery/vN/`。缺失证据或过期版本退回补查。
+- `catalog-status SHOP` 逐件返回商品 ID、SKU、图文待审、待原生写入复验或已完成状态。优先继续可执行商品，汇总缺少的实物资料，再用 `catalog-check SHOP` 验证全量完成。
+- 模拟演练由开发者运行。生产工作不能写入 `templates/`、`tests/`、`docs/` 或发布目录。
+
+## 浏览器观察数据
+
+`shop_domain,facts_version,mode,scope,started_at,completed_at` 加 `observations,checks,pages,offers,catalog`。所有证据项含 `shop_domain,facts_version,status,checked_at,evidence,location,area,raw`。后台位置用「Shopify 后台 / …」。未开过页面写 `not_checked`。状态为 `checked` 时原文和店铺内证据文件必填。真实公开证据另明确 `unauthenticated_public:true`。
+
+- `observations` 对每个已确认字段与位置记录 `field,surface,value`。用 [事实索引](../shared/facts.py) 的字段和位置生成检查清单。先逐市场浏览，用选项、实际数值、原文和上下文提取语义值（比如退回运费由谁承担、是否从到货起算）。自由文本翻译为对应的事实表达后再比较；保留原文，遇矛盾保留相异值。工作日时效保留处理与运输各自区间，金额以 `{"amount":"0","currency":"EUR"}`。
+- `checks` 用 `check,market,passed` 记录 [必查功能](../shared/qa.py)。`pages` 用 `page,market,url,http_status,reachable_from_navigation`，附实际可见正文。按动态规则添加 `required_pages_by_market`。隐私、条款、必要披露与地址用途分开核对。
+- `catalog` 按市场提供 Shopify 在售变体清单 `variants,total` 与证据；`offers` 用 `market,variant_id,surface,price,availability` 记录当前市场的后台、商品、系列、购物车及结账。GMC 注册和 Feed 同步由员工在交接之后执行。缺货变体保留无法加入购物车的真实证据（按脚本约定使用 `not_purchasable:true`）。
+- `manual_issues` 添加额外发现（`key,severity,reason,desired` 及证据字段）。`repairs` 按上次 issue ID 映射实际修复动作数组。刷新后的同一检查通过且有修复记录，才标为已修复。不要将需要复核的高严重度问题遗漏。
+
+跨市场检查中的 `observations` 还需记 `market`。后台和通知预览用 `null`，网站用实际市场代码。草稿和公开采集需 `theme_id` 绑定当前主题，最终确认也使用同一 ID。
+
+真实采集需同时附当前 `theme_snapshot`、`content_generation`、`enabled_markets`；已确认经营事实包含 `payment.live_enabled` 与各市场 `market.COUNTRY.payment_methods`。单独域名的市场补 `market.COUNTRY.storefront_domain`，以 Markets 中的读回为证。工作区运行态里的 `content_generation` 随已复验写入更新，发生变更须重开预览。发布时读 Shopify 草稿实际修改标识，而后在未登录会话重新采公开证据，不保存预览或结账的有效参数。购物车和结账操作限无交易测试。
+
+产品素材见 [图片区验收](MEDIA.md)，商品模板见 [商品页](PRODUCT-THEME.md)，政策页用 [结构化草案规范](POLICIES.md)。脚本检查文件、关联和状态，Codex 负责打开实页、说明原文、对照素材并完成合法授权的 Shopify 操作。
+
+网站 QA 的 search 项记录 query、result_variant_id、opened_product、empty_state_checked；collection 项记录 collection_handle、result_variant_id、opened_product。变体来自同一市场 catalog 的实际商品，布尔值取真实交互结果。
+
+真实采集每个市场需要以下检查，保留原文、截图及可追溯位置。
+
+| `check` | 额外字段 |
+| --- | --- |
+| `homepage` | `viewports: [1440,390]`、`hero_text`、`shopping_label`、`shopping_url`、`destination_status`、`product_opened`、`result_variant_id`、`buying_guide_text`。目的地 HTTP 状态取实际导航后的结果。 |
+| `footer` | `viewports: [1440,390]`、`email_link_ok`、`phone_link_ok`、`opened_links`。逐个从页脚打开并采集 `about,contact,shipping,returns,privacy,terms`，对应正文继续记录在 `pages`，公开联系值另记录在 `observations`。 |
+| `checkout` | `payment_step_reached`、`blocking_errors`。只有实际到达付款前且没有阻断错误时填 `true` 和空数组。 |
+
+真实 `listing-review` 的 `benchmark` 支持**品类级轻量对标**（`key_selling_points` 至少 3 条 + `application`）或可选提供具体 Amazon 商品页 `sources`。只有具备前 1000 品牌榜单依据时填 `verified` 和 `rank_evidence`，其余填 `unverified`。详情 HTML 至少用三个不同的 `<h2>`/`<h3>` 小标题区分具体购买决策内容。
+
+真实 B 蓝图设置 `storefront: true`，每个 `home` 区块加 `scope_evidence`，首屏使用实际商品图或 ImageGen 定制图（默认具备合法使用权，无需填写 `image_rights_ref` 或 `logo_rights`）。新建站（`new_store`）B 确认前须先产出 `design/proposals.json`（2–3 套视觉方案）。构建需实际 Dawn 的 `sections/footer-group.json`。已上线站点仍可按菜单 4 做实际公开复验。
+
+复验旧商品时如现场已等于当前已审方案，可按本事实版本准备动作，直接刷新取新证据并 verify，无需重复点击保存。旧版待回读动作先按原编号复验或核销。
+
+新建店在 pages[].raw 保存实际可见正文，QA 会与当前市场政策草案逐段比对。D 确认绑定各市场政策的内容和证据指纹；已有线上店只读交接直接检查当前页面。

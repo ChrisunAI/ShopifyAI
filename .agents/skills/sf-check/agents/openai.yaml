@@ -1,0 +1,3 @@
+interface:
+  display_name: "企业核验"
+  short_description: "核对企业登记与域名公开信息，并记录原始证据"

@@ -1,0 +1,73 @@
+{{ 'sf-sections.css' | asset_url | stylesheet_tag }}
+
+<section
+  class="sf-section sf-faq-guide"
+  style="--sf-bg: {{ section.settings.background }}; --sf-fg: {{ section.settings.foreground }};"
+>
+  <div class="page-width sf-faq-guide__inner">
+    <div class="sf-faq-guide__intro">
+      {%- if section.settings.eyebrow != blank -%}
+        <p class="sf-eyebrow">{{ section.settings.eyebrow | escape }}</p>
+      {%- endif -%}
+      {%- if section.settings.heading != blank -%}
+        <h2 class="sf-faq-guide__title">{{ section.settings.heading | escape }}</h2>
+      {%- endif -%}
+      {%- if section.settings.body != blank -%}
+        <div class="sf-faq-guide__copy">{{ section.settings.body }}</div>
+      {%- endif -%}
+      {%- if section.settings.cta_label != blank and section.settings.cta_link != blank -%}
+        <a class="sf-faq-guide__cta" href="{{ section.settings.cta_link | escape }}">
+          <span>{{ section.settings.cta_label | escape }}</span>
+          <span aria-hidden="true">&#8594;</span>
+        </a>
+      {%- endif -%}
+      {%- if section.settings.image != blank -%}
+        <div class="sf-faq-guide__media">
+          {%- assign guide_alt = section.settings.image.alt | default: section.settings.heading -%}
+          {{ section.settings.image | image_url: width: 1080 | image_tag: widths: '390, 640, 1080', sizes: '(min-width: 750px) 44vw, 100vw', loading: 'lazy', alt: guide_alt }}
+        </div>
+      {%- endif -%}
+    </div>
+    <div class="sf-faq-guide__list">
+      {%- for block in section.blocks -%}
+        {%- if block.settings.question != blank and block.settings.answer != blank -%}
+          <details class="sf-faq-guide__item"{% if forloop.first %} open{% endif %} {{ block.shopify_attributes }}>
+            <summary class="sf-faq-guide__question">
+              <span>{{ block.settings.question | escape }}</span>
+              <span class="sf-faq-guide__icon" aria-hidden="true">+</span>
+            </summary>
+            <div class="sf-faq-guide__answer">{{ block.settings.answer }}</div>
+          </details>
+        {%- endif -%}
+      {%- endfor -%}
+    </div>
+  </div>
+</section>
+
+{% schema %}
+{
+  "name": "Buying guide and FAQ",
+  "settings": [
+    { "type": "text", "id": "eyebrow", "label": "Eyebrow label" },
+    { "type": "text", "id": "heading", "label": "Heading" },
+    { "type": "richtext", "id": "body", "label": "Guide summary" },
+    { "type": "image_picker", "id": "image", "label": "Optional guide image" },
+    { "type": "text", "id": "cta_label", "label": "Support link label" },
+    { "type": "url", "id": "cta_link", "label": "Support link" },
+    { "type": "color", "id": "background", "label": "Background", "default": "#f4f1ea" },
+    { "type": "color", "id": "foreground", "label": "Text color", "default": "#1e2320" }
+  ],
+  "blocks": [
+    {
+      "type": "faq",
+      "name": "Question",
+      "settings": [
+        { "type": "text", "id": "question", "label": "Question" },
+        { "type": "richtext", "id": "answer", "label": "Answer" }
+      ]
+    }
+  ],
+  "max_blocks": 8,
+  "presets": [{ "name": "Buying guide and FAQ" }]
+}
+{% endschema %}

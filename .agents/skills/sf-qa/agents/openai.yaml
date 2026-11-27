@@ -1,0 +1,3 @@
+interface:
+  display_name: "全站检查"
+  short_description: "核对实际页面、商品、物流与支付，定位并复验问题"

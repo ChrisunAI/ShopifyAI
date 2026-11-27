@@ -1,0 +1,3 @@
+interface:
+  display_name: "GMC 注册资料"
+  short_description: "复查当前店铺，导出可逐项核对的中文注册资料"

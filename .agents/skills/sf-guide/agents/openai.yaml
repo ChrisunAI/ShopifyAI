@@ -1,0 +1,4 @@
+interface:
+  display_name: "ShopifyAI建站助手"
+  short_description: "从登录 Shopify 到 Google Merchant Center 的中文菜单"
+  default_prompt: "$sf-guide 开始建站"

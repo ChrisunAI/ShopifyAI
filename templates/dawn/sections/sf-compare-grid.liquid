@@ -1,0 +1,98 @@
+{{ 'sf-sections.css' | asset_url | stylesheet_tag }}
+
+<section
+  class="sf-section sf-compare"
+  style="--sf-bg: {{ section.settings.background }}; --sf-fg: {{ section.settings.foreground }};"
+>
+  <div class="page-width">
+    <div class="sf-compare__header">
+      {%- if section.settings.eyebrow != blank -%}
+        <p class="sf-eyebrow">{{ section.settings.eyebrow | escape }}</p>
+      {%- endif -%}
+      {%- if section.settings.heading != blank -%}
+        <h2 class="sf-compare__title">{{ section.settings.heading | escape }}</h2>
+      {%- endif -%}
+      {%- if section.settings.subtitle != blank -%}
+        <p class="sf-compare__subtitle">{{ section.settings.subtitle | escape }}</p>
+      {%- endif -%}
+    </div>
+    <div class="sf-compare__grid">
+      {%- for block in section.blocks -%}
+        {%- assign card_product = block.settings.product -%}
+        {%- assign card_image = block.settings.image -%}
+        {%- if card_image == blank and card_product != blank -%}
+          {%- assign card_image = card_product.featured_image -%}
+        {%- endif -%}
+        {%- assign card_url = block.settings.link -%}
+        {%- if card_url == blank and card_product != blank -%}
+          {%- assign card_url = card_product.url -%}
+        {%- endif -%}
+        <article class="sf-compare__card" {{ block.shopify_attributes }}>
+          {%- if card_image != blank -%}
+            <div class="sf-compare__media">
+              {%- assign card_alt = card_image.alt | default: block.settings.heading -%}
+              {%- if card_url != blank -%}<a href="{{ card_url | escape }}" tabindex="-1">{%- endif -%}
+              {{ card_image | image_url: width: 960 | image_tag: widths: '390, 640, 960', sizes: '(min-width: 750px) 33vw, 100vw', loading: 'lazy', alt: card_alt }}
+              {%- if card_url != blank -%}</a>{%- endif -%}
+              {%- if block.settings.tag != blank -%}
+                <span class="sf-compare__badge">{{ block.settings.tag | escape }}</span>
+              {%- endif -%}
+            </div>
+          {%- endif -%}
+          <div class="sf-compare__body">
+            {%- if block.settings.tag != blank and card_image == blank -%}
+              <span class="sf-compare__tag">{{ block.settings.tag | escape }}</span>
+            {%- endif -%}
+            <div class="sf-compare__head-row">
+              {%- if block.settings.heading != blank -%}
+                <h3 class="sf-compare__heading">{{ block.settings.heading | escape }}</h3>
+              {%- endif -%}
+              {%- if card_product != blank and card_product.price != blank -%}
+                <span class="sf-compare__price">{{ card_product.price | money }}</span>
+              {%- endif -%}
+            </div>
+            {%- if block.settings.body != blank -%}
+              <p class="sf-compare__text">{{ block.settings.body | escape }}</p>
+            {%- endif -%}
+            {%- if block.settings.link_label != blank and card_url != blank -%}
+              <a class="sf-compare__link" href="{{ card_url | escape }}">
+                <span>{{ block.settings.link_label | escape }}</span>
+                <span aria-hidden="true">&#8594;</span>
+              </a>
+            {%- endif -%}
+          </div>
+        </article>
+      {%- endfor -%}
+    </div>
+  </div>
+</section>
+
+{% schema %}
+{
+  "name": "Product comparison grid",
+  "settings": [
+    { "type": "text", "id": "eyebrow", "label": "Eyebrow label" },
+    { "type": "text", "id": "heading", "label": "Heading" },
+    { "type": "text", "id": "subtitle", "label": "Subtitle" },
+    { "type": "color", "id": "background", "label": "Background", "default": "#faf8f3" },
+    { "type": "color", "id": "foreground", "label": "Text color", "default": "#1e2320" }
+  ],
+  "blocks": [
+    {
+      "type": "card",
+      "name": "Comparison card",
+      "settings": [
+        { "type": "product", "id": "product", "label": "Linked product" },
+        { "type": "image_picker", "id": "image", "label": "Custom card image" },
+        { "type": "text", "id": "tag", "label": "Best-for label" },
+        { "type": "text", "id": "heading", "label": "Card title" },
+        { "type": "textarea", "id": "body", "label": "Description" },
+        { "type": "text", "id": "link_label", "label": "Link label" },
+        { "type": "url", "id": "link", "label": "Override link" }
+      ]
+    }
+  ],
+  "max_blocks": 6,
+  "presets": [{ "name": "Product comparison grid" }]
+}
+{% endschema %}

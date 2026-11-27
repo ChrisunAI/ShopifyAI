@@ -1,0 +1,3 @@
+interface:
+  display_name: "店铺设置"
+  short_description: "读取 Shopify 后台并配置确认后的店铺及物流规则"

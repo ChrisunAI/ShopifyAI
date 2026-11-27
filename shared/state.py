@@ -1,0 +1,485 @@
+from datetime import timedelta
+from secrets import token_hex
+
+from .storage import SHOP_DOMAIN, domain, instant, now
+
+PHASES = (
+    ("connect", "读取店铺"), ("check", "企业与域名核验"), ("facts", "确认经营资料"),
+    ("setup", "店铺设置"), ("sample", "商品原创套图与文案样板"), ("design", "网站视觉方案与装修"),
+    ("build", "全量商品、必备页面与导航"), ("qa", "GMC 全站预审与修复"),
+    ("publish", "授权发布"), ("public", "公开后复查"), ("gmc", "生成 GMC 资料"),
+)
+GATES = {"facts": "A", "design": "B", "sample": "C", "publish": "D"}
+STATUS = {"not_started", "running", "needs_input", "needs_approval", "done_verified",
+          "done_with_warning", "blocked", "failed"}
+DONE = {"done_verified", "done_with_warning"}
+MENUS = {
+    "1": [key for key, _ in PHASES], "2": ["check"], "3": [],
+    "4": ["connect", "qa"], "5": ["connect", "public", "gmc"],
+}
+
+
+def current(data, key, revision):
+    if revision is None or revision > data["version"]:
+        return False
+    if revision == data["version"] or key == "connect":
+        return True
+    changes = data.get("last_changed", {})
+    if not changes:
+        return False
+    since = {field for field, version in changes.items() if version > revision}
+    if key == "check":
+        return not any(field.startswith(("company.", "brand.")) for field in since)
+    if key == "facts":
+        modified = data.get("modified_fields")
+        if modified is not None:
+            modified_since = {field for field, version in modified.items() if version > revision}
+            return not any(not field.startswith("brand.") for field in modified_since)
+        return not any(not field.startswith("brand.") for field in since)
+    if key in {"design", "sample"}:
+        footer_fields = {"company.support_email", "company.phone", "company.public_contact_address", "company.legal_name"}
+        return not any(field == "brand.display_name" or field.endswith(".language")
+                       or key == "design" and field in footer_fields for field in since)
+    return not since
+
+
+def approval_current(run, data, gate, store=None):
+    phase_id = next(key for key, value in GATES.items() if value == gate)
+    entry = run["approvals"].get(gate, {})
+    if not current(data, phase_id, entry.get("facts_version")):
+        return False
+    if gate in {"B", "C"} and run["mode"] == "live":
+        from .approvals import binding
+        if store is None or not entry.get("artifact_hash"):
+            return False
+        try:
+            return binding(store, data, gate, entry["target"], entry["evidence"]) == entry["artifact_hash"]
+        except (ValueError, KeyError, OSError, TypeError):
+            return False
+    return True
+
+
+def initialize(store, primary, mode, shop_use=None):
+    primary = domain(primary)
+    if mode not in {"demo", "live"}:
+        raise ValueError("必须声明演练或真实店铺")
+    if mode == "demo" and not (primary.endswith(".example") and store.shop.startswith("test-")):
+        raise ValueError("演练使用保留域名和 test- 店铺编号")
+    if shop_use is not None and (mode != "live" or shop_use not in {"new_store", "existing", "trial"}):
+        raise ValueError("店铺用途应为新建店铺（new_store）、线上老店（existing）或授权测试店（trial）")
+    with store.locked():
+        if store.file("run-state.json").exists():
+            run = store.read("run-state.json")
+            if (run["primary_domain"], run["mode"]) != (primary, mode):
+                raise ValueError("已有任务绑定到另一域名或模式")
+            if shop_use is not None and shop_use != run.get("shop_use", "existing"):
+                raise ValueError("已有任务绑定到另一店铺用途")
+            return {key: value for key, value in run.items() if key != "shop_binding"}
+        run = dict(shop_domain=store.shop, primary_domain=primary, mode=mode, menu="1",
+                   paused=False, stepwise=False, phases={}, approvals={},
+                   shop_use=shop_use or "existing", content_generation=0)
+        store.write("store-facts.json", dict(shop_domain=store.shop, primary_domain=primary,
+                                           version=0, fields={}, pending_sync={}))
+        store.write("run-state.json", run)
+        return run
+
+
+SESSION_BIND_MINUTES = 60
+FRESH_CHECK_MINUTES = 5
+
+
+def admin_observation(observation, max_age_minutes=SESSION_BIND_MINUTES):
+    if not isinstance(observation, dict):
+        raise ValueError("请先核对当前 Shopify 后台并记录证据")
+    shown = observation.get("shop_domain")
+    if not isinstance(shown, str):
+        raise ValueError("请从 Shopify 后台读取完整 myshopify.com 域名")
+    shown = domain(shown)
+    if not SHOP_DOMAIN.fullmatch(shown):
+        raise ValueError("请从 Shopify 后台读取完整 myshopify.com 域名")
+    checked_at = observation.get("checked_at")
+    try:
+        age = instant(now()) - instant(checked_at)
+    except (ValueError, TypeError) as error:
+        raise ValueError("请记录 Shopify 后台核对时间") from error
+    if not timedelta(0) <= age <= timedelta(minutes=max_age_minutes):
+        raise ValueError("Shopify 后台核对已过期或时间无效，请重新核对")
+    return shown, checked_at
+
+
+def domain_mismatch(expected, observed):
+    return f"已停止 Shopify 操作。任务店铺是 {expected}，当前后台是 {observed}。请打开任务店铺后重新绑定。"
+
+
+def admin_evidence(store, observation):
+    ref = observation.get("evidence")
+    if not isinstance(ref, str) or not ref:
+        raise ValueError("请保存本次 Shopify 后台域名核对证据")
+    return store.file(store.evidence(ref)).relative_to(store.path).as_posix()
+
+
+def bind(store, observation):
+    """Replace the previous working chat's binding using a new backend observation."""
+    shown, checked_at = admin_observation(observation, max_age_minutes=FRESH_CHECK_MINUTES)
+    if shown != store.shop:
+        raise ValueError(domain_mismatch(store.shop, shown))
+    evidence = admin_evidence(store, observation)
+    with store.locked():
+        run = store.read("run-state.json")
+        if run["mode"] != "live" or run["shop_domain"] != store.shop:
+            raise ValueError("此店铺没有可绑定的真实建站任务")
+        binding = dict(id=token_hex(16), shop_domain=store.shop, checked_at=checked_at, evidence=evidence)
+        run["shop_binding"] = dict(binding, route_pending=True, last_checked_at=checked_at, used_evidence=[evidence])
+        store.write("run-state.json", run)
+        return binding
+
+
+def require_binding(store, run, binding_id):
+    binding = run.get("shop_binding", {})
+    if (not binding_id or binding.get("id") != binding_id
+            or binding.get("shop_domain") != store.shop or run["shop_domain"] != store.shop):
+        raise ValueError(f"请先在当前聊天核对 Shopify 后台并绑定 {store.shop}。旧聊天的绑定不可继续使用。")
+    return binding
+
+
+def check_admin(store, run, binding_id, observation=None, *, not_before=None, require_fresh=False):
+    """Verify the active session binding; high-risk actions require a fresh observation, while
+    routine writes reuse the active session binding (60 min) unless a new observation is passed."""
+    binding = require_binding(store, run, binding_id)
+    if observation is None:
+        if require_fresh:
+            raise ValueError("高风险写入（如正式发布）前请重新核对当前 Shopify 后台域名")
+        last_checked = binding.get("last_checked_at") or binding.get("checked_at")
+        age = instant(now()) - instant(last_checked)
+        if not timedelta(0) <= age <= timedelta(minutes=SESSION_BIND_MINUTES):
+            raise ValueError("当前店铺会话绑定已超过 60 分钟，请重新核对一次 Shopify 后台域名")
+        return dict(shop_domain=store.shop, checked_at=last_checked, evidence=binding["evidence"], mode="session_binding")
+    max_age = FRESH_CHECK_MINUTES if require_fresh else SESSION_BIND_MINUTES
+    shown, checked_at = admin_observation(observation, max_age_minutes=max_age)
+    if shown != store.shop:
+        run.pop("shop_binding")
+        run["paused"] = True
+        store.write("run-state.json", run)
+        raise ValueError(domain_mismatch(store.shop, shown))
+    minimum = instant(binding["checked_at"])
+    if require_fresh and not_before is not None:
+        minimum = max(minimum, instant(not_before))
+    if instant(checked_at) < minimum:
+        raise ValueError("请在当前工作会话重新核对 Shopify 后台域名")
+    evidence = admin_evidence(store, observation)
+    if require_fresh and evidence in binding["used_evidence"]:
+        raise ValueError("正式发布等高风险操作须使用本次新采集的后台核对证据")
+    binding["last_checked_at"] = checked_at
+    if evidence not in binding["used_evidence"]:
+        binding["used_evidence"].append(evidence)
+    store.write("run-state.json", run)
+    return dict(shop_domain=shown, checked_at=checked_at, evidence=evidence)
+
+
+# Public 1–4 menu -> persisted workflow ID ("1"=build, "3"=resume, "4"=audit, "5"=gmc; "2"=standalone check via text).
+MENU_CHOICES = {"1": "1", "2": "3", "3": "4", "4": "5"}
+PUBLIC_MENU = {"1": "1", "3": "2", "4": "3", "5": "4", "2": "check"}
+MENU_NAMES = {"企业与域名审核": "2", "开始建站": "1", "创建新店": "1", "资料审核": "2", "企业与域名核验": "2",
+              "继续任务": "3", "继续未完成的店铺": "3", "检查现有网站": "4", "检查或整改现有网站": "4",
+              "整改网站": "4", "生成 GMC 注册资料": "5", "生成或更新 GMC 注册资料": "5"}
+NEXT_STEP = {
+    "connect": "连接店铺专用浏览器会话，核对完整域名与主域，并检测是否已安装 Dawn 主题（未安装时自动建 Dawn 草稿或指引员工添加）。",
+    "check": "核验目标经营主体、同主体其他在线网站及重合风险、目标域名安全与历史索引、品牌商标初筛。",
+    "facts": "读取后台已有信息，仅就缺项确认目标经营主体、客服、发货地/时效/运费与退货规则，员工确认 A。",
+    "setup": "在 Shopify 后台写入已确认的基础设置、运费配置与内置政策，并盘点员工已上传商品及缺失参数。",
+    "sample": "先对 2–3 款代表商品（单品店选 1 款）用 ImageGen 制作高保真原创套图并按亚马逊头部品牌标准写标题/详情/SEO，员工确认样品 C 后批量替换全店商品。",
+    "design": "基于品类与原创商品图给出 2–3 套视觉方案（含 Logo、配色、首页逐模块说明及双端预览，支持可选参考站），员工选定 B 后用 ImageGen 制作首页各模块素材并落地 Dawn 2.0 装修。",
+    "build": "完成全量商品原创套图替换与详情、全部必备独立页面（About/Contact/Payment/FAQ/政策页）、内置政策同步及 Header/Footer 导航菜单配置。",
+    "qa": "运行全站自动化巡检与 GMC 政策预审（防后台注册主体泄露、无中文图、死链、政策双端一致与购买前流程），修复并复验。",
+    "publish": "展示最终桌面/手机效果与预审通过报告，员工确认 D 后正式发布主题。",
+    "public": "以未登录访客身份复查已上线公开站点、全部导航页与结账前流程。",
+    "gmc": "重读最新公开站点与后台信息，输出中文逐字段 GMC 注册指引与资料包，员工注册后自行用 Google Shopping Feed 插件同步商品。"
+}
+
+
+def sync_snapshot(store, snapshot, binding_id=None):
+    """Sync latest live Shopify inventory/themes/pages summary and refresh concise handoff note."""
+    with store.locked():
+        run = store.read("run-state.json")
+        if run["mode"] == "live":
+            require_binding(store, run, binding_id)
+        record = dict(
+            shop_domain=store.shop,
+            synced_at=now(),
+            active_theme=snapshot.get("active_theme"),
+            draft_themes=list(snapshot.get("draft_themes", [])),
+            has_dawn=bool(snapshot.get("has_dawn")),
+            products=list(snapshot.get("products", [])),
+            pages=list(snapshot.get("pages", [])),
+            menus=list(snapshot.get("menus", [])),
+        )
+        store.write("shopify-sync.json", record)
+        lines = [
+            f"# {store.shop} 最新进度与后台同步",
+            "",
+            f"- 同步时间：{record['synced_at']}",
+            f"- 当前主题：{record['active_theme'] or '未知'}（已安装 Dawn：{'是' if record['has_dawn'] else '否'}）",
+            f"- 在售/草稿商品数：{len(record['products'])}",
+            f"- 已创建独立页面数：{len(record['pages'])}",
+            f"- 已配置导航菜单：{', '.join(record['menus']) if record['menus'] else '待配置'}",
+            f"- 已完成审批：{', '.join(sorted(run.get('approvals', {}).keys())) or '暂无'}",
+        ]
+        store.text("status-summary.md", "\n".join(lines) + "\n")
+        return record
+
+
+def completed_phases(store, run, data, sequence):
+    done = []
+    for key in sequence:
+        result = run["phases"].get(key, {})
+        if result.get("status") not in DONE or not current(data, key, result["facts_version"]):
+            break
+        if key in {"design", "sample"} and not approval_current(run, data, GATES[key], store):
+            break
+        if run["mode"] == "live" and key in {"qa", "public"}:
+            # Publication changes the generation. Keep its preflight as history
+            # and refresh the public checks when work continues after publishing.
+            published = run["phases"].get("publish", {}).get("status") in DONE and run["menu"] == "1"
+            if (key == "public" or not published) and result.get("content_generation") != run.get("content_generation", 0):
+                break
+        done.append(key)
+    return done
+
+
+def prepared_actions(store):
+    actions = []
+    for path in sorted((store.path / "actions").glob("*.json")):
+        action = store.read(f"actions/{path.name}")
+        if action["status"] == "prepared" and action["shop_domain"] == store.shop:
+            actions.append({key: action[key] for key in ("id", "kind", "target", "location", "prepared_at", "backup")})
+    return actions
+
+
+def handoff(run, active, *, completed=False, pending=(), continue_requested=False):
+    if pending and not run["paused"]:
+        next_action = "先刷新 Shopify 核对待复验写入，再继续本阶段。"
+    else:
+        next_action = run["phases"].get(active, {}).get("next_action") or NEXT_STEP.get(active)
+    status = run["phases"].get(active, {}).get("status")
+    if run["paused"]:
+        return dict(next_phase=None, title=None, owner="员工", instruction="回复「继续」恢复已保存的任务。")
+    if active is None and not pending:
+        return dict(next_phase=None, title=None, owner=None, instruction="本次流程已完成。")
+    owner = "Codex"
+    if not pending and (status in {"needs_input", "needs_approval", "blocked"}
+                        or run["stepwise"] and completed and not continue_requested):
+        owner = "员工"
+        if status not in {"needs_input", "needs_approval", "blocked"}:
+            next_action = f"回复「继续」开始下一阶段。{next_action}"
+    return dict(next_phase=active, title=dict(PHASES).get(active), owner=owner, instruction=next_action)
+
+
+def progress_map(store, run=None, data=None):
+    """Build a crystal-clear 7-step Chinese progress map grounded in real verified artifacts
+    so Codex can NEVER skip ahead to publish/unlock based on old Shopify admin items."""
+    run = run if run is not None else store.read("run-state.json")
+    data = data if data is not None else store.read("store-facts.json")
+    phases = run.get("phases", {})
+    approvals = run.get("approvals", {})
+    done_set = {k for k, v in phases.items() if v.get("status") in DONE}
+
+    has_media = any((store.path / "goods").glob("media-*.json")) if (store.path / "goods").is_dir() else False
+    has_proposals = store.file("design/proposals.json").is_file() or store.file("reference-spec.json").is_file()
+    has_selection = store.file("design/selection.json").is_file()
+    has_pages = any((store.path / "pages").glob("*.json")) if (store.path / "pages").is_dir() else False
+    qa_passed = store.file("qa-draft.json").is_file() and bool(store.read("qa-draft.json").get("passed"))
+
+    steps = [
+        ("1", "企业与域名审核", "check" in done_set and store.file("research-report.json").is_file(), "check"),
+        ("2", "经营资料确认与后台基础设置", {"facts", "setup"} <= done_set and "A" in approvals, "facts"),
+        ("3", "商品 ImageGen 原创套图与亚马逊标准详情", "sample" in done_set and "C" in approvals and has_media, "sample"),
+        ("4", "网站 2–3 套视觉方案选型与 ImageGen 首页装修", "design" in done_set and "B" in approvals and has_proposals and has_selection, "design"),
+        ("5", "必备政策/独立页面与顶部/页脚导航配置", "build" in done_set and has_pages, "build"),
+        ("6", "GMC 全站自动预审与修复", "qa" in done_set and qa_passed, "qa"),
+        ("7", "最终发布、公开复查与 GMC 注册资料交付", {"publish", "public", "gmc"} <= done_set, "publish"),
+    ]
+    lines = []
+    first_open = None
+    missing = []
+    for num, label, is_done, phase_key in steps:
+        if is_done:
+            lines.append(f"✅ 第 {num} 步：{label}（已完成）")
+        elif first_open is None:
+            first_open = phase_key
+            lines.append(f"👉 第 {num} 步：{label}（当前待完成）")
+            missing.append(label)
+        else:
+            lines.append(f"⬜ 第 {num} 步：{label}（待进行）")
+            missing.append(label)
+    return dict(
+        next_required_phase=first_open,
+        missing_steps=missing,
+        markdown="\n".join(lines),
+    )
+
+
+def reset_workflow(store, keep_check=True):
+    """Reset stale workflow phases/approvals on an existing store while optionally preserving
+    the verified company/domain audit so an employee can cleanly restart the full build flow."""
+    with store.locked():
+        run = store.read("run-state.json")
+        preserved = {}
+        if keep_check and "check" in run.get("phases", {}):
+            preserved["check"] = run["phases"]["check"]
+        run["phases"] = preserved
+        run["approvals"] = {}
+        run["paused"] = False
+        run["menu"] = "1"
+        store.write("run-state.json", run)
+        return dict(shop=store.shop, reset=True, kept_check=("check" in preserved),
+                    progress=progress_map(store, run))
+
+
+def route(store, menu=None, command=None, binding_id=None):
+    menu = MENU_CHOICES.get(menu, MENU_NAMES.get(menu, menu))
+    with store.locked():
+        run = store.read("run-state.json")
+        if menu and menu not in MENUS:
+            raise ValueError("回复 1–4 选择任务")
+        starting = menu in {"1", "3", "4", "5"} or command == "继续"
+        if run["mode"] == "live" and (binding_id is not None or starting or command not in {None, "查看进度"}):
+            binding = require_binding(store, run, binding_id)
+            if starting:
+                if not binding.get("route_pending"):
+                    raise ValueError("开始或继续前，请重新核对 Shopify 后台并绑定当前聊天")
+                binding["route_pending"] = False
+        if menu and menu != "3":
+            run["menu"] = menu
+            if menu in {"4", "5"}:
+                run["audit_requested_at"] = now()
+                # Each explicit audit/handoff opens a fresh session and capture.
+                for key in MENUS[menu]:
+                    if key in run["phases"]:
+                        run["phases"][key]["status"] = "not_started"
+        if command in {"继续", "暂停"}:
+            run["paused"] = command == "暂停"
+        if command in {"逐步确认", "自动继续"}:
+            run["stepwise"] = command == "逐步确认"
+        data = store.read("store-facts.json")
+        version = data["version"]
+        sequence = MENUS[run["menu"]]
+        done = completed_phases(store, run, data, sequence)
+        candidates = sequence[len(done):]
+        active = (done[-1] if done else next(iter(sequence), None)) if command == "返回" else next(iter(candidates), None)
+        store.write("run-state.json", run)
+        pending = prepared_actions(store)
+        return dict(shop=store.shop, mode=run["mode"], paused=run["paused"], stepwise=run["stepwise"],
+                    menu=PUBLIC_MENU.get(run["menu"], run["menu"]), next_phase=None if run["paused"] else active,
+                    title=dict(PHASES).get(active), phases=run["phases"], facts_version=version,
+                    primary_domain=run["primary_domain"],
+                    next_action=run["phases"].get(active, {}).get("next_action") or NEXT_STEP.get(active),
+                    handoff=handoff(run, active, completed=bool(done) and active != done[-1],
+                                    pending=pending, continue_requested=command == "继续"),
+                    pending_actions=pending,
+                    progress=progress_map(store, run, data),
+                    shop_use=run.get("shop_use", "existing"), content_generation=run.get("content_generation", 0))
+
+
+def approve(store, gate, actor, evidence, revision, target, purpose="publish"):
+    if gate not in GATES.values() or not actor or not target:
+        raise ValueError("确认需要 A–D、确认人、店铺上下文内的对象和证据")
+    store.evidence(evidence)
+    with store.locked():
+        if revision != store.read("store-facts.json")["version"]:
+            raise ValueError("经营资料已变更，请重新确认")
+        run = store.read("run-state.json")
+        approval = dict(actor=actor, evidence=evidence, target=target, facts_version=revision, at=now())
+        if gate in {"B", "C"} and run["mode"] == "live":
+            from .approvals import binding
+            approval["artifact_hash"] = binding(store, store.read("store-facts.json"), gate, target, evidence)
+        if gate == "D" and run["mode"] == "live":
+            if purpose not in {"publish", "existing_public"}:
+                raise ValueError("D 确认需指定发布或已经上线主题的只读交接")
+            if purpose == "existing_public" and run["menu"] != "5":
+                raise ValueError("已上线店铺的交接确认由菜单 4 发起")
+            if purpose == "publish":
+                from .qa import fresh
+                from .facts import confirmed
+                from .rules import require_identity_clear
+                require_identity_clear(store)
+                if confirmed(store.read("store-facts.json")).get("payment.live_enabled") is not True:
+                    raise ValueError("发布受限：需要实际在线收款，测试模式可交付草稿")
+                if not store.file("qa-draft.json").exists():
+                    raise ValueError("发布受限：先完成当前草稿的预审")
+                report = store.read("qa-draft.json")
+                if (not report["passed"] or report["theme_id"] != target or report["facts_version"] != revision
+                        or report.get("content_generation") != run.get("content_generation", 0)
+                        or not fresh(report["completed_at"])):
+                    raise ValueError("发布受限：确认应指向当前已通过预审的同一草稿")
+                from .approvals import require_release
+                approval["release_artifacts"] = require_release(store, run, store.read("store-facts.json"), target)
+                approval["capture_hash"] = report["capture_hash"]
+            approval["purpose"] = purpose
+        run["approvals"][gate] = approval
+        store.write("run-state.json", run)
+
+
+def phase(store, key, status, actor, evidence=(), actions=(), issues=(), next_action="", binding_id=None):
+    if key not in dict(PHASES) or status not in STATUS or not actor:
+        raise ValueError("阶段、状态或执行人无效")
+    with store.locked():
+        run = store.read("run-state.json")
+        public_check = key == "check" and binding_id is None and run["menu"] in {"1", "2"}
+        if run["mode"] == "live" and not public_check:
+            require_binding(store, run, binding_id)
+        for item in evidence:
+            store.evidence(item)
+        data = store.read("store-facts.json")
+        revision = data["version"]
+        if run["paused"] and status in DONE | {"running"}:
+            raise ValueError("当前任务已暂停")
+        if status in DONE:
+            if not evidence:
+                raise ValueError("完成需要证据")
+            if key in GATES and not approval_current(run, data, GATES[key], store):
+                raise ValueError("此阶段需要针对当前事实版本的员工确认")
+            if run["mode"] == "live" and key == "facts":
+                from .facts import missing
+                without_later_fields = [field for field in missing(data, live=True, for_build=True) if not field.startswith(("brand.", "payment."))]
+                if without_later_fields:
+                    raise ValueError("经营事实还缺：" + "、".join(without_later_fields))
+            if run["mode"] == "live" and key == "build":
+                from .goods import require_catalog_complete
+                require_catalog_complete(store)
+                from .pages import require_market_policies
+                require_market_policies(store, data)
+            if run["mode"] == "live" and key == "publish":
+                target = run["approvals"]["D"]["target"]
+                writes = [store.read(f"actions/{item.name}") for item in (store.path / "actions").glob("*.json")]
+                if not any(item["kind"] == "publish" and item["target"] == target and item["status"] == "verified"
+                           and item.get("verified_facts_version") == revision for item in writes):
+                    raise ValueError("需要此主题的实际发布回读")
+            if key == "gmc":
+                for name in ("GMC_商家资料.json", "GMC_填写指引.md", "GMC_预审报告.md"):
+                    store.evidence(f"delivery/v{revision}/{name}")
+            if key in {"public", "qa"}:
+                from .qa import fresh
+                from .storage import instant
+                filename = "qa-public.json" if key == "public" or run["menu"] == "4" else "qa-draft.json"
+                report = store.read(filename)
+                requested = run.get("audit_requested_at") if run["menu"] in {"4", "5"} else None
+                if (not report["passed"] or report["facts_version"] != revision or not fresh(report["completed_at"])
+                        or run["mode"] == "live" and report.get("content_generation") != run.get("content_generation", 0)
+                        or requested and instant(report["started_at"]) < instant(requested)):
+                    raise ValueError("需要当前实际复查且无阻断的问题报告")
+        prior = run["phases"].get(key, {})
+        started = prior.get("started_at") if prior.get("facts_version") == revision else None
+        run["phases"][key] = dict(phase_id=key, shop_domain=store.shop, facts_version=revision,
+            status=status, actor=actor, started_at=started or now(),
+            completed_at=now() if status in DONE else None,
+            actions=list(actions), evidence_paths=list(evidence), issues=list(issues), next_action=next_action)
+        if run["mode"] == "live" and key in {"qa", "public"} and status in DONE:
+            run["phases"][key]["content_generation"] = run.get("content_generation", 0)
+        store.write("run-state.json", run)
+        sequence = MENUS[run["menu"]]
+        active = key
+        if status in DONE:
+            done = completed_phases(store, run, data, sequence)
+            active = next(iter(sequence[len(done):]), None)
+        return dict(run["phases"][key], handoff=handoff(
+            run, active, completed=status in DONE, pending=prepared_actions(store)))

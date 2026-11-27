@@ -1,0 +1,177 @@
+#!/usr/bin/env python3
+import argparse
+import json
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+from shared import actions, delivery, design, facts, goods, pages, qa, rules, state
+from shared.storage import Store, dump, now, read_json
+
+PRIVATE = ROOT / "stores-private"
+MENU = """欢迎使用 ShopifyAI建站助手。
+1. 开始建站（新建站点：自动先做企业与域名审核，再走经营资料、商品原创套图、多版本视觉设计、页面导航、GMC 预审与资料交付）
+2. 继续未完成的店铺（查看 7 步进度地图并从断点续做）
+3. 检查或整改现有网站
+4. 生成或更新 GMC 注册资料
+回复数字 1–4 或选项名称即可。如仅需单独排雷查公司/域名，直接发公司资料和域名说「资料审核」即可。"""
+
+
+def parser():
+    top = argparse.ArgumentParser(description="ShopifyAI建站助手的本地工具，由 Codex 操作。")
+    sub = top.add_subparsers(dest="job", required=True)
+    definitions = {
+        "menu": [], "list": [], "capabilities": [],
+        "init": ["shop", "primary", "mode"], "bind": ["shop", "input"], "sync": ["shop", "input"],
+        "progress": ["shop"], "reset": ["shop"],
+        "route": ["shop"], "facts": ["shop"], "update-facts": ["shop", "input", "revision"],
+        "approve": ["shop", "gate", "actor", "evidence", "revision", "target"],
+        "phase": ["shop", "phase", "status", "actor", "input"],
+        "research": ["shop", "input"], "source-report": ["shop", "input"], "domain": ["hostname"],
+        "propose-shipping": ["origin", "market", "currency"],
+        "listing-review": ["shop", "input"], "product-complete": ["shop", "input"],
+        "catalog-check": ["shop"], "catalog-status": ["shop"], "goods": ["shop", "input"],
+        "media-review": ["shop", "input"], "media-inspect": ["shop", "file"],
+        "design-proposals": ["shop", "input"], "reference": ["shop", "input", "mode"],
+        "dawn": ["shop", "base", "input"], "pages": ["shop", "country", "input"],
+        "pages-draft": ["shop", "country"],
+        "prepare": ["shop", "input"], "verify": ["shop", "input"],
+        "qa": ["shop", "input"], "gmc": ["shop"],
+    }
+    for job, fields in definitions.items():
+        cmd = sub.add_parser(job)
+        for key in fields:
+            cmd.add_argument(key, type=int if key == "revision" else str)
+        if job == "init":
+            cmd.add_argument("--shop-use", choices=["new_store", "existing", "trial"])
+        if job == "pages-draft":
+            cmd.add_argument("--market-path", default="")
+            cmd.add_argument("--assortment", default="")
+            cmd.add_argument("--evidence", default=None)
+        if job == "approve":
+            cmd.add_argument("--purpose", choices=["publish", "existing_public"], default="publish")
+        if job == "route":
+            cmd.add_argument("--menu", metavar="数字或名称")
+            cmd.add_argument("--command")
+            cmd.add_argument("--binding-id")
+        if job == "reference":
+            cmd.add_argument("--rights")
+    return top
+
+
+def capabilities():
+    cli = shutil.which("shopify")
+    shopify = {"found": bool(cli), "verified": False}
+    if cli:
+        try:
+            result = subprocess.run([cli, "version"], capture_output=True, text=True, timeout=10)
+            shopify.update(verified=result.returncode == 0, version=result.stdout.splitlines()[0] if result.stdout else "")
+        except (OSError, subprocess.TimeoutExpired):
+            pass
+    return dict(root=str(ROOT), python=sys.version.split()[0], shopify_cli=shopify, git=bool(shutil.which("git")),
+                node=bool(shutil.which("node")), browser="由 Codex 实际打开网页并验证授权会话",
+                imagegen="由 Codex 实际生成店铺品牌样品，并保留成功文件", checked_at=now())
+
+
+def run(args):
+    if args.job == "menu":
+        return MENU
+    if args.job == "list":
+        rows = []
+        for item in sorted(PRIVATE.glob("*.myshopify.com")):
+            if not item.is_symlink() and (item / "run-state.json").is_file():
+                s = Store(PRIVATE, item.name)
+                run_data, store_facts = read_json(item / "run-state.json"), read_json(item / "store-facts.json")
+                pm = state.progress_map(s, run_data, store_facts)
+                rows.append({"shop": item.name, "brand": store_facts["fields"].get("brand.display_name", {}).get("value"),
+                             "primary": run_data["primary_domain"], "mode": run_data["mode"],
+                             "shop_use": run_data.get("shop_use", "existing"),
+                             "next_required_phase": pm["next_required_phase"],
+                             "missing_steps": pm["missing_steps"],
+                             "phases": run_data["phases"]})
+        return rows
+    if args.job == "capabilities":
+        return capabilities()
+    if args.job == "domain":
+        return rules.domain_probe(args.hostname)
+    if args.job == "propose-shipping":
+        return rules.shipping_proposal(args.origin, args.market, args.currency)
+    store = Store(PRIVATE, args.shop)
+    if args.job == "init":
+        return state.initialize(store, args.primary, args.mode, args.shop_use)
+    if args.job == "progress":
+        return state.progress_map(store)
+    if args.job == "reset":
+        return state.reset_workflow(store, keep_check=True)
+    if args.job == "route":
+        return state.route(store, args.menu, args.command, args.binding_id)
+    if args.job == "facts":
+        return store.read("store-facts.json")
+    if args.job == "approve":
+        state.approve(store, args.gate, args.actor, args.evidence, args.revision, args.target, args.purpose)
+        return {"approval": args.gate}
+    if args.job == "gmc":
+        return str(delivery.export(store))
+    if args.job == "media-inspect":
+        return goods.inspect_media(store, args.file)
+    if args.job == "catalog-check":
+        return goods.require_catalog_complete(store)
+    if args.job == "catalog-status":
+        return goods.catalog_status(store)
+    if args.job == "pages-draft":
+        return pages.auto_draft(store, args.country, market_path=args.market_path,
+                                assortment=args.assortment, evidence_ref=args.evidence)
+    data = store.read(args.input)
+    if args.job == "bind":
+        return state.bind(store, data)
+    if args.job == "sync":
+        return state.sync_snapshot(store, data, data.get("binding_id"))
+    if args.job == "update-facts":
+        return facts.update(store, data, args.revision)
+    if args.job == "phase":
+        return state.phase(store, args.phase, args.status, args.actor, **data)
+    if args.job == "research":
+        return rules.research_queries(**data)
+    if args.job == "source-report":
+        result = rules.source_report(**data)
+        store.write("research-report.json", result)
+        return result
+    if args.job == "listing-review":
+        return goods.review_listing(store, data)
+    if args.job == "product-complete":
+        return goods.complete_product(store, data)
+    if args.job == "goods":
+        return goods.catalog(store, data)
+    if args.job == "media-review":
+        return goods.review_media(store, data)
+    if args.job == "design-proposals":
+        return design.propose_designs(store, data)
+    if args.job == "reference":
+        if args.rights:
+            store.evidence(args.rights)
+        result = design.adapt_reference(data, args.mode, args.rights)
+        store.write("reference-spec.json", result)
+        return result
+    if args.job == "dawn":
+        return design.build(store, args.base, data)
+    if args.job == "pages":
+        return pages.render(store, data, args.country)
+    if args.job == "prepare":
+        return actions.prepare(store, **data)
+    if args.job == "verify":
+        return actions.verify(store, **data)
+    if args.job == "qa":
+        return qa.scan_and_save(store, data)
+    raise AssertionError(args.job)
+
+
+if __name__ == "__main__":
+    try:
+        output = run(parser().parse_args())
+        print(output if isinstance(output, str) else dump(output), end="\n" if isinstance(output, str) else "")
+    except (ValueError, KeyError, TypeError, OSError, json.JSONDecodeError) as error:
+        print(f"待处理：{error}", file=sys.stderr)
+        sys.exit(1)

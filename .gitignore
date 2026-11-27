@@ -1,0 +1,15 @@
+/stores-private/
+/output/
+/playwright-report/
+/test-results/
+/node_modules/
+/.shopify/
+/.playwright-cli/
+/.env*
+*.log
+*.har
+*.pem
+*.key
+*.zip
+**/__pycache__/
+.DS_Store

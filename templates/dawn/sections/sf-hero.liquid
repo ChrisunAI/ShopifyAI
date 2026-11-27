@@ -1,0 +1,87 @@
+{{ 'sf-sections.css' | asset_url | stylesheet_tag }}
+
+{%- assign hero_layout = section.settings.layout | default: 'full' -%}
+<section
+  class="sf-section sf-hero sf-hero--{{ hero_layout }}"
+  style="--sf-bg: {{ section.settings.background }}; --sf-fg: {{ section.settings.foreground }}; --sf-cta-bg: {{ section.settings.cta_background }}; --sf-cta-ink: {{ section.settings.cta_foreground }}; --sf-focal: {{ section.settings.image_position | default: 'center center' }};"
+>
+  <div class="sf-hero__inner{% if hero_layout == 'full' %} page-width{% endif %}">
+    <div class="sf-hero__content">
+      {%- if section.settings.eyebrow != blank -%}
+        <p class="sf-hero__eyebrow">{{ section.settings.eyebrow | escape }}</p>
+      {%- endif -%}
+      {%- if section.settings.heading != blank -%}
+        <h1 class="sf-hero__title">{{ section.settings.heading | escape }}</h1>
+      {%- endif -%}
+      {%- if section.settings.body != blank -%}
+        <div class="sf-hero__copy">{{ section.settings.body }}</div>
+      {%- endif -%}
+      {%- if section.settings.primary_label != blank or section.settings.secondary_label != blank -%}
+        <div class="sf-hero__actions">
+          {%- if section.settings.primary_label != blank and section.settings.primary_link != blank -%}
+            <a class="sf-btn sf-btn--primary" href="{{ section.settings.primary_link | escape }}">
+              <span>{{ section.settings.primary_label | escape }}</span>
+              <span class="sf-btn__arrow" aria-hidden="true">&#8594;</span>
+            </a>
+          {%- endif -%}
+          {%- if section.settings.secondary_label != blank and section.settings.secondary_link != blank -%}
+            <a class="sf-btn sf-btn--ghost" href="{{ section.settings.secondary_link | escape }}">
+              <span>{{ section.settings.secondary_label | escape }}</span>
+            </a>
+          {%- endif -%}
+        </div>
+      {%- endif -%}
+      {%- if section.settings.trust_note != blank -%}
+        <p class="sf-hero__trust">{{ section.settings.trust_note | escape }}</p>
+      {%- endif -%}
+    </div>
+  </div>
+  {%- if section.settings.image != blank -%}
+    <div class="sf-hero__media">
+      {%- assign hero_alt = section.settings.image.alt | default: section.settings.heading -%}
+      {{
+        section.settings.image
+        | image_url: width: 2000
+        | image_tag:
+          widths: '480, 750, 1100, 1500, 2000',
+          sizes: '(min-width: 990px) 100vw, 100vw',
+          loading: 'eager',
+          fetchpriority: 'high',
+          alt: hero_alt
+      }}
+    </div>
+  {%- endif -%}
+</section>
+
+{% schema %}
+{
+  "name": "Brand hero banner",
+  "settings": [
+    {
+      "type": "select",
+      "id": "layout",
+      "label": "Layout",
+      "default": "full",
+      "options": [
+        { "value": "full", "label": "Full-bleed flagship banner" },
+        { "value": "split", "label": "Split editorial frame" }
+      ]
+    },
+    { "type": "text", "id": "eyebrow", "label": "Eyebrow label" },
+    { "type": "text", "id": "heading", "label": "Heading" },
+    { "type": "richtext", "id": "body", "label": "Subheading" },
+    { "type": "image_picker", "id": "image", "label": "Hero banner image" },
+    { "type": "text", "id": "image_position", "label": "Image focal position", "default": "center center" },
+    { "type": "text", "id": "primary_label", "label": "Primary button label" },
+    { "type": "url", "id": "primary_link", "label": "Primary button link" },
+    { "type": "text", "id": "secondary_label", "label": "Secondary button label" },
+    { "type": "url", "id": "secondary_link", "label": "Secondary button link" },
+    { "type": "text", "id": "trust_note", "label": "Micro trust line (below buttons)" },
+    { "type": "color", "id": "background", "label": "Background color", "default": "#f4f1ea" },
+    { "type": "color", "id": "foreground", "label": "Text color", "default": "#1c2420" },
+    { "type": "color", "id": "cta_background", "label": "Primary button background", "default": "#1f3328" },
+    { "type": "color", "id": "cta_foreground", "label": "Primary button text", "default": "#ffffff" }
+  ],
+  "presets": [{ "name": "Brand hero banner" }]
+}
+{% endschema %}

@@ -1,0 +1,227 @@
+/* Shopify Store Factory — Brand-Grade Policy, About, Contact & Collapsible FAQ Styles */
+.shopify-policy__container,
+.main-page-title + .rte,
+.section-template--main-page .page-width--narrow {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 84rem;
+  margin-inline: auto;
+  overflow-wrap: anywhere;
+}
+
+.shopify-policy__container {
+  padding: clamp(3.2rem, 5vw, 6rem) clamp(2rem, 4vw, 3.6rem) clamp(4.8rem, 7vw, 8rem);
+}
+
+.shopify-policy__title,
+.main-page-title {
+  text-align: start;
+  letter-spacing: -0.025em;
+  padding-bottom: 2rem;
+  margin-bottom: 2.8rem;
+  border-bottom: 1px solid rgba(20, 28, 24, 0.12);
+}
+
+.shopify-policy__body h2,
+.main-page-title + .rte h2,
+.sf-doc h2 {
+  margin-block: 3.4rem 1.2rem;
+  font-size: clamp(2rem, 2.6vw, 2.5rem);
+  font-weight: 600;
+  line-height: 1.26;
+  letter-spacing: -0.015em;
+  color: var(--sf-brand-ink, #1e2320);
+}
+
+.shopify-policy__body h2:first-child,
+.main-page-title + .rte h2:first-child,
+.sf-doc h2:first-child {
+  margin-top: 0;
+}
+
+.shopify-policy__body p,
+.shopify-policy__body li,
+.main-page-title + .rte p,
+.main-page-title + .rte li {
+  font-size: 1.58rem;
+  line-height: 1.76;
+  color: var(--sf-brand-ink, #1e2320);
+  opacity: 0.9;
+}
+
+.shopify-policy__body a,
+.main-page-title + .rte a {
+  color: var(--sf-brand-accent, #1f3328);
+  text-underline-offset: 0.25em;
+  font-weight: 500;
+}
+
+.shopify-policy__body li + li,
+.main-page-title + .rte li + li {
+  margin-block-start: 0.65rem;
+}
+
+.shopify-policy__body .rte {
+  max-width: 100%;
+}
+
+/* At-a-Glance Summary Grid (Shipping, Returns, Payment, Contact) */
+.sf-summary-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(18rem, 1fr));
+  gap: 1.4rem;
+  margin: 0 0 3.4rem;
+}
+
+.sf-summary-card {
+  background: var(--sf-brand-paper, #f7f5f0);
+  border: 1px solid rgba(20, 28, 24, 0.09);
+  border-radius: var(--sf-btn-radius, 0.8rem);
+  padding: 1.8rem 2rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.sf-summary-label {
+  font-size: 1.18rem;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  opacity: 0.65;
+}
+
+.sf-summary-val {
+  font-size: 1.55rem;
+  font-weight: 600;
+  line-height: 1.4;
+  color: var(--sf-brand-ink, #1e2320);
+}
+
+/* Interactive Collapsible FAQ Accordion (Native HTML5 <details>) */
+.sf-faq-list {
+  display: flex;
+  flex-direction: column;
+  gap: 1.2rem;
+  margin: 0 0 3.2rem;
+}
+
+.sf-faq-item {
+  background: #ffffff;
+  border: 1px solid rgba(20, 28, 24, 0.11);
+  border-radius: var(--sf-btn-radius, 0.8rem);
+  padding: 0 2.4rem;
+  transition: border-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+.sf-faq-item[open] {
+  border-color: var(--sf-brand-accent, #1f3328);
+  box-shadow: 0 10px 28px rgba(15, 23, 20, 0.06);
+}
+
+.sf-faq-q {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 1.6rem;
+  padding: 2rem 0;
+  cursor: pointer;
+  list-style: none;
+}
+
+.sf-faq-q::-webkit-details-marker {
+  display: none;
+}
+
+.sf-faq-q h2 {
+  margin: 0 !important;
+  font-size: clamp(1.65rem, 2vw, 1.9rem) !important;
+  font-weight: 600;
+  line-height: 1.38;
+  color: var(--sf-brand-ink, #1e2320);
+}
+
+.sf-faq-icon {
+  flex: 0 0 3rem;
+  width: 3rem;
+  height: 3rem;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--sf-brand-paper, #f4f1ea);
+  color: var(--sf-brand-ink, #1e2320);
+  font-size: 1.9rem;
+  line-height: 1;
+  transition: transform 0.22s ease, background-color 0.22s ease, color 0.22s ease;
+}
+
+.sf-faq-item[open] .sf-faq-icon {
+  transform: rotate(45deg);
+  background: var(--sf-brand-accent, #1f3328);
+  color: var(--sf-brand-on-accent, #ffffff);
+}
+
+.sf-faq-a {
+  padding: 0 0 2.2rem;
+  border-top: 1px solid rgba(20, 28, 24, 0.07);
+  padding-top: 1.6rem;
+}
+
+.sf-faq-a p {
+  margin: 0 0 1rem;
+}
+
+.sf-faq-a p:last-child {
+  margin-bottom: 0;
+}
+
+/* Styled Related Policy Pill Navigation (No Raw Ugly Bullets) */
+.sf-related-links {
+  margin-top: 3.6rem;
+  padding-top: 2.4rem;
+  border-top: 1px solid rgba(20, 28, 24, 0.1);
+}
+
+.sf-related-links ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem;
+  list-style: none !important;
+  padding: 0 !important;
+  margin: 0 !important;
+}
+
+.sf-related-links li {
+  margin: 0 !important;
+}
+
+.sf-related-links a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 4rem;
+  padding: 0.7rem 1.6rem;
+  border-radius: 999px;
+  border: 1px solid rgba(20, 28, 24, 0.16);
+  background: var(--sf-brand-paper, #faf8f3);
+  color: var(--sf-brand-ink, #1e2320) !important;
+  font-size: 1.38rem;
+  font-weight: 600;
+  text-decoration: none !important;
+  transition: border-color 0.2s ease, background-color 0.2s ease, color 0.2s ease;
+}
+
+.sf-related-links a:hover {
+  background: var(--sf-brand-accent, #1f3328);
+  border-color: var(--sf-brand-accent, #1f3328);
+  color: var(--sf-brand-on-accent, #ffffff) !important;
+}
+
+@media screen and (max-width: 749px) {
+  .sf-faq-item {
+    padding: 0 1.6rem;
+  }
+  .sf-summary-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
