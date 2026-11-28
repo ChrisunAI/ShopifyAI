@@ -283,9 +283,11 @@ class V7PolicyAndAestheticsTest(unittest.TestCase):
 
     def test_extended_shipping_proposals_and_multicountry_address_parser(self):
         self.assertEqual(rules.shipping_proposal("DE", "DE", "EUR")["carriers"], ["DHL", "DPD"])
+        self.assertEqual(rules.shipping_proposal("DE", "DE", "EUR")["transit_days"], [4, 7])
         self.assertEqual(rules.shipping_proposal("FR", "FR", "EUR")["carriers"], ["Colissimo", "Chronopost"])
         self.assertEqual(rules.shipping_proposal("PL", "PL", "PLN")["carriers"], ["InPost", "DPD"])
-        self.assertEqual(rules.shipping_proposal("CN", "GB", "GBP")["carriers"], ["YunExpress", "Royal Mail"])
+        self.assertEqual(rules.shipping_proposal("CN", "GB", "GBP")["carriers"], ["YunExpress"])
+        self.assertEqual(rules.shipping_proposal("CN", "GB", "GBP")["transit_days"], [7, 14])
 
         uk = delivery._split_address_hint("10 Downing St, London SW1A 2AA, United Kingdom")
         self.assertEqual((uk["city"], uk["postal_code"]), ("London", "SW1A 2AA"))

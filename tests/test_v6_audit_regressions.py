@@ -369,10 +369,11 @@ class V6AuditRegressionsTest(unittest.TestCase):
         self.assertIn("Restocking fee: None ($0).", ret_html)
         self.assertNotIn("everyday home essentials", about_html)
 
-        # Extended cross-border shipping proposals (CA / AU / CN->US)
+        # Extended cross-border & local shipping proposals (CA / AU / CN->US)
         self.assertEqual(rules.shipping_proposal("CA", "CA", "CAD")["carriers"], ["Canada Post", "UPS"])
         self.assertEqual(rules.shipping_proposal("AU", "AU", "AUD")["carriers"], ["Australia Post"])
-        self.assertEqual(rules.shipping_proposal("CN", "US", "USD")["transit_days"], [7, 12])
+        self.assertEqual(rules.shipping_proposal("CN", "US", "USD")["transit_days"], [7, 14])
+        self.assertEqual(rules.shipping_proposal("CN", "US", "USD")["carriers"], ["YunExpress"])
 
     def test_free_shipping_prose_business_days_and_delivery_casing(self):
         f = self.store.read("store-facts.json")

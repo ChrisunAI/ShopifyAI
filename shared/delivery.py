@@ -121,10 +121,19 @@ def export(store):
             min_t, max_t = _days_range(fields.get("shipping.transit_days"))
             cutoff = fields.get("shipping.cutoff") if isinstance(fields.get("shipping.cutoff"), dict) else {}
             policy_map = report["policy_urls"].get(country, {})
+            origin_norm = qa.normalize(f"market.{country}.shipping.origin_country", fields.get("shipping.origin_country", country))
+            mode_label = (
+                "中国直发（跨境 · 云途国际物流 YunExpress）"
+                if origin_norm == "CN" and origin_norm != country
+                else "当地主体仓本土直发"
+                if origin_norm == country
+                else f"跨境直发（{origin_norm} → {country}）"
+            )
             gmc_shipping_setup[country] = dict(
                 target_country=country,
                 currency=fields.get("currency"),
                 service_name="Standard Shipping",
+                fulfillment_mode=mode_label,
                 origin_country=fields.get("shipping.origin_country"),
                 origin_warehouse_note=warehouse_text,
                 carriers=fields.get("shipping.carriers", []),
@@ -237,6 +246,7 @@ def export(store):
                 "| --- | --- | --- |",
                 f"| **Country / Region（目标国家）** | `{country}` | 语言：`{markets[country].get('language', '')}` · 币种：`{ship['currency']}` |",
                 f"| **Delivery service name（配送服务名）** | `{ship['service_name']}` | 与 Shopify 结账页运费名称保持一致 |",
+                f"| **Fulfillment mode（履约模式）** | `{ship['fulfillment_mode']}` | 必须与网站 Shipping Policy & About Us 披露完全一致，切勿伪装本地仓 |",
                 f"| **Origin country / Dispatch（实际发货地）** | `{ship['origin_country']}` | 发货仓备注：{ship['origin_warehouse_note']} |",
                 f"| **Carriers（承运商）** | `{format_value(ship['carriers'])}` | 与网站 Shipping Policy 一致 |",
                 f"| **Order cutoff time（每日截单时间与时区）** | `{ship['order_cutoff_time']}` · 时区 `{ship['order_cutoff_timezone']}` | 截单前下单当天开始处理 |",
@@ -324,17 +334,26 @@ def export(store):
             lines += [f"### {country} 公开页面 URL 对照", ""]
             lines += [f"- **{page}**：`{link}`" for page, link in urls.items()] + [""]
 
+        reg_country = qa.normalize("company.registration_country", company.get("registration_country", "")) if company.get("registration_country") else ""
+        if reg_country == "CN":
+            lines += [
+                "- **中国主体跨境直发 GMC 审核重点**：请确保 GMC **Business info** 中填写的法定公司英文名、注册地址及联系地址与营业执照和网站底部 `.sf-entity-box` **逐字一致**；运输设置如实按 **1–2 个工作日处理 + 7–14 个工作日运输（云途国际物流 YunExpress）** 录入，**严禁在 GMC 或网站上伪装美国/欧洲本地仓**；跨境退货地址与运费承担须与退货政策页 100% 一致。",
+                "",
+            ]
         lines += [
+            "- **GMC Next 身份与合规核验材料备查**：如 Google 触发商家身份验证，请准备好对应对外经营主体的**营业执照/公司注册证明**、**账户代表身份证件**、**商业地址证明**（如水电/银行账单），并确认网站使用的客服邮箱为域名邮箱（非 `@gmail.com`/`@qq.com`）且地址非 P.O. Box。",
+            "",
             "---",
             "",
             "## 第五步：连接 Shopify 同步商品与 GMC 诊断复查",
             "",
             "1. 完成以上 GMC 商家信息、网站认领、电话验证、运输政策和退货政策后，打开 Shopify 后台的 **Google Shopping Feed**（或官方 Google & YouTube）插件。",
-            "2. 连接刚才创建好的 GMC 账户，选择对应的目标国家、语言与币种，开启商品同步。",
-            "3. 同步完成后进入 GMC **Products → Needs attention（需要关注）**，逐项复查：",
-            "   - 所有在售商品及变体均已同步，价格、币种与库存状态无报错；",
-            "   - 所有商品主图无水印、无中文文字、无拒审提示；",
-            "   - GMC 运输时效/运费与退货天数/地址与网站公开政策页完全一致。",
+            "2. 连接刚才创建好的 GMC 账户，选择对应的目标国家、语言与币种，开启商品同步（欧盟/英国/澳大利亚站须确保商品标价已含 VAT/GST；美国/加拿大站按州/省在结账页显示税费）。",
+            "3. 建议在 GMC 中开启 **Automatic Item Updates（自动商品更新）**，借助店铺商品页原生 Schema.org JSON-LD 结构化数据防止价格/库存误报不匹配；如商品无品牌条码（GTIN/MPN），在 Feed 中如实设置 `identifier_exists = no`。",
+            "4. 同步完成后进入 GMC **Products → Needs attention（需要关注）**，逐项复查：",
+            "   - 所有在售商品及变体均已同步，价格、币种、库存状态与着陆页 JSON-LD 完全一致（无 `$0.00` 或缺货误标）；",
+            "   - 所有商品主图 ≥ `500×500`（本站默认 ≥ `1200×1200`）、无水印、无促销贴片、无中文文字、无拒审提示；",
+            "   - GMC 运输时效（处理 + 运输）/运费与退货天数/面单/补货费/退货地址与网站公开政策页逐字一致。",
             "",
             "## 官方参考文档",
             "",

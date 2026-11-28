@@ -26,7 +26,9 @@ class FactoryTest(unittest.TestCase):
 
     def test_rules_proposal_separates_origin_and_market(self):
         result = rules.shipping_proposal("CN", "FR", "EUR")
-        self.assertEqual(result["transit_days"], [7, 12])
+        self.assertEqual(result["handling_days"], [1, 2])
+        self.assertEqual(result["transit_days"], [7, 14])
+        self.assertEqual(result["carriers"], ["YunExpress"])
         self.assertEqual(result["status"], "proposed")
         self.assertIsNone(rules.shipping_proposal("US", "FR", "EUR")["fee_amount"])
         query = rules.research_queries("IS", "North Region", "limited company", ["FR"], "CN", "ceramics")

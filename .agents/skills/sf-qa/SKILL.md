@@ -11,7 +11,8 @@ description: 建站助手内部的自动化全站巡检、GMC 虚假陈述预审
 
 - 无论草稿验收还是发布后公开复查，都**必须先运行** `node scripts/browser.mjs audit <站点或预览URL> stores-private/<SHOP>/evidence/audit --password <访问密码(如有)> --forbidden "<后台注册主体名(如有)>" --entity "<对外经营法定主体名>"`（如已确认支持信用卡收款加 `--expect-cards`），自动滚动触发懒加载图并采集 **1440px 桌面端（首页、商品页、About Us、政策页）** 与 **390px 移动端（首页、商品页）** 截图，自动检测：
   - 死链、破图、横向溢出（含首页/分类页/商品页 390px）、模板占位词（含 `[INSERT ...]`）、非中文站中文及变体中文残留、后台注册主体防泄露、GMC 禁用医疗/绝对承诺话术；
-  - **About Us 与全部核心政策页 GMC 完整度与洁净白底把关**：核查 About Us 与政策页内容充实度、对外经营法定主体名/公开邮箱/电话/商业地址（`.sf-entity-box`）齐全性、无双句点 `Inc..` 与悬空模板句，以及**阅读画布必须为纯白/极浅中性底（自动拦截粉色/高饱和背景）**；
+  - **About Us 与全部核心政策页 GMC 完整度与洁净白底把关**：核查 About Us 与政策页内容充实度、对外经营法定主体名/域名客服邮箱（拦截免费邮箱 `@gmail`/`@qq`/`@163`）/电话/真实街道地址（拦截 `P.O. Box`）及 `.sf-entity-box` 齐全性、无双句点 `Inc..` 与悬空模板句，以及**阅读画布必须为纯白/极浅中性底（自动拦截粉色/高饱和背景）**；
+  - **商品页 Schema.org JSON-LD 与 GMC 着陆页规范**：自动核查 `<script type="application/ld+json">` 中的 `Product`/`Offer` 售价（拦截 `$0.00`）、币种、库存状态（`InStock`/`OutOfStock`），确保与 Google 官方着陆页要求（4752265）一致；
   - 全部导航/页脚链接、独立政策页（`/pages/*`）与内置政策页（`/policies/*`）；
   - **Footer 合规、支付图标完整度、去 `Powered by Shopify` 与 4 列字体一致性**（DOM 核查 4 列字号偏差 ≤ 1.5px、已确认信用卡支付时不能只剩单个 PayPal 图标、无 `Powered by Shopify` 残留）；
   - **品牌字体生效检测**（拦截 `--font-heading-family` / `--sf-font-heading` 变量自引用失效）；

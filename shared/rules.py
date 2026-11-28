@@ -13,63 +13,119 @@ GOOGLE = {
 }
 
 
+LOCAL_CARRIERS = {
+    "US": ["FedEx", "USPS"],
+    "DE": ["DHL", "DPD"],
+    "FR": ["Colissimo", "Chronopost"],
+    "PL": ["InPost", "DPD"],
+    "IT": ["Poste Italiane", "BRT"],
+    "ES": ["Correos", "SEUR"],
+    "NL": ["PostNL", "DHL"],
+    "BE": ["bpost", "DHL"],
+    "AT": ["Österreichische Post", "DPD"],
+    "SE": ["PostNord", "DHL"],
+    "DK": ["PostNord", "GLS"],
+    "IE": ["An Post", "DPD"],
+    "GB": ["Royal Mail", "Evri"],
+    "CA": ["Canada Post", "UPS"],
+    "AU": ["Australia Post"],
+    "NZ": ["NZ Post"],
+    "JP": ["Yamato Transport", "Sagawa"],
+}
+
+MARKET_TIMEZONES = {
+    "US": "America/New_York",
+    "CA": "America/Toronto",
+    "GB": "Europe/London",
+    "IE": "Europe/Dublin",
+    "DE": "Europe/Berlin",
+    "FR": "Europe/Paris",
+    "PL": "Europe/Warsaw",
+    "IT": "Europe/Rome",
+    "ES": "Europe/Madrid",
+    "NL": "Europe/Amsterdam",
+    "BE": "Europe/Brussels",
+    "AT": "Europe/Vienna",
+    "SE": "Europe/Stockholm",
+    "DK": "Europe/Copenhagen",
+    "AU": "Australia/Sydney",
+    "NZ": "Pacific/Auckland",
+    "JP": "Asia/Tokyo",
+}
+
+MARKET_CURRENCIES = {
+    "US": {"USD"}, "CA": {"CAD"}, "GB": {"GBP"}, "AU": {"AUD"}, "NZ": {"NZD"}, "JP": {"JPY"},
+    "PL": {"PLN"}, "SE": {"SEK"}, "DK": {"DKK"}, "CH": {"CHF"}, "NO": {"NOK"},
+    "DE": {"EUR"}, "FR": {"EUR"}, "IT": {"EUR"}, "ES": {"EUR"}, "NL": {"EUR"},
+    "BE": {"EUR"}, "AT": {"EUR"}, "IE": {"EUR"}, "PT": {"EUR"}, "FI": {"EUR"},
+}
+
+EU_VAT_MARKETS = {"DE", "FR", "PL", "IT", "ES", "NL", "BE", "AT", "SE", "DK", "IE", "PT", "FI", "GB", "AU", "NZ"}
+
+
+def recommended_origin(entity_country, market):
+    """Determine standard dispatch origin from operating entity jurisdiction vs target market:
+    - Chinese entity -> China direct dispatch ('CN', YunExpress, 1-2d handling + 7-14d transit)
+    - Local entity matching target market -> local warehouse (market, local carriers, 1-2d handling + 4-7d transit)
+    - Other combinations -> None (must be explicitly confirmed with the merchant)."""
+    ent = "GB" if str(entity_country or "").upper() == "UK" else str(entity_country or "").upper()
+    mkt = "GB" if str(market or "").upper() == "UK" else str(market or "").upper()
+    if ent == "CN":
+        return "CN"
+    if ent and ent == mkt:
+        return mkt
+    return None
+
+
 def shipping_proposal(origin, market, currency):
+    """Return standardized shipping & returns proposal aligned with real-world entity fulfillment:
+    - Local warehouse (origin == market): 1-2 business days handling + 4-7 business days transit (local carriers)
+    - China cross-border dispatch (origin == 'CN'): 1-2 business days handling + 7-14 business days transit (YunExpress)."""
     business_days = ["Mon", "Tue", "Wed", "Thu", "Fri"]
     transit_business_days = ["Mon", "Tue", "Wed", "Thu", "Fri"]
-    origin = str(origin or "").upper()
+    origin = "GB" if str(origin or "").upper() == "UK" else str(origin or "").upper()
     market = "GB" if str(market or "").upper() == "UK" else str(market or "").upper()
     currency = str(currency or "").upper()
-    if (origin, market, currency) == ("US", "US", "USD"):
-        handling, transit, carriers, fee = [1, 2], [4, 7], ["FedEx", "USPS"], "0"
-        cutoff = {"time": "14:00", "timezone": "America/New_York"}
-    elif (origin, market, currency) == ("CN", "US", "USD"):
-        handling, transit, carriers, fee = [1, 3], [7, 12], ["YunExpress", "USPS"], "0"
-        cutoff = {"time": "14:00", "timezone": "America/New_York"}
-    elif (origin, market, currency) == ("DE", "DE", "EUR"):
-        handling, transit, carriers, fee = [1, 2], [2, 5], ["DHL", "DPD"], "0"
-        cutoff = {"time": "14:00", "timezone": "Europe/Berlin"}
-    elif (origin, market, currency) == ("FR", "FR", "EUR"):
-        handling, transit, carriers, fee = [1, 2], [2, 5], ["Colissimo", "Chronopost"], "0"
-        cutoff = {"time": "14:00", "timezone": "Europe/Paris"}
-    elif (origin, market, currency) == ("PL", "PL", "PLN"):
-        handling, transit, carriers, fee = [1, 2], [2, 4], ["InPost", "DPD"], "0"
-        cutoff = {"time": "14:00", "timezone": "Europe/Warsaw"}
-    elif origin == "CN" and market in {"FR", "DE", "PL", "IT", "ES", "NL", "BE", "AT", "SE", "IE"} and currency in {"EUR", "PLN", "SEK"}:
-        handling, transit, carriers, fee = [1, 2], [7, 12], ["YunExpress"], "0"
-        cutoff = {"time": "14:00", "timezone": "Europe/Berlin"}
-    elif market == "GB" and currency == "GBP":
-        handling = [1, 2] if origin == "GB" else [1, 3]
-        transit = [2, 5] if origin == "GB" else [6, 10]
-        carriers = ["Royal Mail", "Evri"] if origin == "GB" else ["YunExpress", "Royal Mail"]
-        fee = "0"
-        cutoff = {"time": "14:00", "timezone": "Europe/London"}
-    elif market == "CA" and currency == "CAD":
-        handling = [1, 2] if origin == "CA" else [1, 3]
-        transit = [3, 7] if origin == "CA" else [7, 12]
-        carriers = ["Canada Post", "UPS"] if origin == "CA" else ["YunExpress", "Canada Post"]
-        fee = "0"
-        cutoff = {"time": "14:00", "timezone": "America/Toronto"}
-    elif market == "AU" and currency == "AUD":
-        handling = [1, 2] if origin == "AU" else [1, 3]
-        transit = [3, 7] if origin == "AU" else [7, 12]
-        carriers = ["Australia Post"] if origin == "AU" else ["YunExpress", "Australia Post"]
-        fee = "0"
-        cutoff = {"time": "14:00", "timezone": "Australia/Sydney"}
+    currency_valid = currency in MARKET_CURRENCIES.get(market, {currency}) if market in MARKET_CURRENCIES else bool(currency)
+
+    fulfillment_mode = "custom"
+    duties_proposal = ""
+    if origin == "CN" and market in MARKET_TIMEZONES and currency_valid:
+        fulfillment_mode = "cross_border_cn"
+        handling, transit, carriers, fee = [1, 2], [7, 14], ["YunExpress"], "0"
+        cutoff = {"time": "14:00", "timezone": MARKET_TIMEZONES[market]}
+        if market in EU_VAT_MARKETS:
+            duties_proposal = "Displayed prices include applicable VAT/GST; orders ship DDP from China via YunExpress with no additional customs charges upon delivery."
+        elif market == "US":
+            duties_proposal = "Applicable state sales tax (if any) is calculated at checkout. Standard orders ship from China via YunExpress with standard customs clearance handled in transit."
+        else:
+            duties_proposal = "Applicable taxes are shown at checkout. International orders ship from China via YunExpress; please confirm DDP/customs terms before publishing."
+    elif origin == market and market in LOCAL_CARRIERS and currency_valid:
+        fulfillment_mode = "domestic_local"
+        handling, transit, carriers, fee = [1, 2], [4, 7], list(LOCAL_CARRIERS[market]), "0"
+        cutoff = {"time": "14:00", "timezone": MARKET_TIMEZONES.get(market, "UTC")}
+        if market in EU_VAT_MARKETS:
+            duties_proposal = "All displayed product prices include applicable VAT/GST. Domestic shipments require no international customs clearance."
+        else:
+            duties_proposal = "Applicable sales tax is calculated transparently at checkout. Domestic shipments require no customs duties."
     else:
         handling, transit, carriers, fee = None, None, [], None
         cutoff = None
     return dict(
         status="proposed",
+        fulfillment_mode=fulfillment_mode,
         ship_from_country=origin,
         market=market,
         handling_days=handling,
         transit_days=transit,
+        total_estimated_days=[handling[0] + transit[0], handling[1] + transit[1]] if handling and transit else None,
         carriers=carriers,
         business_days=business_days,
         transit_business_days=transit_business_days,
         cutoff=cutoff,
         fee_amount=fee,
         currency=currency,
+        duties_proposal=duties_proposal,
         returns_window_days=30,
         starts_from="Delivery",
         returns_method="By mail",

@@ -375,11 +375,11 @@ def hero_section(entry):
 
 def _infer_value_icon(label, url=""):
     text = f"{label} {url}".lower()
-    if any(k in text for k in ("ship", "deliver", "livraison", "versand", "wysyłk")):
+    if any(k in text for k in ("ship", "deliver", "livraison", "versand", "wysyłk", "envío", "spedizion", "verzend")):
         return "shipping"
-    if any(k in text for k in ("return", "refund", "retour", "rückgabe", "zwrot")):
+    if any(k in text for k in ("return", "refund", "retour", "rückgabe", "zwrot", "devoluci", "reso", "rimbors")):
         return "returns"
-    if any(k in text for k in ("support", "contact", "help", "service", "kontakt")):
+    if any(k in text for k in ("support", "contact", "help", "service", "kontakt", "contacto", "contatt", "klantenservice")):
         return "support"
     return "quality"
 
@@ -512,7 +512,10 @@ def category_grid_section(entry, lang="en"):
     surface_tone = entry.get("surface_tone")
     if surface_tone not in {"light", "tinted", "dark"}:
         surface_tone = "dark" if _luminance(bg) < 0.22 else "light"
-    default_cta = {"fr": "Découvrir", "de": "Entdecken", "pl": "Odkryj"}.get(lang, "Explore")
+    default_cta = {
+        "fr": "Découvrir", "de": "Entdecken", "pl": "Odkryj",
+        "es": "Explorar", "it": "Scopri", "nl": "Ontdek",
+    }.get(lang, "Explore")
     blocks = {}
     for i, tile in enumerate(tiles):
         if not isinstance(tile, dict) or not (str(tile.get("title", "")).strip() or tile.get("collection")):
@@ -607,7 +610,10 @@ def lookbook_section(entry, lang="en"):
     fg = entry.get("foreground", "#1e2320")
     if contrast(bg, fg) < 4.5:
         raise ValueError("场景画廊模块对比度低于 4.5")
-    default_shop = {"fr": "Voir le produit", "de": "Zum Produkt", "pl": "Zobacz produkt"}.get(lang, "Shop look")
+    default_shop = {
+        "fr": "Voir le produit", "de": "Zum Produkt", "pl": "Zobacz produkt",
+        "es": "Ver producto", "it": "Scopri il prodotto", "nl": "Bekijk product",
+    }.get(lang, "Shop look")
     blocks = {}
     for i, tile in enumerate(tiles):
         if not isinstance(tile, dict) or not (tile.get("image") or tile.get("product")):
@@ -659,6 +665,9 @@ def newsletter_section(entry, lang="en"):
         "fr": ("Restez informé", "Votre adresse e-mail", "S'inscrire", "Merci pour votre inscription."),
         "de": ("Auf dem Laufenden bleiben", "Ihre E-Mail-Adresse", "Anmelden", "Vielen Dank für Ihre Anmeldung."),
         "pl": ("Bądź na bieżąco", "Twój adres e-mail", "Zapisz się", "Dziękujemy za zapisanie się."),
+        "es": ("Mantente al día", "Tu correo electrónico", "Suscribirse", "Gracias por suscribirte."),
+        "it": ("Resta aggiornato", "Il tuo indirizzo e-mail", "Iscriviti", "Grazie per l'iscrizione."),
+        "nl": ("Blijf op de hoogte", "Uw e-mailadres", "Aanmelden", "Bedankt voor uw aanmelding."),
     }.get(lang, ("Stay in the loop", "Enter your email address", "Subscribe", "Thank you for subscribing."))
     return dict(
         type="sf-newsletter",
@@ -746,7 +755,10 @@ def _format_shipping_fee_text(value, lang="en"):
             amt = None
         if amt == 0:
             cur = str(value["currency"]).upper()
-            free_word = {"fr": "Gratuit", "de": "Kostenlos", "pl": "Darmowa"}.get(lang, "Free")
+            free_word = {
+                "fr": "Gratuit", "de": "Kostenlos", "pl": "Darmowa",
+                "es": "Gratis", "it": "Gratuita", "nl": "Gratis",
+            }.get(lang, "Free")
             return f"{free_word} ($0 USD)" if (lang == "en" and cur == "USD") else f"{free_word} (0 {cur})"
     return format_value(value)
 
@@ -852,6 +864,12 @@ def _footer_contact_labels(lang):
         return "Betrieben von", "E-Mail", "Telefon", "Adresse", "Kontakt & Impressum"
     if lang == "pl":
         return "Operatorem sklepu jest", "E-mail", "Telefon", "Adres", "Kontakt i dane firmy"
+    if lang == "es":
+        return "Operado por", "Correo", "Teléfono", "Dirección", "Contacto e información"
+    if lang == "it":
+        return "Gestito da", "E-mail", "Telefono", "Indirizzo", "Contatti e azienda"
+    if lang == "nl":
+        return "Geëxploiteerd door", "E-mail", "Telefoon", "Adres", "Contact & bedrijfsgegevens"
     return "Operated by", "Email", "Phone", "Address", "Contact & Business Info"
 
 
@@ -1060,6 +1078,36 @@ LOCALIZED_SPEC_LABELS = {
         "age_range": "Zalecane dla", "whats_in_box": "Zawartość zestawu",
         "care": "Pielęgnacja", "warranty": "Wsparcie i gwarancja",
     },
+    "es": {
+        "dimensions": "Dimensiones", "material": "Material", "fabric": "Tejido y composición",
+        "fit": "Ajuste y talla", "finish": "Acabado", "weight": "Peso",
+        "capacity": "Capacidad / Volumen", "power": "Potencia y salida",
+        "compatibility": "Compatibilidad", "mounting": "Instalación",
+        "light_control": "Control de luz", "key_ingredients": "Ingredientes clave",
+        "skin_type": "Apto para", "usage": "Modo de uso",
+        "age_range": "Recomendado para", "whats_in_box": "Contenido de la caja",
+        "care": "Cuidado", "warranty": "Soporte y garantía",
+    },
+    "it": {
+        "dimensions": "Dimensioni", "material": "Materiale", "fabric": "Tessuto e composizione",
+        "fit": "Vestibilità e taglia", "finish": "Finitura", "weight": "Peso",
+        "capacity": "Capacità / Volume", "power": "Potenza e uscita",
+        "compatibility": "Compatibilità", "mounting": "Installazione",
+        "light_control": "Controllo luce", "key_ingredients": "Ingredienti chiave",
+        "skin_type": "Adatto a", "usage": "Modalità d'uso",
+        "age_range": "Consigliato per", "whats_in_box": "Contenuto della confezione",
+        "care": "Cura e manutenzione", "warranty": "Assistenza e garanzia",
+    },
+    "nl": {
+        "dimensions": "Afmetingen", "material": "Materiaal", "fabric": "Stof & samenstelling",
+        "fit": "Pasvorm & maat", "finish": "Afwerking", "weight": "Gewicht",
+        "capacity": "Inhoud / Capaciteit", "power": "Vermogen & output",
+        "compatibility": "Compatibiliteit", "mounting": "Montage",
+        "light_control": "Lichtregulatie", "key_ingredients": "Belangrijkste ingrediënten",
+        "skin_type": "Geschikt voor", "usage": "Gebruikswijze",
+        "age_range": "Aanbevolen voor", "whats_in_box": "In de doos",
+        "care": "Onderhoud", "warranty": "Service & garantie",
+    },
 }
 
 
@@ -1111,6 +1159,27 @@ def _default_product_tabs(confirmed, visual_system=None, category=None):
         ship_p = f"<p>Realizacja: {html.escape(handling)} dni roboczych. Dostawa: {html.escape(transit)} dni roboczych. Koszt: {html.escape(fee)}.</p>" if handling and transit else "<p>Sprawdź szczegóły w naszej polityce dostawy.</p>"
         ret_p = f"<p>Zwrot w ciągu {html.escape(str(window))} dni. {html.escape(payer)} {html.escape(refund_time)}</p>" if window else "<p>Sprawdź pełne warunki w polityce zwrotów.</p>"
         brand_label = "Marka"
+    elif lang == "es":
+        t_details, t_specs, t_ship_tab = "Detalles del producto", "Especificaciones", "Envío y devoluciones"
+        h_ship, l_ship = "Envío y entrega", "Ver política de envío completa"
+        h_ret, l_ret = "Devoluciones y reembolsos", "Ver política de devoluciones"
+        ship_p = f"<p>Preparación: {html.escape(handling)} días laborables. Tránsito estimado: {html.escape(transit)} días laborables. Envío estándar: {html.escape(fee)}.</p>" if handling and transit else "<p>Consulte nuestra política de envío para plazos y tarifas.</p>"
+        ret_p = f"<p>Devolución en {html.escape(str(window))} días. {html.escape(payer)} {html.escape(refund_time)}</p>" if window else "<p>Consulte las condiciones completas en nuestra política de devoluciones.</p>"
+        brand_label = "Marca"
+    elif lang == "it":
+        t_details, t_specs, t_ship_tab = "Dettagli prodotto", "Specifiche", "Spedizione e resi"
+        h_ship, l_ship = "Spedizione e consegna", "Leggi la politica di spedizione"
+        h_ret, l_ret = "Resi e rimborsi", "Leggi la politica di reso"
+        ship_p = f"<p>Elaborazione: {html.escape(handling)} giorni lavorativi. Transito stimato: {html.escape(transit)} giorni lavorativi. Costo standard: {html.escape(fee)}.</p>" if handling and transit else "<p>Consulta la nostra politica di spedizione per tempi e tariffe.</p>"
+        ret_p = f"<p>Reso entro {html.escape(str(window))} giorni. {html.escape(payer)} {html.escape(refund_time)}</p>" if window else "<p>Consulta le condizioni complete nella politica di reso.</p>"
+        brand_label = "Brand"
+    elif lang == "nl":
+        t_details, t_specs, t_ship_tab = "Productdetails", "Specificaties", "Verzending & retouren"
+        h_ship, l_ship = "Verzending & levering", "Lees het volledige verzendbeleid"
+        h_ret, l_ret = "Retouren & terugbetaling", "Lees het volledige retourbeleid"
+        ship_p = f"<p>Verwerking: {html.escape(handling)} werkdagen. Geschat transport: {html.escape(transit)} werkdagen. Standaardtarief: {html.escape(fee)}.</p>" if handling and transit else "<p>Bekijk alle levertijden en tarieven in ons verzendbeleid.</p>"
+        ret_p = f"<p>Retourneren binnen {html.escape(str(window))} dagen. {html.escape(payer)} {html.escape(refund_time)}</p>" if window else "<p>Bekijk alle voorwaarden in ons retourbeleid.</p>"
+        brand_label = "Merk"
     else:
         t_details, t_specs, t_ship_tab = "Product Details", "Specifications", "Shipping & Returns"
         h_ship, l_ship = "Shipping & Delivery", "Read full Shipping Policy"
@@ -1167,7 +1236,10 @@ def product_tabs_section(config, confirmed, visual_system=None, category=None):
                 title=tab["title"], fallback_body=f"<p>{html.escape(tab.get('fallback_body', ''))}</p>" if tab.get("fallback_body") else ""))
         elif kind == "specs":
             lang = _primary_language(confirmed)
-            default_brand = {"fr": "Marque", "de": "Marke", "pl": "Marka"}.get(lang, "Brand")
+            default_brand = {
+                "fr": "Marque", "de": "Marke", "pl": "Marka",
+                "es": "Marca", "it": "Brand", "nl": "Merk",
+            }.get(lang, "Brand")
             spec_lines = "\n".join(f"{row['label']}: {row['value']}" for row in tab.get("rows", [])
                                    if isinstance(row, dict) and row.get("label") and row.get("value")) if isinstance(tab.get("rows"), list) else str(tab.get("spec_lines", ""))
             mf_lines = "\n".join(f"{row['key']}: {row['label']}" for row in tab.get("metafields", [])
@@ -2090,7 +2162,10 @@ footer.footer .copyright__content a {{
 
 def _collection_hero_section(options, confirmed, visual_system):
     lang = _primary_language(confirmed)
-    home_label = {"fr": "Accueil", "de": "Startseite", "pl": "Strona główna"}.get(lang, "Home")
+    home_label = {
+        "fr": "Accueil", "de": "Startseite", "pl": "Strona główna",
+        "es": "Inicio", "it": "Home", "nl": "Home",
+    }.get(lang, "Home")
     cfg = options if isinstance(options, dict) else {}
     pal = resolve_palette(visual_system) if isinstance(visual_system, dict) and {"paper", "ink", "accent", "on_accent"} <= visual_system.keys() else None
     bg = cfg.get("background") or (pal["surface"] if pal else (visual_system or {}).get("paper", "#efe9df"))

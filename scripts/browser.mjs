@@ -374,6 +374,8 @@ export async function auditStorefront(browser, baseUrl, output, { pages = DEFAUL
             hasContactForm: Boolean(mainEl.querySelector('form[action*="/contact"]')),
             hasEntityBox: Boolean(mainEl.querySelector('.sf-entity-box')),
             hasEmail: /[^\s@]+@[^\s@]+\.[^\s@]+/.test(text),
+            hasFreeWebmail: /[^\s@]+@(?:gmail|yahoo|hotmail|outlook|live|qq|163|126|icloud)\.com\b/i.test(text),
+            hasPoBox: /\bP\.?\s*O\.?\s*Box\b/i.test(text),
             hasPhone: /(?:\+?\d[\d\s().-]{6,}\d)/.test(text),
             hasDoublePeriod: /\b(?:Inc|Ltd|LLC|Corp|GmbH|SAS)\.\.(?!\.)/.test(text),
             hasBoilerplateBracket: /\[(?:insert|your|add|company|store|email|address|phone)[^\]]*\]/i.test(text),
@@ -445,9 +447,15 @@ export async function auditStorefront(browser, baseUrl, output, { pages = DEFAUL
             results.issues.push({ severity: 'P1', area: rel, reason: `页面未出现已确认的对外经营法定主体名称 "${entityName}"` });
           }
         }
+        if (status === 200 && isTrustPage && body.hasFreeWebmail) {
+          results.issues.push({ severity: 'P1', area: rel, reason: '检测到免费个人邮箱（如 gmail/qq/163/yahoo），易触发 GMC 虚假陈述拒审，请改用主域名企业邮箱' });
+        }
+        if (status === 200 && (isAbout || rel.endsWith('/contact')) && body.hasPoBox) {
+          results.issues.push({ severity: 'P1', area: rel, reason: '商业地址包含 P.O. Box（邮政信箱），易触发 GMC 实体地址核验失败，请填写真实街道地址' });
+        }
         if (rel.includes('/faq') && status === 200 && body.detailsCount === 0) results.issues.push({ severity: 'P2', area: rel, reason: 'FAQ 页面未使用折叠手风琴样式（<details>），建议改为折叠式排版' });
         if (rel.endsWith('/contact') && status === 200 && !body.hasContactForm) results.issues.push({ severity: 'P1', area: rel, reason: '联系页面未检测到原生联系表单（请确认页面模板已设为 contact）' });
-        if (rel.includes('/payment') && status === 200 && /\b(?:credit|debit|visa|mastercard|card)\b|信用卡|借记卡/i.test(body.text)) {
+        if (rel.includes('/payment') && status === 200 && /\b(?:credit|debit|visa|mastercard|card|carte|kreditkarte|tarjeta|carta|creditcard)\b|信用卡|借记卡/i.test(body.text)) {
           paymentPolicyMentionsCards = true;
         }
         if (leaked.length) results.issues.push({ severity: 'P0', area: rel, reason: `页面泄露后台注册主体：${leaked.join(', ')}` });
@@ -503,6 +511,27 @@ export async function auditStorefront(browser, baseUrl, output, { pages = DEFAUL
           const h1Style = h1El ? getComputedStyle(h1El) : null;
           const h1LineHeight = h1Style ? (parseFloat(h1Style.lineHeight) || parseFloat(h1Style.fontSize) * 1.25) : 0;
           const h1Lines = h1El && h1LineHeight ? Math.round(h1El.getBoundingClientRect().height / h1LineHeight) : 0;
+          let ldProduct = null;
+          for (const script of document.querySelectorAll('script[type="application/ld+json"]')) {
+            try {
+              const parsed = JSON.parse(script.textContent || '');
+              const nodes = Array.isArray(parsed) ? parsed : (parsed?.['@graph'] || [parsed]);
+              const prod = nodes.find((n) => n && (n['@type'] === 'Product' || (Array.isArray(n['@type']) && n['@type'].includes('Product'))));
+              if (prod) {
+                const offersRaw = Array.isArray(prod.offers) ? prod.offers : (prod.offers ? [prod.offers] : []);
+                const firstOffer = offersRaw[0] || {};
+                const priceNum = Number(firstOffer.price ?? firstOffer.lowPrice ?? NaN);
+                ldProduct = {
+                  hasName: Boolean(prod.name),
+                  hasImage: Boolean(prod.image),
+                  price: Number.isFinite(priceNum) ? priceNum : null,
+                  currency: String(firstOffer.priceCurrency || ''),
+                  availability: String(firstOffer.availability || ''),
+                };
+                break;
+              }
+            } catch { /* ignore malformed non-product JSON-LD */ }
+          }
           return {
             title: document.title,
             h1Text,
@@ -513,6 +542,7 @@ export async function auditStorefront(browser, baseUrl, output, { pages = DEFAUL
             brokenImgs,
             hasTabs,
             hasCompareAt,
+            ldProduct,
             addButtonDisabled: addBtn ? addBtn.disabled : true,
             text: text.slice(0, 4000),
           };
@@ -526,13 +556,23 @@ export async function auditStorefront(browser, baseUrl, output, { pages = DEFAUL
           await page.screenshot({ path: path.join(output, 'product-390.png'), fullPage: true, timeout: 20000 }).catch(() => null);
         }
         const leaked = checkForbidden(info.text);
-        results.products.push({ path: prodPath, url: stripQuery(page.url()), status, title: info.title, h1_text: info.h1Text, h1_lines: info.h1Lines, has_cjk: info.hasCjk, variant_has_cjk: info.variantHasCjk, mobile_overflow: mobileOverflow, has_tabs: info.hasTabs, has_compare_at_price: info.hasCompareAt, broken_images: info.brokenImgs, add_button_disabled: info.addButtonDisabled });
+        results.products.push({ path: prodPath, url: stripQuery(page.url()), status, title: info.title, h1_text: info.h1Text, h1_lines: info.h1Lines, has_cjk: info.hasCjk, variant_has_cjk: info.variantHasCjk, mobile_overflow: mobileOverflow, has_tabs: info.hasTabs, has_compare_at_price: info.hasCompareAt, json_ld_product: info.ldProduct, broken_images: info.brokenImgs, add_button_disabled: info.addButtonDisabled });
         if (status !== 200) results.issues.push({ severity: 'P1', area: prodPath, reason: `商品页不可访问 HTTP ${status}` });
         if (info.brokenImgs.length) results.issues.push({ severity: 'P1', area: prodPath, reason: `商品页存在破图 (${info.brokenImgs.length})` });
         if (!allowCjk && info.hasCjk) results.issues.push({ severity: 'P1', area: prodPath, reason: '非中文站点商品页检测到中文残留字符' });
         if (!allowCjk && info.variantHasCjk) results.issues.push({ severity: 'P1', area: prodPath, reason: '商品页变体选项按钮存在未翻译的中文字符' });
         if (mobileOverflow) results.issues.push({ severity: 'P1', area: `${prodPath}-390`, reason: '商品页手机端（390px）存在横向溢出' });
         if (leaked.length) results.issues.push({ severity: 'P0', area: prodPath, reason: `商品页泄露后台注册主体：${leaked.join(', ')}` });
+        if (status === 200 && !info.ldProduct) {
+          results.issues.push({ severity: 'P2', area: prodPath, reason: '商品页未检测到 Schema.org Product JSON-LD 结构化数据（建议保持 Dawn 原生 structured_data 以辅助 GMC 价格库存校验）' });
+        } else if (status === 200 && info.ldProduct) {
+          if (info.ldProduct.price === null || info.ldProduct.price <= 0) {
+            results.issues.push({ severity: 'P1', area: prodPath, reason: `商品页 JSON-LD 售价无效或为 0（${info.ldProduct.price}），将触发 GMC 价格拒审` });
+          }
+          if (!info.ldProduct.currency || !info.ldProduct.availability) {
+            results.issues.push({ severity: 'P1', area: prodPath, reason: '商品页 JSON-LD 缺少 priceCurrency 或 availability（InStock/OutOfStock），易导致 GMC 自动校验不匹配' });
+          }
+        }
         if (status === 200 && !info.hasTabs) results.issues.push({ severity: 'P2', area: prodPath, reason: '商品页下方未使用品牌级多 Tab 详情区（sf-product-tabs）' });
         if (status === 200 && (info.h1Lines > 2 || (!allowCjk && info.h1Text.length > 58))) results.issues.push({ severity: 'P2', area: prodPath, reason: `站内商品标题偏长或桌面端折行超过 2 行（${info.h1Lines} 行 / ${info.h1Text.length} 字符），建议精简站内 title 并将关键词放入 seo_title` });
         if (info.hasCompareAt) results.issues.push({ severity: 'P2', area: prodPath, reason: '商品页存在划线原价，请核实是否具有真实历史销售依据以免触发 GMC 虚假促销' });
