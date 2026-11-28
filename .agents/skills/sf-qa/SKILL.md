@@ -9,7 +9,8 @@ description: 建站助手内部的自动化全站巡检、GMC 虚假陈述预审
 
 ## 1. 必须先运行仓库自动化巡检脚本（严禁跳过）
 
-- 无论草稿验收还是发布后公开复查，都**必须先运行** `node scripts/browser.mjs audit <站点或预览URL> stores-private/<SHOP>/evidence/audit --password <访问密码(如有)> --forbidden "<后台注册主体名(如有)>" --entity "<对外经营法定主体名>"`（如已确认支持信用卡收款加 `--expect-cards`），自动滚动触发懒加载图并采集 **1440px 桌面端（首页、商品页、About Us、政策页）** 与 **390px 移动端（首页、商品页）** 截图，自动检测：
+- 无论草稿验收还是发布后公开复查，都**必须先运行** `node scripts/browser.mjs audit <站点或市场入口URL(如 https://domain.com/fr-fr)> stores-private/<SHOP>/evidence/audit --password <访问密码(如有)> --forbidden "<后台注册主体名(如有)>" --entity "<对外经营法定主体名>"`（如已确认支持信用卡收款加 `--expect-cards`），自动滚动触发懒加载图并采集 **1440px 桌面端（首页、商品页、About Us、政策页）** 与 **390px 移动端（首页、商品页）** 截图，自动生成 `storefront-audit.json` 与 `storefront-audit.md` 并自动检测：
+  - **多市场路径严格核验（防默跳过/跳回默认市场）**：自动保留输入 URL 的市场子目录前缀（如 `/fr-fr`、`/de-de`、`/es-es`），对全部默认政策页、本地化导航/分类链接与商品页逐一核验**实际打开网址与实际市场**；若任意页面跳回默认市场或市场不匹配，报告自动列出实际打开网址并标为**「未验证」**（记 P1 阻断），绝不把默认市场页面误判为目标市场已验收；
   - 死链、破图、横向溢出（含首页/分类页/商品页 390px）、模板占位词（含 `[INSERT ...]`）、非中文站中文及变体中文残留、后台注册主体防泄露、GMC 禁用医疗/绝对承诺话术；
   - **About Us 与全部核心政策页 GMC 完整度与洁净白底把关**：核查 About Us 与政策页内容充实度、对外经营法定主体名/域名客服邮箱（拦截免费邮箱 `@gmail`/`@qq`/`@163`）/电话/真实街道地址（拦截 `P.O. Box`）及 `.sf-entity-box` 齐全性、无双句点 `Inc..` 与悬空模板句，以及**阅读画布必须为纯白/极浅中性底（自动拦截粉色/高饱和背景）**；
   - **商品页 Schema.org JSON-LD 与 GMC 着陆页规范**：自动核查 `<script type="application/ld+json">` 中的 `Product`/`Offer` 售价（拦截 `$0.00`）、币种、库存状态（`InStock`/`OutOfStock`），确保与 Google 官方着陆页要求（4752265）一致；

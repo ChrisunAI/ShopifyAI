@@ -310,11 +310,13 @@ def compare(store, capture, previous=None):
         links[market] = {}
         extras = set(capture.get("required_pages_by_market", {}).get(market, []))
         approved_pages = {}
+        expected_market_path = ""
         private_draft = f"pages/{market}.json"
         if store.file(private_draft).exists():
             generated = store.read(private_draft)
             if generated["facts_version"] == revision:
                 extras.update(generated.get("required_pages", []))
+                expected_market_path = str(generated.get("market_path") or "").rstrip("/")
                 if run["mode"] == "live" and run["menu"] == "1":
                     approved_pages = generated.get("pages", {})
         for page in sorted(POLICIES | extras):
@@ -322,11 +324,21 @@ def compare(store, capture, previous=None):
             url = row.get("url", "")
             try:
                 parsed = public_url(url)
-                url_ok = parsed.hostname in hosts(market) and parsed.path not in {"", "/"} and parsed.path.rstrip("/").rsplit("/", 1)[-1] not in {"password", "404", "challenge"}
+                market_prefix_ok = (
+                    not expected_market_path
+                    or parsed.path.lower() == expected_market_path.lower()
+                    or parsed.path.lower().startswith(expected_market_path.lower() + "/")
+                )
+                url_ok = (
+                    parsed.hostname in hosts(market)
+                    and market_prefix_ok
+                    and parsed.path not in {"", "/"}
+                    and parsed.path.rstrip("/").rsplit("/", 1)[-1] not in {"password", "404", "challenge"}
+                )
             except ValueError:
                 url_ok = False
             valid = verified(row) and url_ok and row.get("http_status") == 200 and row.get("reachable_from_navigation") is True
-            record(f"{market}/{page}/page", "P1", row, valid, "关键页面缺失、非当前店铺、不可访问或没有导航入口", "发布正确页面并添加导航入口")
+            record(f"{market}/{page}/page", "P1", row, valid, "关键页面缺失、非当前市场路径、非当前店铺、不可访问或没有导航入口", "发布正确市场路径页面并添加导航入口")
             if page in approved_pages:
                 approved = approved_pages[page]
                 visible = words(row.get("raw", ""))
