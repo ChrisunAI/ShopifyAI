@@ -24,6 +24,7 @@ MARKET = {
     "language": ("language", "admin home product shipping returns faq"),
     "currency": ("currency", "admin product collection cart checkout"),
     "storefront_domain": ("domain", "admin"),
+    "market_path": ("market_path", ""),
     "payment_methods": ("list", "payment checkout"),
     "shipping.origin_country": ("country", "admin shipping product"),
     "shipping.warehouse_ref": ("text", ""),
@@ -71,7 +72,7 @@ def validate_value(key, value):
         raise ValueError(f"{key} 必须是整数")
     if kind == "object" and (not isinstance(value, dict) or set(value) != {"time", "timezone"}):
         raise ValueError(f"{key} 需要截单时间与时区")
-    if kind in {"text", "country", "currency", "language"} and not isinstance(value, str):
+    if kind in {"text", "country", "currency", "language", "market_path"} and not isinstance(value, str):
         raise ValueError(f"{key} 必须是文本")
     normalize(key, value)
 
@@ -146,7 +147,7 @@ OPTIONAL_GMC_EXTRA_FIELDS = {
 }
 
 BUILD_OPTIONAL_MARKET_FIELDS = {
-    "storefront_domain", "returns.destination_country", "payment_methods",
+    "storefront_domain", "market_path", "returns.destination_country", "payment_methods",
     "shipping.carriers", "shipping.business_days", "shipping.cutoff",
     "shipping.warehouse_ref", "returns.address_ref",
 } | OPTIONAL_GMC_EXTRA_FIELDS
@@ -162,7 +163,7 @@ def missing(data, live=False, for_build=False):
         required.discard("payment.enabled_methods")
         optional = BUILD_OPTIONAL_MARKET_FIELDS
     else:
-        optional = {"storefront_domain", "returns.destination_country"} | OPTIONAL_GMC_EXTRA_FIELDS | (set() if live else {"payment_methods"})
+        optional = {"storefront_domain", "market_path", "returns.destination_country"} | OPTIONAL_GMC_EXTRA_FIELDS | (set() if live else {"payment_methods"})
     required.update(f"market.{country}.{field}" for country in markets for field in MARKET.keys() - optional)
     return sorted(required - values.keys()) + ([] if markets else ["销售市场"])
 

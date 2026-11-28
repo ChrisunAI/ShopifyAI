@@ -1,0 +1,373 @@
+"""Automatic multi-market storefront audit planner and runner.
+
+Reads enabled markets, storefront domains, market subfolder paths (e.g. /fr-fr),
+legal entity name, payment methods, and backend registration exclusion terms directly
+from store-facts.json / pages/*.json so employees never have to remember market URLs
+or technical CLI flags.
+"""
+import json
+import os
+import re
+import subprocess
+from pathlib import Path
+from urllib.parse import urlparse
+
+from . import facts
+from .storage import now
+
+ROOT = Path(__file__).resolve().parents[1]
+BROWSER_MJS = ROOT / "scripts/browser.mjs"
+
+CARD_METHOD_RE = re.compile(
+    r"visa|master|amex|american express|credit|debit|card|shopify payments|stripe|carte|kreditkarte|tarjeta|carta|creditcard|信用卡|借记卡",
+    re.I,
+)
+
+
+def _normalize_market_path(raw):
+    text = str(raw or "").strip()
+    if text in {"", "/"}:
+        return ""
+    if not text.startswith("/"):
+        text = "/" + text
+    return text.rstrip("/").lower()
+
+
+def _detect_expect_cards(confirmed_values, market):
+    methods = list(confirmed_values.get(f"market.{market}.payment_methods") or [])
+    if not methods:
+        methods = list(confirmed_values.get("payment.enabled_methods") or [])
+    return any(CARD_METHOD_RE.search(str(item)) for item in methods)
+
+
+def _auto_forbidden_terms(store, entity_name, extra_terms=None):
+    terms = []
+    for item in extra_terms or []:
+        t = str(item or "").strip()
+        if t:
+            terms.append(t)
+    if store.file("research-report.json").exists():
+        report = store.read("research-report.json")
+        for key in ("account_entity_name", "shopify_account_entity", "backend_entity_name"):
+            val = str(report.get(key) or "").strip()
+            if val and val.lower() != str(entity_name or "").lower():
+                terms.append(val)
+    seen = set()
+    unique = []
+    for t in terms:
+        low = t.lower()
+        if low not in seen:
+            seen.add(low)
+            unique.append(t)
+    return unique
+
+
+def find_playwright_entry():
+    candidates = []
+    env_pw = os.environ.get("FACTORY_PLAYWRIGHT", "").strip()
+    if env_pw and Path(env_pw).exists():
+        candidates.append(env_pw)
+    local = ROOT / "node_modules/playwright/index.mjs"
+    if local.exists():
+        candidates.append(str(local))
+    npx_dir = Path.home() / ".npm/_npx"
+    if npx_dir.exists():
+        candidates.extend(str(m) for m in sorted(npx_dir.glob("*/node_modules/playwright/index.mjs")))
+    for candidate in candidates:
+        probe = (
+            f"import fs from 'node:fs'; const pw = await import({json.dumps(Path(candidate).as_uri())});"
+            "const exe = pw.chromium.executablePath(); process.exit(exe && fs.existsSync(exe) ? 0 : 2);"
+        )
+        res = subprocess.run(["node", "--input-type=module", "-e", probe], capture_output=True)
+        if res.returncode == 0:
+            return candidate
+    return ""
+
+
+def build_audit_plan(
+    store,
+    *,
+    preview_theme_id="",
+    base_url="",
+    market="",
+    password="",
+    forbidden_terms=None,
+    use_myshopify=False,
+):
+    """Build exact per-market audit targets from confirmed store facts and page drafts."""
+    run_state = store.read("run-state.json")
+    fact_data = store.read("store-facts.json")
+    confirmed = facts.confirmed(fact_data)
+    entity_name = str(confirmed.get("company.legal_name") or "").strip()
+    forbidden = _auto_forbidden_terms(store, entity_name, forbidden_terms)
+
+    if market:
+        markets = [market.upper()]
+    else:
+        markets = facts.market_countries(confirmed)
+        if not markets:
+            markets = ["DEFAULT"]
+
+    explicit_origin = ""
+    if base_url:
+        parsed = urlparse(base_url)
+        if not parsed.scheme or not parsed.netloc:
+            raise ValueError(f"无效的巡检基础网址：{base_url}")
+        explicit_origin = f"{parsed.scheme}://{parsed.netloc}"
+
+    targets = []
+    for code in markets:
+        market_path = ""
+        if code != "DEFAULT":
+            market_path = _normalize_market_path(confirmed.get(f"market.{code}.market_path", ""))
+            if not market_path and store.file(f"pages/{code}.json").exists():
+                draft = store.read(f"pages/{code}.json")
+                market_path = _normalize_market_path(draft.get("market_path", ""))
+
+        if explicit_origin:
+            origin = explicit_origin
+        else:
+            host = (
+                store.shop
+                if use_myshopify
+                else str(confirmed.get(f"market.{code}.storefront_domain") or run_state["primary_domain"]).strip()
+            )
+            origin = f"https://{host}"
+
+        entry_url = f"{origin}{market_path or '/'}"
+        if preview_theme_id:
+            sep = "&" if "?" in entry_url else "?"
+            entry_url = f"{entry_url}{sep}preview_theme_id={preview_theme_id}"
+
+        language = str(confirmed.get(f"market.{code}.language") or confirmed.get("shop.language") or "").lower()
+        allow_cjk = language.startswith("zh")
+        expect_cards = _detect_expect_cards(confirmed, code)
+        rel_out = f"evidence/audit/{code.lower()}"
+        out_dir = store.path / rel_out
+
+        cmd = ["node", str(BROWSER_MJS), "audit", entry_url, str(out_dir)]
+        if password:
+            cmd.extend(["--password", password])
+        if forbidden:
+            cmd.extend(["--forbidden", ",".join(forbidden)])
+        if entity_name:
+            cmd.extend(["--entity", entity_name])
+        if expect_cards:
+            cmd.append("--expect-cards")
+        if allow_cjk:
+            cmd.append("--allow-cjk")
+
+        targets.append(
+            {
+                "market": code,
+                "language": language,
+                "expected_market": market_path or "default",
+                "expected_market_path": market_path,
+                "entry_url": entry_url,
+                "entity_name": entity_name,
+                "forbidden_terms": forbidden,
+                "expect_cards": expect_cards,
+                "allow_cjk": allow_cjk,
+                "output_rel": rel_out,
+                "output_dir": str(out_dir),
+                "command": cmd,
+            }
+        )
+
+    return {
+        "shop_domain": store.shop,
+        "primary_domain": run_state["primary_domain"],
+        "facts_version": fact_data["version"],
+        "preview_theme_id": str(preview_theme_id or ""),
+        "markets": targets,
+    }
+
+
+def render_multi_market_summary(summary):
+    lines = [
+        f"# {summary['shop_domain']} 全市场自动巡检总报告",
+        "",
+        f"- **巡检时间**：{summary['checked_at']}",
+        f"- **目标市场总数**：{summary['markets_total']}（已完整验证：{summary['markets_verified']} / 未通过或存在跳回：{summary['markets_total'] - summary['markets_verified']}）",
+        f"- **全市场总体结果**：{'✅ 全部通过' if summary['passed'] else '❌ 存在未验证页面或 P0/P1 阻断项'}",
+        "",
+        "## 各市场实际检查对照表",
+        "",
+        "| 市场 | 目标路径 | 首页实际打开网址 | 首页状态 | 页面验证 | 商品页验证 | P0/P1/P2 | 详细报告 |",
+        "| --- | --- | --- | --- | --- | --- | --- | --- |",
+    ]
+    for item in summary["markets"]:
+        home_status = "✅ 已验证" if item["home_verified"] else "❌ 未验证"
+        counts = f"{item['p0_count']} / {item['p1_count']} / {item['p2_count']}"
+        lines.append(
+            f"| `{item['market']}` | `{item['expected_market']}` | {item['actual_home_url']} | {home_status} | "
+            f"{item['pages_verified']}/{item['pages_total']}（未验证 {item['pages_unverified']}） | "
+            f"{item['products_verified']}/{item['products_total']}（未验证 {item['products_unverified']}） | "
+            f"{counts} | `{item['report_md']}` |"
+        )
+    lines.append("")
+    if summary.get("uncovered_alternate_markets"):
+        lines.extend(
+            [
+                "## ⚠️ 网站额外发现但未纳入巡检的市场入口",
+                "",
+                "系统在页面中检测到以下在线市场入口，尚未配置在店铺事实库中，请确认是否需要补录并一并巡检：",
+                "",
+            ]
+        )
+        for alt in summary["uncovered_alternate_markets"]:
+            lines.append(f"- `{alt['market_prefix'] or 'default'}` → {alt['url']}（来源：{alt['source']}）")
+        lines.append("")
+    if summary.get("blocking_issues"):
+        lines.extend(["## 阻断问题汇总（P0 / P1）", ""])
+        for iss in summary["blocking_issues"]:
+            lines.append(f"- **[{iss['severity']}]** `{iss['market']}` / `{iss['area']}`：{iss['reason']}")
+        lines.append("")
+    return "\n".join(lines) + "\n"
+
+
+def run_store_audit(
+    store,
+    *,
+    preview_theme_id="",
+    base_url="",
+    market="",
+    password="",
+    forbidden_terms=None,
+    use_myshopify=False,
+    local_fixture=False,
+):
+    """Automatically run browser.mjs audit for EVERY configured market and write a unified Chinese report."""
+    plan = build_audit_plan(
+        store,
+        preview_theme_id=preview_theme_id,
+        base_url=base_url,
+        market=market,
+        password=password,
+        forbidden_terms=forbidden_terms,
+        use_myshopify=use_myshopify,
+    )
+    pw_entry = find_playwright_entry()
+    env = dict(os.environ)
+    if pw_entry:
+        env["FACTORY_PLAYWRIGHT"] = pw_entry
+
+    audited_entries = []
+    blocking_issues = []
+    audited_prefixes = set()
+    detected_alternates = []
+
+    for target in plan["markets"]:
+        Path(target["output_dir"]).mkdir(parents=True, exist_ok=True)
+        if local_fixture:
+            runner = (
+                f"import {{ chromium, auditStorefront }} from {json.dumps(BROWSER_MJS.as_uri())};"
+                "const browser = await chromium();"
+                "try {"
+                f"  await auditStorefront(browser, {json.dumps(target['entry_url'])}, {json.dumps(target['output_dir'])}, {{"
+                f"    password: {json.dumps(password)},"
+                f"    forbiddenTerms: {json.dumps(target['forbidden_terms'])},"
+                f"    entityName: {json.dumps(target['entity_name'])},"
+                f"    allowCjk: {json.dumps(target['allow_cjk'])},"
+                f"    expectCards: {json.dumps(target['expect_cards'])},"
+                "    localFixture: true,"
+                "  });"
+                "} finally { await browser.close(); }"
+            )
+            proc = subprocess.run(
+                ["node", "--input-type=module", "-e", runner],
+                env=env,
+                capture_output=True,
+                text=True,
+            )
+        else:
+            proc = subprocess.run(target["command"], env=env, capture_output=True, text=True)
+
+        if proc.returncode != 0:
+            raise RuntimeError(
+                f"市场 {target['market']} 自动巡检失败（{target['entry_url']}）：\n{proc.stderr.strip() or proc.stdout.strip()}"
+            )
+
+        report_json_path = Path(target["output_dir"]) / "storefront-audit.json"
+        report = json.loads(report_json_path.read_text(encoding="utf-8"))
+        ms = report.get("market_summary", {})
+        issues = report.get("issues", [])
+        p0 = [i for i in issues if i.get("severity") == "P0"]
+        p1 = [i for i in issues if i.get("severity") == "P1"]
+        p2 = [i for i in issues if i.get("severity") == "P2"]
+        for iss in p0 + p1:
+            blocking_issues.append({"market": target["market"], **iss})
+
+        audited_prefixes.add(target["expected_market_path"])
+        for alt in report.get("detected_alternate_markets", []):
+            detected_alternates.append(alt)
+
+        market_verified = (
+            bool(ms.get("home_verified"))
+            and ms.get("pages_unverified", 0) == 0
+            and ms.get("products_unverified", 0) == 0
+        )
+        audited_entries.append(
+            {
+                "market": target["market"],
+                "expected_market": report.get("expected_market", target["expected_market"]),
+                "entry_url": target["entry_url"],
+                "actual_home_url": report.get("actual_home_url", target["entry_url"]),
+                "actual_home_market": report.get("actual_home_market", target["expected_market"]),
+                "home_html_lang": report.get("home_html_lang", ""),
+                "home_verified": bool(ms.get("home_verified")),
+                "market_fully_verified": market_verified,
+                "pages_total": ms.get("pages_total", len(report.get("pages", []))),
+                "pages_verified": ms.get("pages_verified", 0),
+                "pages_unverified": ms.get("pages_unverified", 0),
+                "products_total": ms.get("products_total", len(report.get("products", []))),
+                "products_verified": ms.get("products_verified", 0),
+                "products_unverified": ms.get("products_unverified", 0),
+                "unverified_items": ms.get("unverified_items", []),
+                "p0_count": len(p0),
+                "p1_count": len(p1),
+                "p2_count": len(p2),
+                "report_json": f"{target['output_rel']}/storefront-audit.json",
+                "report_md": f"{target['output_rel']}/storefront-audit.md",
+            }
+        )
+
+    # Check if the live storefront exposes alternate markets that were NOT audited in this run
+    uncovered = []
+    seen_alt = set()
+    for alt in detected_alternates:
+        prefix = _normalize_market_path(alt.get("market_prefix", ""))
+        key = (alt.get("url", ""), prefix)
+        if key in seen_alt:
+            continue
+        seen_alt.add(key)
+        if not market and prefix not in audited_prefixes:
+            uncovered.append({"market_prefix": prefix, "url": alt.get("url", ""), "source": alt.get("source", "")})
+            blocking_issues.append(
+                {
+                    "market": "MULTI_MARKET",
+                    "severity": "P1",
+                    "area": prefix or "default",
+                    "reason": f"站点页面暴露了未纳入本次自动巡检的在线市场入口 {alt.get('url', '')}（前缀：{prefix or 'default'}），请核对并补跑该市场巡检",
+                }
+            )
+
+    markets_verified = sum(1 for item in audited_entries if item["market_fully_verified"])
+    all_markets_verified = bool(audited_entries) and markets_verified == len(audited_entries) and not uncovered
+    summary = {
+        "shop_domain": store.shop,
+        "facts_version": plan["facts_version"],
+        "checked_at": now(),
+        "markets_total": len(audited_entries),
+        "markets_verified": markets_verified,
+        "all_markets_verified": all_markets_verified,
+        "passed": all_markets_verified and len(blocking_issues) == 0,
+        "markets": audited_entries,
+        "uncovered_alternate_markets": uncovered,
+        "blocking_issues": blocking_issues,
+        "summary_json": "evidence/audit/audit-summary.json",
+        "summary_md": "evidence/audit/AUDIT-SUMMARY.md",
+    }
+    store.write("evidence/audit/audit-summary.json", summary)
+    store.text("evidence/audit/AUDIT-SUMMARY.md", render_multi_market_summary(summary))
+    return summary

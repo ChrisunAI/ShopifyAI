@@ -1177,6 +1177,8 @@ def auto_draft(store, country, *, market_path="", assortment="", category="", ev
     if lang_key not in values:
         raise ValueError(f"尚未确认市场 {country} 的语言（{lang_key}）")
     language = qa.normalize(lang_key, values[lang_key])
+    if not market_path:
+        market_path = str(values.get(f"market.{country}.market_path") or "").strip()
     lang_prefix = language.split("-", 1)[0]
     if lang_prefix not in SUPPORTED_AUTO_LANGS:
         raise ValueError(

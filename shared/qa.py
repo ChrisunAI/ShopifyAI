@@ -115,6 +115,14 @@ def normalize(key, value):
         if not re.fullmatch(r"[a-zA-Z]{2,3}(?:-[a-zA-Z0-9]{2,8})*", str(value)):
             raise ValueError("语言需要有效的 BCP 47 标签")
         return str(value).lower()
+    if kind == "market_path":
+        cleaned = str(value).strip()
+        if cleaned in {"", "/"}:
+            return ""
+        cleaned = cleaned.rstrip("/")
+        if not re.fullmatch(r"/[a-zA-Z]{2}(?:-[a-zA-Z]{2,4})?", cleaned):
+            raise ValueError("市场子目录需为空字符串或类似 /fr-fr、/de-de 的前缀")
+        return cleaned.lower()
     if kind == "object":
         if not isinstance(value, dict) or not re.fullmatch(r"(?:[01]\d|2[0-3]):[0-5]\d", value.get("time", "")):
             raise ValueError("截单时间需使用 HH:MM")
@@ -181,14 +189,16 @@ def index_rows(rows, keys):
     return result
 
 
-def storefront_checks(checks, market, allowed_hosts, variants):
+def storefront_checks(checks, market, allowed_hosts, variants, expected_market_path=""):
     widths = {390, 1440}
     home = checks.get(("homepage", market), {})
     footer = checks.get(("footer", market), {})
     shopping_url = home.get("shopping_url", "")
     try:
         parsed = public_url(shopping_url)
-        shopping_link = parsed.hostname in allowed_hosts and bool(
+        prefix = str(expected_market_path or "").rstrip("/")
+        prefix_ok = not prefix or parsed.path.lower().startswith(prefix.lower() + "/")
+        shopping_link = parsed.hostname in allowed_hosts and prefix_ok and bool(
             re.fullmatch(r"/(?:[a-z]{2,3}(?:-[a-zA-Z0-9]+)*/)?(?:collections|products)/[\w-]+/?", parsed.path))
     except ValueError:
         shopping_link = False
@@ -299,26 +309,37 @@ def compare(store, capture, previous=None):
                    f"{label}未通过或缺少证据", row.get("desired") or f"打开真实页面并验证{label}")
         if run["mode"] == "live":
             variants = capture.get("catalog", {}).get(market, {}).get("variants", [])
-            for name, row, observed in storefront_checks(checks, market, hosts(market), variants):
+            market_prefix = str(values.get(f"market.{market}.market_path") or "").rstrip("/")
+            if not market_prefix and store.file(f"pages/{market}.json").exists():
+                draft_meta = store.read(f"pages/{market}.json")
+                if draft_meta.get("facts_version") == revision:
+                    market_prefix = str(draft_meta.get("market_path") or "").rstrip("/")
+            for name, row, observed in storefront_checks(checks, market, hosts(market), variants, market_prefix):
                 label = LIVE_STOREFRONT[name]
                 record(f"{market}/{name}", "P1", row, verified(row) and observed and row.get("passed") is True,
                        f"{label}未通过或缺少证据", f"在 1440px 和 390px 实测{label}")
 
     pages = index_rows(capture["pages"], ("page", "market"))
     links = {}
+    verified_markets = {}
     for market in markets:
         links[market] = {}
         extras = set(capture.get("required_pages_by_market", {}).get(market, []))
         approved_pages = {}
-        expected_market_path = ""
+        expected_market_path = str(values.get(f"market.{market}.market_path") or "").rstrip("/")
         private_draft = f"pages/{market}.json"
         if store.file(private_draft).exists():
             generated = store.read(private_draft)
             if generated["facts_version"] == revision:
                 extras.update(generated.get("required_pages", []))
-                expected_market_path = str(generated.get("market_path") or "").rstrip("/")
+                if generated.get("market_path"):
+                    expected_market_path = str(generated.get("market_path") or "").rstrip("/")
                 if run["mode"] == "live" and run["menu"] == "1":
                     approved_pages = generated.get("pages", {})
+        verified_markets[market] = {
+            "expected_market_path": expected_market_path or "default",
+            "policy_urls": links[market],
+        }
         for page in sorted(POLICIES | extras):
             row = pages.get((page, market), {})
             url = row.get("url", "")
@@ -440,6 +461,7 @@ def compare(store, capture, previous=None):
                 content_generation=capture.get("content_generation"),
                 started_at=capture["started_at"], completed_at=capture["completed_at"], issues=issues + resolved,
                 counts=counts, passed=counts["P0"] == counts["P1"] == 0, policy_urls=links,
+                verified_markets=verified_markets,
                 review_scope="storefront", capture_hash=hashlib.sha256(dump(capture).encode()).hexdigest())
 
 

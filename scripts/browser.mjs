@@ -219,6 +219,13 @@ function renderAuditMarkdown(results) {
     `- **发现问题总数**：${results.issues.length}`,
     '',
   ];
+  if (results.detected_alternate_markets?.length) {
+    lines.push('## 页面检测到的其他市场入口', '');
+    for (const alt of results.detected_alternate_markets) {
+      lines.push(`- \`${alt.market_prefix || 'default'}\` → ${alt.url}（来源：${alt.source}）`);
+    }
+    lines.push('');
+  }
   if (ms.unverified_items?.length) {
     lines.push('## 未验证页面 / 市场跳回清单', '', '| 类型 | 请求路径 | 实际打开网址 | 实际市场 | 状态 |', '| --- | --- | --- | --- | --- |');
     for (const item of ms.unverified_items) {
@@ -284,6 +291,7 @@ export async function auditStorefront(browser, baseUrl, output, { pages = DEFAUL
     home_html_lang: '',
     checked_at: new Date().toISOString(),
     password_unlocked: false,
+    detected_alternate_markets: [],
     market_summary: {},
     viewports: {},
     pages: [],
@@ -414,11 +422,22 @@ export async function auditStorefront(browser, baseUrl, output, { pages = DEFAUL
             return '';
           }
         }).filter(Boolean);
+        const alternateMarkets = [];
+        for (const link of document.querySelectorAll('link[rel="alternate"][hreflang][href]')) {
+          const hreflang = (link.getAttribute('hreflang') || '').trim();
+          if (!hreflang || hreflang.toLowerCase() === 'x-default') continue;
+          try {
+            const u = new URL(link.href);
+            if (u.origin === location.origin) {
+              alternateMarkets.push({ url: `${u.origin}${u.pathname}`, pathname: u.pathname, source: `hreflang:${hreflang}` });
+            }
+          } catch { /* ignore invalid alternate link */ }
+        }
         return {
           overflow, hasCjk, text, brokenImgs, deadHashLinks, hasFavicon,
           footerHasContactInBlocks, contactOutsideFooter, footerPoweredBy, paymentIcons, footerFontMismatch,
           fontVarBroken, lookbookTopOverlay, lookbookHasHole, singularPluralBug, duplicateSectionImages,
-          productLinks, mainCollectionLinks, htmlLang: (document.documentElement.getAttribute('lang') || '').trim(),
+          productLinks, mainCollectionLinks, alternateMarkets, htmlLang: (document.documentElement.getAttribute('lang') || '').trim(),
           title: document.title, h1: document.querySelector('h1')?.innerText?.trim() || '', nav,
         };
       });
@@ -486,6 +505,20 @@ export async function auditStorefront(browser, baseUrl, output, { pages = DEFAUL
             mainColAdded += 1;
             if (mainColAdded >= 8) break;
           }
+        }
+        const altSeen = new Set();
+        for (const alt of metrics.alternateMarkets || []) {
+          const prefix = extractMarketPrefix(alt.pathname);
+          if (prefix === expectedMarketPrefix) continue;
+          const cleanUrl = stripQuery(alt.url);
+          const key = `${prefix}|${cleanUrl}`;
+          if (altSeen.has(key)) continue;
+          altSeen.add(key);
+          results.detected_alternate_markets.push({
+            market_prefix: prefix,
+            url: cleanUrl,
+            source: alt.source,
+          });
         }
       }
       if (isPasswordGate) results.issues.push({ severity: 'P0', area: `home-${width}`, reason: '站点处于密码保护页，请传入 --password 参数解锁巡检' });
@@ -932,7 +965,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   const argv = process.argv.slice(2);
   const [command, url, output] = argv;
   if (!['reference', 'audit'].includes(command) || !url || !output) {
-    throw Error('用法 node scripts/browser.mjs <reference|audit> URL PRIVATE-DIR [--password 密码] [--forbidden 敏感词1,敏感词2] [--allow-cjk]');
+    throw Error('用法 node scripts/browser.mjs <reference|audit> URL PRIVATE-DIR [--password 密码] [--forbidden 敏感词1,敏感词2] [--entity 法定主体名] [--expect-cards] [--allow-cjk]');
   }
   const flag = (name) => {
     const idx = argv.indexOf(name);

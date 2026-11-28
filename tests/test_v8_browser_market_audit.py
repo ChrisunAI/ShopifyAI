@@ -8,7 +8,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 from scripts.demo import install_facts, make_shop
-from shared import pages, qa
+from shared import audit, facts, pages, qa
 from shared.storage import now
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -79,13 +79,14 @@ def _html_doc(*, lang, title, h1, body_html, header_links, footer_links, extra_h
 class MockMultiMarketStore:
     """Mock storefront with distinct default (US/EN) and French (/fr-fr) pages, plus configurable fallback redirects."""
 
-    def __init__(self, redirects=None):
+    def __init__(self, redirects=None, advertise_fr_hreflang=False):
         self.redirects = dict(redirects or {})
+        self.advertise_fr_hreflang = advertise_fr_hreflang
         self.requests = []
         self.server = None
         self.thread = None
 
-    def build_routes(self):
+    def build_routes(self, base_origin=""):
         us_header = [("Shop All", "/collections/all"), ("Curtains", "/collections/curtains")]
         us_footer = [
             ("About Us", "/pages/about-us"),
@@ -141,6 +142,11 @@ class MockMultiMarketStore:
             "</script>"
         )
 
+        us_home_extra = (
+            f'<link rel="alternate" hreflang="fr-FR" href="{base_origin}/fr-fr" />'
+            if self.advertise_fr_hreflang and base_origin
+            else ""
+        )
         routes = {
             "/": _html_doc(
                 lang="en",
@@ -149,6 +155,7 @@ class MockMultiMarketStore:
                 body_html='<p>US Storefront</p><a href="/products/linen-shade">Linen Shade</a>',
                 header_links=us_header,
                 footer_links=us_footer,
+                extra_head=us_home_extra,
             ),
             "/collections/all": _html_doc(
                 lang="en",
@@ -174,6 +181,46 @@ class MockMultiMarketStore:
                 header_links=us_header,
                 footer_links=us_footer,
                 extra_head=pdp_json_ld,
+            ),
+            "/pages/about-us": _html_doc(
+                lang="en",
+                title="About Us",
+                h1="About Maison Lumiere",
+                body_html=f"{long_us_copy}{long_us_copy}{entity_us}",
+                header_links=us_header,
+                footer_links=us_footer,
+            ),
+            "/pages/contact": _html_doc(
+                lang="en",
+                title="Contact Us",
+                h1="Contact Us",
+                body_html=f'<form action="/contact"><input name="email" /></form>{long_us_copy}{entity_us}',
+                header_links=us_header,
+                footer_links=us_footer,
+            ),
+            "/pages/faq": _html_doc(
+                lang="en",
+                title="FAQ",
+                h1="Frequently Asked Questions",
+                body_html=f"<details><summary>Shipping?</summary><p>4–7 business days.</p></details>{long_us_copy}{entity_us}",
+                header_links=us_header,
+                footer_links=us_footer,
+            ),
+            "/pages/payment-policy": _html_doc(
+                lang="en",
+                title="Payment Policy",
+                h1="Payment Policy",
+                body_html=f"<p>We accept Visa, Mastercard, and PayPal in USD.</p>{long_us_copy}{entity_us}",
+                header_links=us_header,
+                footer_links=us_footer,
+            ),
+            "/pages/return-refund-policy": _html_doc(
+                lang="en",
+                title="Return & Refund Policy",
+                h1="US Return & Refund Policy",
+                body_html=f"<p>DEFAULT_US_RETURN_PAGE_MARKER: 30-day return policy.</p>{long_us_copy}{entity_us}",
+                header_links=us_header,
+                footer_links=us_footer,
             ),
             "/policies/refund-policy": _html_doc(
                 lang="en",
@@ -312,8 +359,8 @@ class MockMultiMarketStore:
         return routes
 
     def __enter__(self):
-        routes = self.build_routes()
         parent = self
+        routes = {}
 
         class Handler(BaseHTTPRequestHandler):
             def do_GET(self):
@@ -350,6 +397,7 @@ class MockMultiMarketStore:
                 return
 
         self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        routes.update(self.build_routes(self.base_origin))
         self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
         self.thread.start()
         return self
@@ -594,6 +642,71 @@ try {{
             result_ok = qa.compare(store, capture)
             returns_issues_ok = [i for i in result_ok["issues"] if i["area"] == "returns" and "非当前市场路径" in i["reason"]]
             self.assertEqual(len(returns_issues_ok), 0)
+
+    def test_auto_store_audit_orchestrates_all_markets_without_manual_url_flags(self):
+        if not find_playwright_entry():
+            self.skipTest("Playwright 未安装，跳过真浏览器多市场编排回归")
+        with tempfile.TemporaryDirectory() as tmp, MockMultiMarketStore(advertise_fr_hreflang=True) as mock:
+            store = make_shop(Path(tmp), "US")
+            install_facts(store, "US")
+            # Add FR market + market_path="/fr-fr" + shared legal entity into store-facts.json
+            f = store.read("store-facts.json")
+            proof = "evidence/merchant-fixture.txt"
+            store.file(proof).parent.mkdir(parents=True, exist_ok=True)
+            store.file(proof).write_text("fixture", encoding="utf-8")
+            f["fields"]["company.legal_name"] = facts.make_record("Maison Lumiere SAS", "merchant", "confirmed", proof, actor="merchant")
+            f["fields"]["market.US.market_path"] = facts.make_record("", "shopify", "confirmed", proof, actor="merchant")
+            # Copy US market fields for FR and set FR language/currency/market_path
+            for key, rec in list(f["fields"].items()):
+                if key.startswith("market.US."):
+                    fr_key = "market.FR." + key.split(".", 2)[2]
+                    f["fields"][fr_key] = dict(rec)
+            f["fields"]["market.FR.language"] = facts.make_record("fr-fr", "shopify", "confirmed", proof, actor="merchant")
+            f["fields"]["market.FR.currency"] = facts.make_record("EUR", "shopify", "confirmed", proof, actor="merchant")
+            f["fields"]["market.FR.market_path"] = facts.make_record("/fr-fr", "shopify", "confirmed", proof, actor="merchant")
+            store.write("store-facts.json", f)
+
+            # pages.auto_draft MUST inherit /fr-fr automatically without manual --market-path
+            pages.auto_draft(store, "FR")
+            self.assertEqual(store.read("pages/FR.json")["market_path"], "/fr-fr")
+
+            # Single system-driven audit call automatically covers BOTH FR (/fr-fr) and US (/)
+            summary = audit.run_store_audit(store, base_url=mock.base_origin, local_fixture=True)
+            self.assertEqual(summary["markets_total"], 2)
+            self.assertEqual(summary["markets_verified"], 2)
+            self.assertTrue(summary["all_markets_verified"])
+            self.assertEqual(summary["uncovered_alternate_markets"], [])
+            by_market = {item["market"]: item for item in summary["markets"]}
+            self.assertEqual(by_market["FR"]["actual_home_url"], f"{mock.base_origin}/fr-fr")
+            self.assertEqual(by_market["US"]["actual_home_url"], f"{mock.base_origin}/")
+            self.assertTrue(store.file("evidence/audit/AUDIT-SUMMARY.md").exists())
+            summary_md = store.file("evidence/audit/AUDIT-SUMMARY.md").read_text(encoding="utf-8")
+            self.assertIn("`/fr-fr`", summary_md)
+            self.assertIn("`FR`", summary_md)
+            self.assertIn("`US`", summary_md)
+
+    def test_auto_store_audit_flags_uncovered_hreflang_alternate_market(self):
+        if not find_playwright_entry():
+            self.skipTest("Playwright 未安装，跳过真浏览器未覆盖市场检测回归")
+        with tempfile.TemporaryDirectory() as tmp, MockMultiMarketStore(advertise_fr_hreflang=True) as mock:
+            store = make_shop(Path(tmp), "US")
+            install_facts(store, "US")
+            f = store.read("store-facts.json")
+            proof = "evidence/merchant-fixture.txt"
+            store.file(proof).parent.mkdir(parents=True, exist_ok=True)
+            store.file(proof).write_text("fixture", encoding="utf-8")
+            f["fields"]["company.legal_name"] = facts.make_record("Maison Lumiere SAS", "merchant", "confirmed", proof, actor="merchant")
+            store.write("store-facts.json", f)
+
+            # Only US is configured, but live homepage exposes hreflang fr-FR -> /fr-fr!
+            summary = audit.run_store_audit(store, base_url=mock.base_origin, local_fixture=True)
+            self.assertFalse(summary["all_markets_verified"])
+            self.assertFalse(summary["passed"])
+            prefixes = [item["market_prefix"] for item in summary["uncovered_alternate_markets"]]
+            self.assertIn("/fr-fr", prefixes)
+            summary_md = store.file("evidence/audit/AUDIT-SUMMARY.md").read_text(encoding="utf-8")
+            self.assertIn("未纳入巡检的市场入口", summary_md)
+            self.assertIn("/fr-fr", summary_md)
 
 
 if __name__ == "__main__":

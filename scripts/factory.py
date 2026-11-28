@@ -8,7 +8,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from shared import actions, delivery, design, facts, goods, pages, qa, rules, state
+from shared import actions, audit, delivery, design, facts, goods, pages, qa, rules, state
 from shared.storage import Store, dump, now, read_json
 
 PRIVATE = ROOT / "stores-private"
@@ -40,6 +40,7 @@ def parser():
         "dawn": ["shop", "base", "input"], "pages": ["shop", "country", "input"],
         "pages-draft": ["shop", "country"],
         "prepare": ["shop", "input"], "verify": ["shop", "input"],
+        "audit-plan": ["shop"], "audit": ["shop"],
         "qa": ["shop", "input"], "gmc": ["shop"],
     }
     for job, fields in definitions.items():
@@ -53,6 +54,13 @@ def parser():
             cmd.add_argument("--assortment", default="")
             cmd.add_argument("--category", default="")
             cmd.add_argument("--evidence", default=None)
+        if job in {"audit-plan", "audit"}:
+            cmd.add_argument("--preview-theme-id", default="")
+            cmd.add_argument("--base-url", default="")
+            cmd.add_argument("--market", default="")
+            cmd.add_argument("--password", default="")
+            cmd.add_argument("--forbidden", default="")
+            cmd.add_argument("--use-myshopify", action="store_true")
         if job == "approve":
             cmd.add_argument("--purpose", choices=["publish", "existing_public"], default="publish")
         if job == "route":
@@ -128,6 +136,20 @@ def run(args):
     if args.job == "pages-draft":
         return pages.auto_draft(store, args.country, market_path=args.market_path,
                                 assortment=args.assortment, category=args.category, evidence_ref=args.evidence)
+    if args.job == "audit-plan":
+        terms = [t.strip() for t in args.forbidden.split(",") if t.strip()]
+        return audit.build_audit_plan(
+            store, preview_theme_id=args.preview_theme_id, base_url=args.base_url,
+            market=args.market, password=args.password, forbidden_terms=terms,
+            use_myshopify=args.use_myshopify,
+        )
+    if args.job == "audit":
+        terms = [t.strip() for t in args.forbidden.split(",") if t.strip()]
+        return audit.run_store_audit(
+            store, preview_theme_id=args.preview_theme_id, base_url=args.base_url,
+            market=args.market, password=args.password, forbidden_terms=terms,
+            use_myshopify=args.use_myshopify,
+        )
     data = store.read(args.input)
     if args.job == "bind":
         return state.bind(store, data)
