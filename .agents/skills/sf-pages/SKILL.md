@@ -7,21 +7,21 @@ description: 建站助手内部的 GMC 必备政策、独立页面（About/Conta
 
 核心铁律：**绝不能只填 Shopify 后台 Settings → Policies，也绝不能交出东拼西凑、存在残句、双句点或孤立卡片的粗糙页面！** 必须一次性高质量完成 **① Shopify 内置政策、② 品牌级排版与充实严谨内容的 Online Store 全套独立页面（含交互式折叠 FAQ）、③ 顶部主导航与 4 列严格统一的原生页脚导航**，达到世界级独立站阅读质感与 GMC 合规标准。
 
-## 1. 生成品牌级目标市场页面包（`pages-draft` / `pages`）
+## 1. 生成国家法规 + 品类自适应的品牌级政策与页面包（`pages-draft` / `pages`）
 
-- 全部商业事实唯一取自已确认的 `store-facts.json`；**严禁泄露 Shopify 后台注册主体或私人联系方式**；非中文市场零中文残留、零模板占位词。
-- **严谨文案质量铁律（系统代码同步硬校验）**：
-  - **严禁半句/断链残句**：不得出现结尾悬空的 `See our`、悬空冒号 `:` 或分号 `;`（严禁直接复制 Shopify 默认隐私模板后漏掉列表项！），也不得出现缺失主语的小写字母开头残句（如 `explains how personal information is handled.`）；
-  - **严禁标点与格式瑕疵**：公司法定名带句点（如 `Inc.`、`Ltd.`）时不产生双句点 `..`；免运费在顶部摘要卡展示为自然易读的 `Free ($0 USD)` / `Gratuit` / `Kostenlos` 而非生硬的 `0 USD`；
-  - **摘要卡片列数均衡**：政策页顶部 `.sf-summary-grid` 桌面端自动按 2/3/4 列均衡对齐（彻底杜绝 3+1 孤立掉行卡片！）。
-- 运行 `python3 scripts/factory.py pages-draft SHOP COUNTRY --assortment "<基于本店真实商品品类的2-3句精准英文/当地语品牌产品定位>"` 一键生成全套品牌级页面与导航蓝图（支持 EN / FR / DE / PL，自动内置顶部品牌色条摘要卡片 `.sf-summary-grid`、折叠手风琴 FAQ `.sf-faq-list` 和胶囊式相关链接 `.sf-related-links`）；如需进一步定制，可在此基础上编辑后运行 `factory.py pages SHOP COUNTRY input.json`。
-- **各核心页面必须达到的旗舰标准**：
-  1. **About Us（`/pages/about-us`）**：**严禁写成两句干瘪套话！** 必须包含至少 **4 个充实章节**：① 品牌使命与解决的真实生活痛点；② 主营产品系列特色与选品/参数透明标准（紧扣本店真实商品品类）；③ 透明定价、配送履约与售后承诺；④ 对外经营主体披露与客服联系入口。
-  2. **FAQ（`/pages/faq`）**：**必须使用交互式折叠手风琴样式（`<details class="sf-faq-item"><summary class="sf-faq-q"><h2>...</h2><span class="sf-faq-icon">+</span></summary><div class="sf-faq-a">...</div></details>`）**，严禁把问答平铺成一整页纯文本！至少覆盖 **6–7 个买家高频问题**（配送时效与运费、每日截单与物流追踪、30 天退货步骤、破损/错发处理、退款时效与方式、支付方式与安全、产品选购/尺寸客服咨询）。
-  3. **Contact Us（`/pages/contact`）**：绑定 Shopify 原生 `contact` 表单模板，顶部配有 3 列等宽结构化摘要卡（经营主体、客服邮箱、电话），正文写清“售前选品/售后订单分别提供什么信息可更快处理”，并展示完整公开商业地址。
-  4. **Shipping Policy / Return & Refund Policy / Payment Policy**：顶部均自动带均衡的 **At-a-Glance 重点信息摘要卡片**（4 列/3 列/2 列无孤儿卡），正文条理清晰、语气自然可信、与 Shopify 后台及结账页 100% 一致。
-  5. **Privacy Policy & Terms of Service**：逻辑严谨完整、句段完整流畅（包含清晰的数据收集类别说明、用途、第三方服务商、Cookies、数据留存与消费者权利，零断句零悬空冒号！）。
-  6. **欧洲法定页**：面向 DE / FR / PL 时自动补建 `Legal Notice / Impressum` 与 `Right of Withdrawal`。
+- 全部商业事实唯一取自已确认的 `store-facts.json`；**严禁泄露 Shopify 后台注册主体或私人联系方式**；非中文市场零中文残留、零模板占位词（含 `[INSERT ...]` 方括号占位符）。
+- **严谨文案与经营主体披露铁律（系统代码同步硬校验）**：
+  - **每页必备经营主体披露卡（自动渲染 `.sf-entity-box`）**：About Us、Contact Us、Shipping、Return & Refund、Privacy、Terms、Payment、Legal Notice 与 Right of Withdrawal 底部自动生成结构化 **Business & Contact Information** 卡片（品牌名、对外法定经营主体、注册法域/编号、公开商业地址、可点击客服邮箱与电话、工作日与截单时区），并在纯白 `#FFFFFF` 杂志级阅读画布上呈现，绝不出现粉色/有色整页背景！
+  - **按目标国家自动适配法定条款**：系统按 `COUNTRY` 自动注入对应国家法规与消费者保护条款——**美国**（FTC 延迟发货通知与全额取消权、CCPA/CPRA 及美多州隐私权/GPC/COPPA）、**英国**（Consumer Rights Act 2015、14 天取消权、UK GDPR/ICO）、**加拿大**（PIPEDA/CASL/OPC）、**澳大利亚**（澳大利亚消费者法 ACL 强制法定声明、Privacy Act 1988/OAIC）、**德/法/波兰及全部欧盟国**（GDPR/DSGVO/RGPD/RODO、2 年法定质保、自动补建法定 `Impressum / Mentions légales` 与 14 天 `Widerrufsbelehrung / Droit de rétractation` 撤回页）。
+  - **按本店真实产品品类自动适配细则**：运行 `python3 scripts/factory.py pages-draft SHOP COUNTRY --category <品类> --assortment "<基于本店真实商品品类的2-3句精准英文/当地语品牌产品定位>"`（不传 `--category` 时也会自动从蓝图或商品计划推断品类），自动按 8 大品类（家居窗饰、服装鞋包、3C 数码、美妆个护、厨具餐具、宠物、户外、珠宝）定制 About Us 选品标准、退货包装/卫生细则、条款安全使用提示与品类专属选购 FAQ！
+  - **严禁半句/断链残句与标点瑕疵**：不得出现结尾悬空的 `See our`、悬空冒号 `:` 或分号 `;`、缺失主语的小写字母开头残句，或直接复制 Shopify 隐私模板残留的悬空 `"contact details provided below"`；公司名带 `Inc.`/`Ltd.` 自动去双句点 `..`；免运费展示为 `Free ($0 USD)`；摘要卡片 `.sf-summary-grid` 桌面端自动均衡对齐无孤卡。
+- **各核心页面必须达到的旗舰 GMC 标准（严禁手写缩水版绕过 `pages-draft`！）**：
+  1. **About Us（`/pages/about-us`）**：**顶部配 4 列经营概览卡 + 正文至少 5 个充实章节 + 底部结构化经营主体披露卡**——① 品牌故事与透明零售使命（绝不虚构成立年份）；② 主营产品系列与真实品类选品/质检标准；③ 透明定价与退换保障；④ 真实发货地、处理/运输时效、承运商与客服响应；⑤ **完整对外经营主体法定名、注册法域、公开商业地址、客服邮箱、客服电话与工作时间**。
+  2. **FAQ（`/pages/faq`）**：**必须使用交互式折叠手风琴样式（`<details class="sf-faq-item">`）**，覆盖 **8–9 个买家高频问题**（配送时效与运费、截单与追踪、发货前改址/取消、退货步骤、破损/错发处理、退款时效与方式、支付与安全、**本品类专属选型/尺码/测量/成分指南**、运营主体与客服联系）。
+  3. **Contact Us（`/pages/contact`）**：绑定 Shopify 原生 `contact` 表单模板，顶部配 3 列等宽摘要卡，正文写清售前/售后加速处理清单与完整商业地址，底部带经营主体卡。
+  4. **Shipping Policy（6 章节）/ Return & Refund Policy（6 章节）/ Payment Policy（4 章节）**：顶部均带均衡摘要卡，正文完整覆盖发货/追踪/丢件/改址取消、退货步骤/面单来源/补货费/破损错发/换货/退款银行到账说明、加密支付与 PCI-DSS/计费安全，以及国家法定保障与经营主体卡。
+  5. **Privacy Policy（9 章节）& Terms of Service（8 章节）**：包含完整数据控制者主体与地址电话、数据收集与用途、法律依据（EU/UK）、明确不出售个人数据声明、Cookies、数据安全与留存、**目标国专属隐私权与监管机构**、儿童隐私保护、知识产权、品类安全使用提示与国家强制消费者权利。
+  6. **欧洲法定页**：面向 DE / FR / PL 及其他欧盟国家时自动补建完整的 `Legal Notice / Impressum`（含电话、地址、登记号、Shopify 托管信息与争议提示）与 14 天 `Right of Withdrawal`（含标准撤回申报要素）。
 
 ## 2. 双轨同步写入 Shopify 后台
 

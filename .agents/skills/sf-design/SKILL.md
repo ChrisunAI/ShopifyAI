@@ -23,7 +23,7 @@ description: 建站助手内部的首页 ImageGen 素材定制、Dawn 2.0 组件
 - 确认店铺已有 Dawn 草稿主题（**绝不直接改动已发布的在线主题**）。
 - 可先运行 `python3 scripts/factory.py category-profile <category>` 核对本品类的画幅比例（`portrait` vs `square`）、推荐首页模块组合与产品页 `factory_details` 规格字段。
 - 通过 `factory.py dawn` 构建完整补丁（蓝图必须开启 `storefront: true`），在 `brief.category` 填写真实品类，并落齐以下 **五大旗舰架构**：
-  1. **多色阶品牌视觉系统（`visual_system`）**：完整填写 `paper`、`surface`、`dark_surface`、`on_dark`、`ink`、`accent`、`on_accent`、`accent_secondary`、`heading_font`、`body_font`、`spacing: "generous"`、`button_shape`、`ambient_effect`、`footer_tone`（推荐 `"dark"`）。
+  1. **洁净白底品牌视觉系统（`visual_system` — 代码硬防粉色/高饱和整页背景！）**：`paper` 选用纯白/极浅瓷白（`#FFFFFF` / `#FCFCFA` / `#FAFAFA`），`surface` 选用极克制的建筑中性浅灰/浅石色（`#F5F5F3` / `#F4F5F7` / `#F6F5F2`，严禁 `#EEDDD3` 等粉色/桃色/重米黄铺满区块！），完整填写 `dark_surface`、`on_dark`、`ink`、`accent`、`on_accent`、`accent_secondary`、`heading_font`、`body_font`、`spacing: "generous"`、`button_shape`、`ambient_effect: "clean"`、`footer_tone`（推荐 `"dark"`）。同时 Shopify `settings_data.json` 的 `scheme-1` 背景设纯白 `#FFFFFF`、`scheme-2` 设中性浅灰 `#F5F5F3`，确保政策页、About Us、联系页与商品页 100% 洁净高级。
   2. **标准品牌电商首页（`templates/index.json`，推荐 7–9 个明暗交替模块）**：
      - `sf-hero`（`layout: "full"`, `style_variant`）：**必须填齐 `eyebrow`、`heading`、`body`、主副 `links`、`trust_note`（`·` 分隔 3 项保障）**；
      - `sf-value-bar`（纯白/极浅底，**3–4 项核心服务承诺**）；

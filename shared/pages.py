@@ -11,8 +11,13 @@ IDENTIFIER = re.compile(r"[a-z][a-z0-9]*(?:[-_][a-z0-9]+)*\Z")
 HANDLE = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*\Z")
 MARKET_PATH = re.compile(r"(?:/[a-z0-9]+(?:-[a-z0-9]+)*)?\Z")
 PLACEHOLDER = re.compile(r"(?:todo|tbd|n/?a|placeholder|coming soon|待补充|待确认|待定|占位|à compléter)[.!。]?\Z", re.I)
+BOILERPLATE_BRACKET = re.compile(r"\[(?:insert|your|add|company|store|email|address|phone)[^\]]*\]", re.I)
 DANGLING_LINK_PHRASE = re.compile(r"(?:\bsee our|\bview our|\bread our|\bvisit our)\s*\.?\Z", re.I)
 APPLICATION_PAGES = {"legal", "withdrawal"}
+EU_STATUTORY_COUNTRIES = {
+    "DE", "FR", "PL", "IT", "ES", "NL", "BE", "AT", "SE", "DK", "FI", "IE",
+    "PT", "CZ", "HU", "RO", "GR", "SK", "HR", "BG", "SI", "LT", "LV", "EE", "LU", "MT", "CY",
+}
 # Research prompts identify questions to resolve, not automatic legal obligations.
 COMMON_TOPICS = {
     "defective_goods": {"returns", "terms"},
@@ -82,7 +87,7 @@ def text_value(value, label, *, tokens=False):
     if not isinstance(value, str) or not value.strip():
         raise ValueError(f"{label} 需要非空文本")
     value = value.strip()
-    if PLACEHOLDER.fullmatch(value) or qa.PLACEHOLDERS.search(value):
+    if PLACEHOLDER.fullmatch(value) or qa.PLACEHOLDERS.search(value) or BOILERPLATE_BRACKET.search(value):
         raise ValueError(f"{label} 仍含模板占位内容")
     if DANGLING_LINK_PHRASE.search(value):
         raise ValueError(f"{label} 疑似包含截断的模板半句（如 See our），请补全完整句子")
@@ -237,36 +242,45 @@ def _format_shipping_fee_summary(value, lang):
 
 
 def summary_card_html(key, values, language):
-    """Render an editorial At-a-Glance summary card grid at the top of key customer-service & policy pages
+    """Render an editorial At-a-Glance summary card grid at the top of key brand, customer-service & policy pages
     grounded strictly in confirmed facts (uses div/span/strong so policy prose checks stay clean)."""
     lang = str(language or "en").lower().split("-", 1)[0]
     labels = {
         "fr": {
-            "origin": "Expédié depuis", "handling": "Préparation", "transit": "Livraison estimée", "fee": "Frais de port",
-            "window": "Délai de retour", "refund": "Remboursement", "payer": "Frais de retour",
+            "brand": "Boutique", "origin": "Expédié depuis", "handling": "Préparation", "transit": "Livraison estimée", "fee": "Frais de port",
+            "window": "Délai de retour", "ret_method": "Mode de retour", "refund": "Remboursement", "payer": "Frais de retour",
             "methods": "Moyens acceptés", "currency": "Devise",
             "entity": "Exploitant", "email": "E-mail", "phone": "Téléphone", "days_unit": "jours ouvrés", "cal_days": "jours",
         },
         "de": {
-            "origin": "Versand aus", "handling": "Bearbeitung", "transit": "Lieferzeit", "fee": "Versandkosten",
-            "window": "Rückgabefrist", "refund": "Erstattung", "payer": "Rücksendekosten",
+            "brand": "Shop / Marke", "origin": "Versand aus", "handling": "Bearbeitung", "transit": "Lieferzeit", "fee": "Versandkosten",
+            "window": "Rückgabefrist", "ret_method": "Rückgabeweg", "refund": "Erstattung", "payer": "Rücksendekosten",
             "methods": "Zahlungsarten", "currency": "Währung",
             "entity": "Unternehmen", "email": "E-Mail", "phone": "Telefon", "days_unit": "Werktage", "cal_days": "Tage",
         },
         "pl": {
-            "origin": "Wysyłka z", "handling": "Realizacja", "transit": "Czas dostawy", "fee": "Koszt dostawy",
-            "window": "Czas na zwrot", "refund": "Zwrot środków", "payer": "Koszt zwrotu",
+            "brand": "Sklep / Marka", "origin": "Wysyłka z", "handling": "Realizacja", "transit": "Czas dostawy", "fee": "Koszt dostawy",
+            "window": "Czas na zwrot", "ret_method": "Sposób zwrotu", "refund": "Zwrot środków", "payer": "Koszt zwrotu",
             "methods": "Metody płatności", "currency": "Waluta",
             "entity": "Operator", "email": "E-mail", "phone": "Telefon", "days_unit": "dni roboczych", "cal_days": "dni",
         },
     }.get(lang, {
-        "origin": "Dispatched From", "handling": "Processing Time", "transit": "Estimated Transit", "fee": "Standard Shipping",
-        "window": "Return Window", "refund": "Refund Method", "payer": "Return Shipping",
+        "brand": "Store / Brand", "origin": "Dispatched From", "handling": "Processing Time", "transit": "Estimated Transit", "fee": "Standard Shipping",
+        "window": "Return Window", "ret_method": "Return Method", "refund": "Refund Method", "payer": "Return Shipping",
         "methods": "Accepted Methods", "currency": "Checkout Currency",
         "entity": "Store Operator", "email": "Support Email", "phone": "Support Phone", "days_unit": "business days", "cal_days": "days",
     })
     cards = []
-    if key == "shipping":
+    if key == "about":
+        if "brand.display_name" in values:
+            cards.append((labels["brand"], _format_public_fact(values["brand.display_name"])))
+        if "company.legal_name" in values:
+            cards.append((labels["entity"], _format_public_fact(values["company.legal_name"])))
+        if "market.shipping.origin_country" in values:
+            cards.append((labels["origin"], _format_public_fact(values["market.shipping.origin_country"])))
+        if "company.support_email" in values:
+            cards.append((labels["email"], _format_public_fact(values["company.support_email"])))
+    elif key == "shipping":
         if "market.shipping.origin_country" in values:
             cards.append((labels["origin"], _format_public_fact(values["market.shipping.origin_country"])))
         if "market.shipping.handling_days" in values:
@@ -278,6 +292,8 @@ def summary_card_html(key, values, language):
     elif key == "returns":
         if "market.returns.window_days" in values:
             cards.append((labels["window"], f"{values['market.returns.window_days']} {labels['cal_days']}"))
+        if "market.returns.method" in values:
+            cards.append((labels["ret_method"], _format_public_fact(values["market.returns.method"])))
         if "market.returns.refund_method" in values:
             cards.append((labels["refund"], _format_public_fact(values["market.returns.refund_method"])))
         if "company.support_email" in values:
@@ -308,6 +324,76 @@ def _format_business_days_prose(value, lang):
     if isinstance(value, list) and [str(d).strip().lower()[:3] for d in value] == ["mon", "tue", "wed", "thu", "fri"]:
         return {"fr": "lundi–vendredi", "de": "Montag–Freitag", "pl": "poniedziałek–piątek"}.get(lang, "Monday–Friday")
     return _format_public_fact(value)
+
+
+def entity_card_html(key, values, language="en"):
+    """Render a structured GMC-compliant Business & Contact Information block at the bottom of About Us
+    and every policy/trust page (strictly from confirmed store facts; zero h2/p tags to keep prose checks clean)."""
+    if key not in {"about", "contact", "shipping", "returns", "privacy", "terms", "payment", "legal", "withdrawal"}:
+        return ""
+    lang = str(language or "en").lower().split("-", 1)[0]
+    labels = {
+        "fr": {
+            "heading": "Informations sur l'entreprise et contact",
+            "brand": "Boutique", "legal": "Raison sociale", "jurisdiction": "Juridiction / Immatriculation",
+            "address": "Adresse commerciale publique", "reg_address": "Siège social",
+            "email": "Service client (e-mail)", "phone": "Téléphone", "hours": "Jours ouvrés & heure limite",
+        },
+        "de": {
+            "heading": "Unternehmens- & Kontaktangaben",
+            "brand": "Marke / Shop", "legal": "Betreiber (Rechtsträger)", "jurisdiction": "Rechtsraum / Registernummer",
+            "address": "Geschäfts- und Kontaktadresse", "reg_address": "Eingetragener Sitz",
+            "email": "Kundenservice (E-Mail)", "phone": "Telefon", "hours": "Geschäftszeiten & Annahmeschluss",
+        },
+        "pl": {
+            "heading": "Dane firmy i kontakt",
+            "brand": "Sklep / Marka", "legal": "Podmiot prawny", "jurisdiction": "Jurysdykcja / Numer rejestrowy",
+            "address": "Publiczny adres kontaktowy", "reg_address": "Adres rejestrowy",
+            "email": "Obsługa klienta (e-mail)", "phone": "Telefon", "hours": "Dni robocze i godzina graniczna",
+        },
+    }.get(lang, {
+        "heading": "Business & Contact Information",
+        "brand": "Store / Brand", "legal": "Legal Business Name", "jurisdiction": "Registration & Jurisdiction",
+        "address": "Business Address", "reg_address": "Registered Address",
+        "email": "Support Email", "phone": "Support Phone", "hours": "Operating Days & Order Cutoff",
+    })
+    rows = []
+    if values.get("brand.display_name"):
+        rows.append((labels["brand"], html.escape(str(values["brand.display_name"]))))
+    if values.get("company.legal_name"):
+        rows.append((labels["legal"], html.escape(str(values["company.legal_name"]))))
+    if key in {"about", "legal", "terms"} and (values.get("company.jurisdiction") or values.get("company.registration_id")):
+        bits = [str(values[k]).strip() for k in ("company.jurisdiction", "company.registration_id") if str(values.get(k, "")).strip()]
+        if bits:
+            rows.append((labels["jurisdiction"], html.escape(" · ".join(bits))))
+    if values.get("company.public_contact_address"):
+        rows.append((labels["address"], html.escape(str(values["company.public_contact_address"]))))
+    if key == "legal" and values.get("company.registered_address") and values.get("company.registered_address") != values.get("company.public_contact_address"):
+        rows.append((labels["reg_address"], html.escape(str(values["company.registered_address"]))))
+    if values.get("company.support_email"):
+        em = str(values["company.support_email"]).strip()
+        rows.append((labels["email"], f'<a href="mailto:{html.escape(em, quote=True)}">{html.escape(em)}</a>'))
+    if values.get("company.phone"):
+        ph = str(values["company.phone"]).strip()
+        tel = re.sub(r"[^+0-9]", "", ph)
+        rows.append((labels["phone"], f'<a href="tel:{html.escape(tel, quote=True)}">{html.escape(ph)}</a>'))
+    if values.get("market.shipping.business_days"):
+        days_str = _format_business_days_prose(values["market.shipping.business_days"], lang)
+        cutoff = values.get("market.shipping.cutoff")
+        cutoff_str = f" · {format_value(cutoff)}" if cutoff else ""
+        rows.append((labels["hours"], html.escape(f"{days_str}{cutoff_str}")))
+    if not rows:
+        return ""
+    dl_items = "".join(
+        f'<div class="sf-entity-row"><dt>{html.escape(lbl)}</dt><dd>{val}</dd></div>'
+        for lbl, val in rows
+    )
+    return (
+        f'<aside class="sf-entity-box" aria-label="{html.escape(labels["heading"])}">'
+        f'<div class="sf-entity-box__title">{html.escape(labels["heading"])}</div>'
+        f'<dl class="sf-entity-grid">{dl_items}</dl>'
+        f"</aside>"
+    )
 
 
 def paragraphs_html(key, page, values, language="en"):
@@ -388,6 +474,9 @@ def paragraphs_html(key, page, values, language="en"):
             body.extend(rendered_paras)
     if key == "faq":
         body.append("</div>")
+    entity_box = entity_card_html(key, values, language)
+    if entity_box:
+        body.append(entity_box)
     return "".join(body)
 
 
@@ -485,7 +574,7 @@ def compile_market(store, inputs, country, data, live):
         required = required_pages(store, drafts, inputs.get("market_applicability"), live)
     else:
         required = set(qa.POLICIES)
-        if country in {"DE", "FR", "PL"}:
+        if country in EU_STATUTORY_COUNTRIES:
             required |= APPLICATION_PAGES & set(drafts.keys())
         missing = sorted(required - drafts.keys())
         if missing:
@@ -529,10 +618,345 @@ def compile_market(store, inputs, country, data, live):
     return result
 
 
-def auto_draft(store, country, *, market_path="", assortment="", evidence_ref=None):
-    """Generate and compile a brand-grade, fact-bound policy, About Us, Contact, and collapsible FAQ bundle
-    for a confirmed market (EN/FR/DE/PL) alongside localized header/footer navigation plans."""
-    country = country.upper()
+CATEGORY_POLICY_ALIASES = {
+    "window-coverings": "window-coverings",
+    "curtains": "window-coverings",
+    "shades": "window-coverings",
+    "blinds": "window-coverings",
+    "home": "home",
+    "bedding": "home",
+    "furniture": "home",
+    "decor": "home",
+    "baby": "home",
+    "apparel": "apparel",
+    "fashion": "apparel",
+    "clothing": "apparel",
+    "shoes": "apparel",
+    "bags": "apparel",
+    "electronics": "electronics",
+    "tech": "electronics",
+    "gadgets": "electronics",
+    "audio": "electronics",
+    "beauty": "beauty",
+    "skincare": "beauty",
+    "cosmetics": "beauty",
+    "personal-care": "beauty",
+    "kitchen": "kitchen",
+    "cookware": "kitchen",
+    "tableware": "kitchen",
+    "coffee": "kitchen",
+    "pet": "pet",
+    "pets": "pet",
+    "outdoor": "outdoor",
+    "camping": "outdoor",
+    "sports": "outdoor",
+    "fitness": "outdoor",
+    "jewelry": "jewelry",
+    "accessories": "jewelry",
+    "watches": "jewelry",
+}
+
+
+def _resolve_policy_category(store, explicit_category=""):
+    raw = str(explicit_category or "").strip().lower().replace("_", "-")
+    if not raw:
+        try:
+            if store.file("design/blueprint.json").exists():
+                bp = store.read("design/blueprint.json")
+                raw = str((bp.get("brief") or {}).get("category") or bp.get("category") or "").strip().lower().replace("_", "-")
+        except (ValueError, OSError, KeyError, TypeError):
+            raw = ""
+    if not raw:
+        try:
+            if store.file("goods-plan.json").exists():
+                gp = store.read("goods-plan.json")
+                prods = gp.get("products") or []
+                if prods and isinstance(prods[0], dict):
+                    raw = str(prods[0].get("category") or "").strip().lower().replace("_", "-")
+        except (ValueError, OSError, KeyError, TypeError):
+            raw = ""
+    return CATEGORY_POLICY_ALIASES.get(raw, "general")
+
+
+def _category_policy_copy(category, lang):
+    """Return product-category tailored About Us, Quality Standards, Return Condition Care, Terms & FAQ guidance."""
+    en_map = {
+        "window-coverings": dict(
+            assortment="{{brand.display_name}} specializes in practical window coverings—including shades and blackout panels—presented with verified dimensions, mounting instructions, and true-to-life light-control details.",
+            standards="Before listing any window covering, we document exact width-by-height dimensions, fabric composition, mounting surface requirements, and included hardware so you can measure your window accurately before ordering.",
+            return_note="For standard change-of-mind returns, please keep window coverings unused, untrimmed, and unmounted with all original adhesive strips, fasteners, tiebacks, and included parts.",
+            terms_product="Measure your window opening and verify the mounting surface (clean, dry, and flat) before removing adhesive backing or trimming any shade. Follow the installation and care instructions shown on each product page.",
+            faq_q="How should I measure my window and check mounting surfaces before ordering?",
+            faq_a="Measure the exact width and height of the area you want covered and confirm that your frame or wall offers a clean, dry, smooth mounting surface. You can also email {{company.support_email}} with your measurements before ordering.",
+        ),
+        "home": dict(
+            assortment="{{brand.display_name}} curates well-crafted home essentials designed for everyday comfort, backed by verified measurements, honest material descriptions, and straightforward care guidance.",
+            standards="Every home item is inspected for finish consistency, accurate dimensions, and clear care labels before dispatch so the product arriving at your door matches the photographs and specifications online.",
+            return_note="Please return change-of-mind home items unused, unwashed, and in original condition with all included parts and protective packaging whenever available.",
+            terms_product="Check listed dimensions, material details, and placement or care instructions on each product page before installation or first wash.",
+            faq_q="Where can I check product dimensions, materials, and care instructions?",
+            faq_a="Full dimensions, material composition, and care guidance are listed in the Specifications and Product Details tabs on each product page. For specific fit questions, email {{company.support_email}}.",
+        ),
+        "apparel": dict(
+            assortment="{{brand.display_name}} offers thoughtfully cut apparel and everyday wardrobe pieces with accurate garment measurements, clear fabric compositions, and consistent fit notes.",
+            standards="We document fiber composition, garment measurements, and care instructions on every listing so you can compare fit across sizes without guesswork.",
+            return_note="For change-of-mind returns, apparel items should be unworn, unwashed, and unaltered, with original tags and accessories still attached.",
+            terms_product="Review garment measurements, fabric composition, and washing instructions on the product page before wearing or laundering your item.",
+            faq_q="How do I choose the right size and care for my garment?",
+            faq_a="Check the Specifications and Size, Fit & Care tabs on each product page for exact garment measurements and washing instructions. If you are between sizes, email {{company.support_email}} for guidance.",
+        ),
+        "electronics": dict(
+            assortment="{{brand.display_name}} provides dependable everyday tech accessories and hardware with verified output specifications, device compatibility details, and complete in-the-box checklists.",
+            standards="Each hardware listing states tested technical parameters, port/device compatibility, and included cables or adapters so you know exactly how the item integrates with your setup.",
+            return_note="For change-of-mind returns, please return devices undamaged with all original cables, adapters, manuals, and packaging components intact.",
+            terms_product="Verify device compatibility, power ratings, and safe operating instructions listed on the product page prior to use. Use only compatible power sources and cables.",
+            faq_q="How do I confirm device compatibility and what comes in the box?",
+            faq_a="Every product page lists verified technical specifications, compatibility notes, and included accessories under the Specifications and Compatibility tabs. Email {{company.support_email}} if you want us to double-check a specific device.",
+        ),
+        "beauty": dict(
+            assortment="{{brand.display_name}} focuses on thoughtfully formulated personal care and beauty essentials with full ingredient transparency, accurate net volumes, and clear daily-use directions.",
+            standards="Every product page clearly displays net volume, key ingredients, texture finish, and straightforward usage steps without exaggerated or unsupported claims.",
+            return_note="For health and hygiene protection, change-of-mind returns must remain unopened with tamper-evident seals intact; if an item arrives damaged, leaking, or defective, contact us right away for a replacement or refund.",
+            terms_product="Review the listed ingredients and usage instructions on each product page before first use, and perform a small patch test if you have sensitive skin. Our products are cosmetic/personal care items and are not intended to diagnose, treat, cure, or prevent any medical condition.",
+            faq_q="Where can I check ingredients, skin-type suitability, and usage instructions?",
+            faq_a="Key ingredients, net volume, and step-by-step usage directions are published in the Specifications and Ingredients & How to Use tabs on every product page. Email {{company.support_email}} for any product inquiry.",
+        ),
+        "kitchen": dict(
+            assortment="{{brand.display_name}} supplies durable kitchenware and dining essentials with clear food-contact material details, capacities, and heat or cleaning compatibility notes.",
+            standards="We publish verified capacities, material grades, and stovetop/dishwasher care guidelines so every piece performs reliably in daily cooking.",
+            return_note="For change-of-mind returns, kitchenware and tableware must be unused, unwashed, and returned with all lids, inserts, or accessories included.",
+            terms_product="Review heat compatibility, material care, and dishwasher/oven guidelines on each product page before first use.",
+            faq_q="How do I check heat compatibility and cleaning care for kitchenware?",
+            faq_a="Material composition, capacity, and cleaning instructions are listed in the Specifications and Use, Heat & Care tabs on each product page. Contact {{company.support_email}} for additional care questions.",
+        ),
+        "pet": dict(
+            assortment="{{brand.display_name}} designs practical, everyday pet essentials built around pet-safe materials, accurate sizing measurements, and easy daily cleaning.",
+            standards="Every listing provides clear material specifications, size/weight recommendations, and care notes to help pet owners choose a comfortable, secure fit.",
+            return_note="For hygiene reasons, change-of-mind pet returns should be unused, clean, hair-free, and returned with all straps, buckles, or accessories intact.",
+            terms_product="Measure your pet according to the product sizing notes and inspect fasteners, straps, or hardware periodically during regular use.",
+            faq_q="How do I measure my pet to pick the right size?",
+            faq_a="Refer to the dimensions and recommended size notes in the Specifications and Sizing, Safety & Care tabs on each product page, or email {{company.support_email}} with your pet's measurements.",
+        ),
+        "outdoor": dict(
+            assortment="{{brand.display_name}} offers dependable outdoor and active gear documented with accurate weights, dimensions, shell materials, and practical field-care instructions.",
+            standards="We publish verified weights, capacities, material construction, and care guidelines so you can pack and prepare accurately for real conditions.",
+            return_note="For change-of-mind returns, outdoor gear should be unused, clean, and returned with all straps, stuff sacks, and included hardware.",
+            terms_product="Check weight limits, capacity ratings, and weather-care guidelines on each product page before taking gear into the field.",
+            faq_q="Where can I find gear weight, capacity, and weather-care specs?",
+            faq_a="Exact dimensions, weights, materials, and field-care guidance appear in the Specifications and Field Use & Care tabs on each product page. Reach out to {{company.support_email}} with any packing questions.",
+        ),
+        "jewelry": dict(
+            assortment="{{brand.display_name}} presents refined everyday jewelry and accessories with honest metal, plating, and stone disclosures alongside precise length and sizing details.",
+            standards="Every piece lists exact base metal, finish/plating details, dimensions, and tarnish-care instructions so you know precisely what you are wearing and how to keep it looking its best.",
+            return_note="For change-of-mind returns, jewelry must be unworn and returned with its original pouch or box; hygiene exclusions (if any apply to pierced earrings) follow our stated exclusions above.",
+            terms_product="Check chain lengths, ring sizing, metal/plating disclosures, and water/chemical care notes on each product page before wear.",
+            faq_q="How do I choose the right jewelry size and prevent tarnishing?",
+            faq_a="Length, sizing, metal finish, and care details are listed in the Specifications and Sizing & Jewelry Care tabs on each product page. Email {{company.support_email}} if you need help selecting a fit.",
+        ),
+        "general": dict(
+            assortment="{{brand.display_name}} curates practical, well-made everyday essentials—backed by honest photography, accurate specifications, and clear product guidance.",
+            standards="Every listing on our store is reviewed for accurate dimensions, material details, and practical usage guidance so you can compare options and order with confidence.",
+            return_note="For change-of-mind returns, please keep the item unused and unaltered with all included parts and accessories.",
+            terms_product="Check the specifications, dimensions, and usage or care notes listed on each product page before use.",
+            faq_q="Where can I verify product specifications and dimensions before ordering?",
+            faq_a="Each product page includes dedicated Product Details and Specifications tabs with verified measurements and included items. For pre-purchase questions, email {{company.support_email}}.",
+        ),
+    }
+    base = en_map.get(category, en_map["general"])
+    if lang == "fr":
+        fr_overrides = {
+            "window-coverings": (
+                "{{brand.display_name}} propose des solutions d'habillage de fenêtre sans perçage, présentées avec des dimensions vérifiées, des conseils de pose précis et des photos fidèles au rendu lumineux.",
+                "Chaque store ou rideau est documenté avec ses mesures exactes, sa matière, la surface de pose compatible et les accessoires fournis afin de préparer votre installation sans surprise.",
+                "Pour un retour de convenance, les articles doivent rester non utilisés, non découpés et non posés, avec l'ensemble des fixations et accessoires inclus.",
+                "Vérifiez les mesures de votre ouverture et la nature de la surface de fixation (propre, sèche et lisse) avant toute découpe ou pose.",
+                "Comment mesurer ma fenêtre et vérifier la surface de pose avant commande ?",
+                "Mesurez la largeur et la hauteur exactes de la zone à couvrir et vérifiez que le cadre est propre, sec et plat. Vous pouvez écrire à {{company.support_email}} pour un conseil avant achat.",
+            ),
+            "apparel": (
+                "{{brand.display_name}} propose des vêtements et accessoires du quotidien avec des mesures détaillées, des compositions exactes et des conseils d'entretien clairs.",
+                "Chaque fiche précise la composition textile, les dimensions et les recommandations de lavage afin de choisir votre taille en toute sérénité.",
+                "Pour un retour de convenance, les vêtements doivent être non portés, non lavés et munis de leurs étiquettes d'origine.",
+                "Consultez le guide des tailles, la composition et les instructions d'entretien figurant sur la fiche produit avant le premier lavage.",
+                "Comment choisir ma taille et entretenir mes articles ?",
+                "Les mesures, compositions et conseils d'entretien sont indiqués dans les onglets de chaque fiche produit. Contactez {{company.support_email}} en cas d'hésitation entre deux tailles.",
+            ),
+            "electronics": (
+                "{{brand.display_name}} propose des accessoires et équipements technologiques fiables, accompagnés de spécifications vérifiées et d'informations claires sur la compatibilité.",
+                "Chaque fiche indique les caractéristiques techniques, les appareils compatibles et le contenu complet de la boîte avant validation.",
+                "Pour un retour de convenance, renvoyez l'appareil intact avec tous ses câbles, adaptateurs, notices et accessoires d'origine.",
+                "Vérifiez la compatibilité de votre appareil, la puissance supportée et les consignes de sécurité avant la première utilisation.",
+                "Comment vérifier la compatibilité et le contenu du coffret ?",
+                "Toutes les caractéristiques techniques et pièces incluses figurent dans l'onglet Caractéristiques de chaque fiche produit, ou par e-mail à {{company.support_email}}.",
+            ),
+            "beauty": (
+                "{{brand.display_name}} sélectionne des soins et essentiels beauté avec des listes d'ingrédients transparentes, des contenances exactes et des conseils d'application précis.",
+                "Chaque produit indique sa contenance nette, ses ingrédients clés et son mode d'utilisation, sans promesses exagérées.",
+                "Pour des raisons d'hygiène, les retours de convenance concernent uniquement les produits non ouverts et scellés ; tout article arrivé endommagé est pris en charge immédiatement.",
+                "Consultez la liste des ingrédients avant utilisation et réalisez un test cutané préalable en cas de peau sensible. Nos produits cosmétiques ne constituent pas un traitement médical.",
+                "Où consulter les ingrédients et conseils d'utilisation ?",
+                "Les ingrédients clés, la contenance et le mode d'application figurent sur chaque fiche produit. Notre équipe reste joignable à {{company.support_email}}.",
+            ),
+        }
+        if category in fr_overrides:
+            a, s, r, t, q, qa_a = fr_overrides[category]
+            return dict(assortment=a, standards=s, return_note=r, terms_product=t, faq_q=q, faq_a=qa_a)
+        return dict(
+            assortment="{{brand.display_name}} sélectionne des essentiels du quotidien pensés pour durer, avec des fiches détaillées, des dimensions précises et des photos fidèles au produit reçu.",
+            standards="Chaque article mis en ligne est présenté avec ses finitions, ses dimensions confirmées et ses conseils d'utilisation afin que vous puissiez commander en toute confiance.",
+            return_note="Pour un retour de convenance, veuillez renvoyer l'article non utilisé, dans son état d'origine et avec tous ses accessoires inclus.",
+            terms_product="Vérifiez les caractéristiques, dimensions et conseils d'utilisation indiqués sur chaque fiche produit avant emploi.",
+            faq_q="Où vérifier les dimensions et caractéristiques d'un article avant commande ?",
+            faq_a="Les dimensions, matériaux et pièces incluses sont affichés dans les onglets Détails et Caractéristiques de chaque fiche produit. Écrivez à {{company.support_email}} pour toute précision.",
+        )
+    if lang == "de":
+        de_overrides = {
+            "window-coverings": (
+                "{{brand.display_name}} bietet durchdachte Fensterlösungen ohne Bohren – mit geprüften Maßangaben, klaren Montagehinweisen und realistischer Darstellung der Lichtwirkung.",
+                "Vor der Veröffentlichung prüfen wir Maße, Materialangaben, geeignete Montageflächen und Lieferumfang, damit Sie Ihr Fenster vor der Bestellung exakt ausmessen können.",
+                "Für freiwillige Rücksendungen senden Sie Fensterartikel bitte unbenutzt, ungekürzt und unmontiert inklusive aller Befestigungsstreifen und Zubehörteile zurück.",
+                "Prüfen Sie vor dem Kürzen oder Anbringen die genauen Fenstermaße sowie eine saubere, trockene und glatte Montagefläche gemäß den Produktangaben.",
+                "Wie messe ich mein Fenster vor der Bestellung richtig aus?",
+                "Messen Sie Breite und Höhe der abzudeckenden Fläche und prüfen Sie, ob eine saubere, glatte Haftfläche vorhanden ist. Bei Fragen hilft {{company.support_email}} gerne weiter.",
+            ),
+            "apparel": (
+                "{{brand.display_name}} bietet sorgfältig gefertigte Kleidung und Accessoires mit präzisen Maßangaben, transparenter Materialzusammensetzung und klaren Pflegehinweisen.",
+                "Jede Produktseite enthält genaue Stoff-, Passform- und Pflegeangaben für eine sichere Größenwahl.",
+                "Für freiwillige Rückgaben senden Sie Kleidungsstücke bitte ungetragen, ungewaschen und mit Originaletiketten zurück.",
+                "Beachten Sie vor dem ersten Tragen oder Waschen die Größen-, Material- und Pflegehinweise auf der Produktseite.",
+                "Wie finde ich die passende Größe und Pflegehinweise?",
+                "Alle Maße, Materialien und Waschhinweise finden Sie in den Tabs auf jeder Produktseite oder auf Anfrage unter {{company.support_email}}.",
+            ),
+            "electronics": (
+                "{{brand.display_name}} bietet zuverlässiges Technik-Zubehör mit geprüften Leistungsdaten, klaren Kompatibilitätsangaben und vollständigem Lieferumfang.",
+                "Wir dokumentieren technische Spezifikationen, Anschlüsse und mitgeliefertes Zubehör übersichtlich auf jeder Produktseite.",
+                "Bitte senden Sie Elektronikartikel bei freiwilliger Rückgabe unbeschädigt mit sämtlichen Kabeln, Adaptern und Zubehörteilen zurück.",
+                "Prüfen Sie Gerätekompatibilität, Leistungsangaben und Sicherheitshinweise auf der Produktseite vor der ersten Inbetriebnahme.",
+                "Wo finde ich technische Daten und Kompatibilitätshinweise?",
+                "Alle technischen Angaben und der Lieferumfang stehen im Tab Spezifikationen der jeweiligen Produktseite. Für Rückfragen erreichen Sie uns unter {{company.support_email}}.",
+            ),
+            "beauty": (
+                "{{brand.display_name}} bietet Pflege- und Kosmetikprodukte mit transparenter Inhaltsstoffangabe, exakter Füllmenge und klaren Anwendungshinweisen.",
+                "Jeder Artikel führt Inhaltsstoffe, Nettofüllmenge und Anwendungsschritte sachlich und ohne übertriebene Versprechen auf.",
+                "Aus Hygienegründen sind freiwillige Rückgaben nur bei ungeöffneter, versiegelter Originalverpackung möglich; beschädigte oder fehlerhafte Ware wird selbstverständlich ersetzt oder erstattet.",
+                "Prüfen Sie vor der ersten Anwendung die Inhaltsstoffliste und führen Sie bei empfindlicher Haut einen Verträglichkeitstest durch. Kosmetikprodukte dienen nicht der medizinischen Behandlung.",
+                "Wo sehe ich Inhaltsstoffe und Anwendungshinweise?",
+                "Inhaltsstoffe, Füllmenge und Anwendungsschritte finden Sie direkt auf der Produktseite oder über unseren Kundenservice unter {{company.support_email}}.",
+            ),
+        }
+        if category in de_overrides:
+            a, s, r, t, q, qa_a = de_overrides[category]
+            return dict(assortment=a, standards=s, return_note=r, terms_product=t, faq_q=q, faq_a=qa_a)
+        return dict(
+            assortment="{{brand.display_name}} bietet sorgfältig ausgewählte Alltagsprodukte mit ehrlichen Produktbildern, klaren Maßangaben und verlässlicher Verarbeitung.",
+            standards="Jeder Artikel wird mit präzisen Angaben zu Material, Abmessungen und Anwendung beschrieben, damit Sie vor der Bestellung genau wissen, was Sie erhalten.",
+            return_note="Für reguläre Rücksendungen bewahren Sie den Artikel bitte unbenutzt und vollständig mit sämtlichem Zubehör auf.",
+            terms_product="Prüfen Sie vor Gebrauch die angegebenen Abmessungen, Materialhinweise und Pflegeempfehlungen auf der jeweiligen Produktseite.",
+            faq_q="Wo finde ich genaue Produktmaße und Spezifikationen?",
+            faq_a="Abmessungen, Materialien und Lieferumfang stehen übersichtlich im Bereich Produktdetails und Spezifikationen jeder Produktseite. Fragen beantwortet {{company.support_email}}.",
+        )
+    if lang == "pl":
+        return dict(
+            assortment="{{brand.display_name}} oferuje starannie wyselekcjonowane produkty codziennego użytku z dokładnymi opisami, wymiarami i rzetelnymi zdjęciami.",
+            standards="Każda karta produktu zawiera zweryfikowane wymiary, skład materiałowy oraz jasne wskazówki użytkowania i pielęgnacji.",
+            return_note="W przypadku standardowego zwrotu prosimy o odesłanie nieużywanego produktu w oryginalnym stanie wraz z kompletem akcesoriów.",
+            terms_product="Przed użyciem lub montażem prosimy zapoznać się z wymiarami, specyfikacją i instrukcją pielęgnacji na karcie produktu.",
+            faq_q="Gdzie znajdę dokładne wymiary i specyfikację produktu?",
+            faq_a="Wszystkie wymiary, materiały oraz zawartość zestawu znajdują się w zakładkach Szczegóły i Specyfikacja na stronie produktu. W razie pytań napisz na {{company.support_email}}.",
+        )
+    return base
+
+
+def _country_legal_clauses(country, lang, has_jurisdiction=True):
+    """Return jurisdiction-accurate statutory consumer, shipping delay, privacy & regulator disclosures."""
+    c = "GB" if str(country or "").upper() == "UK" else str(country or "").upper()
+    sources = {
+        "US": "https://www.ftc.gov/business-guidance/resources/business-guide-ftcs-mail-internet-or-telephone-order-merchandise-rule",
+        "GB": "https://www.legislation.gov.uk/ukpga/2015/15/contents",
+        "CA": "https://www.priv.gc.ca/en/privacy-topics/privacy-laws-in-canada/the-personal-information-protection-and-electronic-documents-act-pipeda/",
+        "AU": "https://www.accc.gov.au/consumers/buying-products-and-services/consumer-rights-and-guarantees",
+        "FR": "https://www.economie.gouv.fr/particuliers/mes-droits-conso/bien-consommer/vente-distance-tout-savoir-sur-votre-droit-de-retractation",
+        "DE": "https://www.gesetze-im-internet.de/ddg/__5.html",
+        "PL": "https://prawakonsumenta.uokik.gov.pl/prawo-odstapienia-od-umowy/terminy-odstapienie/",
+    }
+    source_url = sources.get(c, "https://europa.eu/youreurope/citizens/consumers/shopping/guarantees-returns/index_en.htm" if c in EU_STATUTORY_COUNTRIES else "https://support.google.com/merchants/answer/13693195")
+
+    if lang == "fr":
+        return dict(
+            source_url=source_url,
+            shipping_delay="En cas de retard imprévu d'expédition, nous vous informons rapidement avec la possibilité d'accepter une nouvelle date ou d'annuler la commande non expédiée pour un remboursement intégral conformément au Code de la consommation.",
+            privacy_basis="Le traitement repose sur l'exécution du contrat de vente (art. 6.1.b du RGPD), nos obligations légales et comptables (art. 6.1.c) ainsi que notre intérêt légitime à sécuriser le site et prévenir la fraude (art. 6.1.f).",
+            privacy_rights="Conformément au RGPD et à la loi Informatique et Libertés, vous disposez des droits d'accès, de rectification, d'effacement, de limitation, de portabilité et d'opposition en écrivant à {{company.support_email}}. Vous pouvez également introduire une réclamation auprès de la CNIL (www.cnil.fr).",
+            consumer_rights="Indépendamment de notre politique de retour commerciale, vous bénéficiez de la garantie légale de conformité (art. L217-3 et suivants du Code de la consommation), de la garantie contre les vices cachés (art. 1641 du Code civil) et du recours gratuit à un médiateur de la consommation (art. L612-1) en cas de litige non résolu.",
+        )
+    if lang == "de":
+        return dict(
+            source_url=source_url,
+            shipping_delay="Sollte es zu einer unerwarteten Lieferverzögerung kommen, informieren wir Sie unverzüglich. Sie können dem neuen Liefertermin zustimmen oder eine noch nicht versendete Bestellung gegen vollständige Rückerstattung stornieren.",
+            privacy_basis="Die Verarbeitung erfolgt zur Vertragserfüllung (Art. 6 Abs. 1 lit. b DSGVO), zur Erfüllung gesetzlicher Aufbewahrungspflichten (Art. 6 Abs. 1 lit. c DSGVO) sowie aufgrund unseres berechtigten Interesses an Betrugsprävention und sicherem Shop-Betrieb (Art. 6 Abs. 1 lit. f DSGVO).",
+            privacy_rights="Nach der DSGVO (Art. 15–22) haben Sie das Recht auf Auskunft, Berichtigung, Löschung, Einschränkung der Verarbeitung, Datenübertragbarkeit und Widerspruch über {{company.support_email}}. Zudem steht Ihnen ein Beschwerderecht bei einer Datenschutz-Aufsichtsbehörde zu.",
+            consumer_rights="Unabhängig von unserer freiwilligen Rückgaberegelung gelten uneingeschränkt die gesetzlichen Mängelhaftungsrechte (2 Jahre Gewährleistung nach §§ 434 ff. BGB) sowie das gesetzliche 14-tägige Widerrufsrecht für Verbraucher.",
+        )
+    if lang == "pl":
+        return dict(
+            source_url=source_url,
+            shipping_delay="W przypadku nieprzewidzianego opóźnienia w nadaniu niezwłocznie poinformujemy Cię e-mailem z możliwością akceptacji nowego terminu lub anulowania niewysłanego zamówienia i uzyskania pełnego zwrotu środków.",
+            privacy_basis="Dane przetwarzamy w celu wykonania umowy sprzedaży (art. 6 ust. 1 lit. b RODO), wypełnienia obowiązków podatkowych i księgowych (art. 6 ust. 1 lit. c RODO) oraz w naszym prawnie uzasadnionym interesie polegającym na bezpieczeństwie transakcji (art. 6 ust. 1 lit. f RODO).",
+            privacy_rights="Na mocy RODO przysługuje Ci prawo dostępu do danych, ich sprostowania, usunięcia, ograniczenia przetwarzania, przenoszenia oraz wniesienia sprzeciwu pod adresem {{company.support_email}}, a także prawo wniesienia skargi do Prezesa Urzędu Ochrony Danych Osobowych (UODO).",
+            consumer_rights="Niezależnie od naszej polityki zwrotów konsumentom przysługuje ustawowe 14-dniowe prawo odstąpienia od umowy zawartej na odległość oraz uprawnienia z tytułu niezgodności towaru z umową (reklamacje rozpatrujemy w terminie do 14 dni kalendarzowych).",
+        )
+
+    # English (tailored precisely to US / GB / CA / AU / EU)
+    if c == "GB":
+        return dict(
+            source_url=source_url,
+            shipping_delay="In accordance with the UK Consumer Rights Act 2015, if an unexpected delay prevents delivery within the stated timeframe (or within 30 days where no longer period is agreed), we will notify you promptly with the option to agree to a revised date or cancel any unshipped order for a full refund.",
+            privacy_basis="Under UK GDPR and the Data Protection Act 2018, we process personal data to perform our sales contract with you (Art. 6(1)(b)), satisfy tax and legal obligations (Art. 6(1)(c)), and protect our legitimate interests in checkout security and fraud prevention (Art. 6(1)(f)).",
+            privacy_rights="Under UK GDPR, you have the right to access, rectify, erase, restrict, or request portability of your personal data, or object to processing, by emailing {{company.support_email}}. You also have the right to lodge a complaint with the UK Information Commissioner's Office (ICO, ico.org.uk).",
+            consumer_rights="Nothing in these terms affects your statutory rights under the UK Consumer Rights Act 2015 (including the 30-day short-term right to reject faulty or misdescribed goods) or your 14-day statutory cancellation right under the Consumer Contracts (Information, Cancellation and Additional Charges) Regulations 2013.",
+        )
+    if c == "CA":
+        return dict(
+            source_url=source_url,
+            shipping_delay="If an unexpected fulfillment delay prevents us from dispatching your order within the stated handling window, we will notify you promptly so you can approve the updated shipping schedule or cancel the unshipped order for a full refund.",
+            privacy_basis="We collect, use, and disclose personal information only with your consent or as permitted by Canada's Personal Information Protection and Electronic Documents Act (PIPEDA) and applicable provincial privacy legislation to fulfill orders and support customers.",
+            privacy_rights="Under PIPEDA and applicable Canadian provincial privacy laws, you may request access to, correction of, or withdrawal of consent for non-essential marketing communications (in compliance with CASL) by emailing {{company.support_email}}. Unresolved privacy concerns may be referred to the Office of the Privacy Commissioner of Canada (priv.gc.ca).",
+            consumer_rights="Nothing in our policies limits any mandatory statutory rights or remedies available to consumers under applicable Canadian federal or provincial consumer protection legislation.",
+        )
+    if c == "AU":
+        return dict(
+            source_url=source_url,
+            shipping_delay="If an unexpected supply or carrier delay prevents dispatch within our stated handling timeframe, we will notify you promptly with the option to accept a revised dispatch date or cancel any unshipped order for a full refund.",
+            privacy_basis="We handle personal information in accordance with the Privacy Act 1988 (Cth) and the Australian Privacy Principles (APPs), collecting only the details reasonably necessary to process orders, arrange delivery, and support customers.",
+            privacy_rights="Under the Australian Privacy Principles, you may request access to or correction of your personal information, or raise a privacy inquiry, by emailing {{company.support_email}}. If you are not satisfied with our response, you may contact the Office of the Australian Information Commissioner (OAIC, oaic.gov.au).",
+            consumer_rights="Our goods come with guarantees that cannot be excluded under the Australian Consumer Law (ACL). You are entitled to a replacement or refund for a major failure and compensation for any other reasonably foreseeable loss or damage, and to have goods repaired or replaced if they fail to be of acceptable quality and the failure does not amount to a major failure.",
+        )
+    if c in EU_STATUTORY_COUNTRIES:
+        return dict(
+            source_url=source_url,
+            shipping_delay="If an unexpected fulfillment delay prevents dispatch within the stated window (or within 30 days under EU consumer rules), we will notify you promptly so you can confirm a revised delivery date or cancel the unshipped order for a full refund.",
+            privacy_basis="Under the EU General Data Protection Regulation (GDPR), we process customer personal data to fulfill your purchase contract (Art. 6(1)(b)), meet statutory accounting and tax obligations (Art. 6(1)(c)), and safeguard storefront security and fraud prevention (Art. 6(1)(f)).",
+            privacy_rights="Under GDPR (Articles 15–22), you have the right to access, correct, erase, restrict, or port your personal data, or object to processing, by emailing {{company.support_email}}. You also have the right to lodge a complaint with your local EU data protection supervisory authority.",
+            consumer_rights="In addition to our voluntary return window, EU consumers retain their statutory 14-day right of withdrawal for eligible distance orders and the mandatory 2-year EU legal guarantee of conformity for defective or non-conforming goods.",
+        )
+    # Default: United States (US)
+    return dict(
+        source_url=source_url,
+        shipping_delay="In accordance with the FTC Mail, Internet, or Telephone Order Merchandise Rule, if an unexpected delay prevents us from shipping within the stated timeframe, we will notify you promptly with the option to consent to a revised shipping date or cancel any unshipped order for a prompt, full refund.",
+        privacy_basis="We collect and process customer personal information strictly for legitimate retail operations—processing payments, shipping orders, handling returns and support inquiries, preventing fraud, and complying with applicable tax and commercial laws.",
+        privacy_rights="Depending on your U.S. state of residence (including California under the CCPA/CPRA, Virginia, Colorado, Connecticut, Utah, and other states with consumer privacy laws), you may have the right to know what personal information we collect, access or obtain a copy of your data, request correction or deletion, opt out of targeted advertising or any sale/sharing of personal data (we do not sell your personal information), and receive equal service without discrimination. We honor valid browser Global Privacy Control (GPC) signals where applicable. Submit any privacy request or appeal to {{company.support_email}}.",
+        consumer_rights=(
+            "If an item arrives damaged, defective, or different from your order, contact {{company.support_email}} for a replacement or full refund. "
+            + ("These terms are governed by the applicable laws of {{company.jurisdiction}}, and nothing in these terms limits any mandatory consumer protection rights under federal or state law."
+               if has_jurisdiction else "Nothing in these terms limits any mandatory consumer protection rights under applicable federal or state law.")
+        ),
+    )
+
+
+def auto_draft(store, country, *, market_path="", assortment="", category="", evidence_ref=None):
+    """Generate and compile a flagship, GMC-compliant, country-law & product-category adapted bundle of
+    About Us, Contact, Shipping, Returns, Privacy, Terms, Payment, collapsible FAQ, and EU statutory pages."""
+    country = "GB" if str(country or "").upper() == "UK" else str(country or "").upper()
     data = store.read("store-facts.json")
     values = facts.confirmed(data)
     lang_key = f"market.{country}.language"
@@ -560,7 +984,7 @@ def auto_draft(store, country, *, market_path="", assortment="", evidence_ref=No
         f"market.{key.split('.', 2)[2]}": val for key, val in values.items()
         if key.startswith(f"market.{country}.")
     }
-    eu_mandatory = country in {"DE", "FR", "PL"}
+    eu_mandatory = country in EU_STATUTORY_COUNTRIES
     needed_pages = list(qa.POLICIES) + (["legal", "withdrawal"] if eu_mandatory else [])
     missing_fields = []
     for pkey in needed_pages:
@@ -579,398 +1003,611 @@ def auto_draft(store, country, *, market_path="", assortment="", evidence_ref=No
     has_return_dest = "market.returns.destination_country" in market_vals
     has_label_source = bool(str(market_vals.get("market.returns.label_source", "")).strip())
     has_restocking_fee = bool(str(market_vals.get("market.returns.restocking_fee", "")).strip())
+    has_jurisdiction = bool(str(market_vals.get("company.jurisdiction", "")).strip())
+    has_reg_id = bool(str(market_vals.get("company.registration_id", "")).strip())
+
+    resolved_cat = _resolve_policy_category(store, category)
+    cat_copy = _category_policy_copy(resolved_cat, lang_prefix)
+    legal = _country_legal_clauses(country, lang_prefix, has_jurisdiction=has_jurisdiction)
     assortment_text = assortment.strip() if isinstance(assortment, str) and assortment.strip() else None
 
     def sec(heading, *paras):
-        return dict(heading=heading, paragraphs=list(paras))
+        return dict(heading=heading, paragraphs=[p for p in paras if isinstance(p, str) and p.strip()])
 
     if lang_prefix == "fr":
-        assortment_copy = assortment_text or "{{brand.display_name}} sélectionne des essentiels du quotidien pensés pour durer, avec des fiches détaillées, des dimensions précises et des photos fidèles au produit reçu."
-        return_dest_line = "Les retours approuvés sont expédiés vers {{market.returns.destination_country}} selon les instructions fournies par notre service client." if has_return_dest else "Veuillez attendre la confirmation et les instructions de retour par e-mail avant d'expédier votre colis."
+        assortment_copy = assortment_text or cat_copy["assortment"]
+        return_dest_line = "Les retours approuvés sont expédiés vers {{market.returns.destination_country}} selon les instructions détaillées communiquées par notre service client." if has_return_dest else "Veuillez attendre la confirmation et l'adresse complète de retour par e-mail avant d'expédier votre colis."
+        jurisdiction_line = (" Immatriculation : {{company.jurisdiction}}" + (" (n° {{company.registration_id}})" if has_reg_id else "") + ".") if has_jurisdiction else ""
         drafts = {
             "about": dict(title="À propos", handle="about-us", nav=["header", "footer"], sections={
                 "merchant": sec("Notre histoire et notre engagement",
-                                "{{brand.display_name}} est exploité par {{company.legal_name}}. Notre mission est de proposer des achats en ligne simples, honnêtes et fiables, avec des informations produit exactes avant chaque commande.",
-                                "Nous privilégions la clarté plutôt que les promesses exagérées : caractéristiques réelles, conseils d'usage concrets et accompagnement réactif avant et après l'achat."),
-                "assortment": sec("Ce que nous proposons", assortment_copy,
-                                  "Chaque article mis en ligne est présenté avec ses finitions, ses dimensions confirmées et ses conseils de préparation afin que vous puissiez choisir en toute confiance."),
-                "service": sec("Livraison transparente et service client",
-                               "Les commandes sont préparées en {{market.shipping.handling_days}} jours ouvrés et expédiées depuis {{market.shipping.origin_country}} via {{market.shipping.carriers}}.",
-                               "Notre équipe reste joignable à {{company.support_email}} ou au {{company.phone}} pour vous guider avant votre commande ou suivre un colis."),
-                "company": sec("Informations sur l'entreprise",
-                               "Boutique exploitée par {{company.legal_name}}. Adresse publique de contact : {{company.public_contact_address}}."),
+                                "{{brand.display_name}} est une boutique en ligne exploitée par {{company.legal_name}}. Notre mission est d'offrir une expérience d'achat claire, transparente et fiable, avec des informations produit exactes avant chaque commande.",
+                                "Nous privilégions la précision plutôt que les promesses exagérées : photographies fidèles, caractéristiques vérifiées et accompagnement humain avant et après votre achat."),
+                "assortment": sec("Ce que nous proposons", assortment_copy, cat_copy["standards"]),
+                "standards": sec("Tarification claire et transparence",
+                                 "Chaque prix, frais de livraison et condition de retour est indiqué avant le passage en caisse, sans frais cachés ni conditions opaques.",
+                                 "Frais de livraison standard : {{market.shipping.fee}}. Délai de retour commercial : {{market.returns.window_days}} jours à compter de {{market.returns.starts_from}}."),
+                "service": sec("Préparation, expédition et service client",
+                               "Les commandes sont préparées en {{market.shipping.handling_days}} jours ouvrés ({{market.shipping.business_days}}, heure limite {{market.shipping.cutoff}}) puis expédiées depuis {{market.shipping.origin_country}} via {{market.shipping.carriers}}, avec un acheminement estimé à {{market.shipping.transit_days}} jours ouvrés.",
+                               "Pour toute question sur un produit ou une commande, notre service client répond par e-mail à {{company.support_email}} ou par téléphone au {{company.phone}}."),
+                "company": sec("Identité de l'entreprise et coordonnées",
+                               "La boutique {{brand.display_name}} est exploitée par {{company.legal_name}}." + jurisdiction_line,
+                               "Adresse commerciale publique : {{company.public_contact_address}}. E-mail : {{company.support_email}}. Téléphone : {{company.phone}}."),
             }),
             "contact": dict(title="Contact", handle="contact", nav=["header", "footer"], sections={
                 "support": sec("Contacter notre service client",
-                               "Une question sur un produit, une dimension ou le suivi d'une commande ? Écrivez-nous à {{company.support_email}} ou appelez le {{company.phone}}.",
-                               "Pour accélérer le traitement, indiquez votre numéro de commande pour toute demande après-vente, ou le nom du produit concerné pour un conseil avant achat.",
-                               "Exploitant : {{company.legal_name}} — Adresse publique : {{company.public_contact_address}}."),
+                               "Une question avant achat sur les caractéristiques d'un produit, ou besoin de suivre une commande existante ? Écrivez-nous à {{company.support_email}}, appelez le {{company.phone}} ou utilisez le formulaire ci-dessous.",
+                               "Exploitant : {{company.legal_name}} ({{brand.display_name}}) — Adresse publique de contact : {{company.public_contact_address}}. Jours ouvrés : {{market.shipping.business_days}} (heure limite {{market.shipping.cutoff}})."),
+                "order_help": sec("Informations utiles pour une réponse rapide",
+                                  "Pour toute demande après-vente (suivi, modification d'adresse avant expédition ou retour), merci d'indiquer votre numéro de commande et l'adresse e-mail utilisée lors de l'achat. En cas d'article endommagé ou non conforme, joignez des photos claires."),
             }),
             "shipping": dict(title="Politique de livraison", handle="shipping-policy", nav=["footer"], sections={
-                "route": sec("Expédition et transporteurs",
-                             "Les commandes sont expédiées depuis {{market.shipping.origin_country}} via {{market.shipping.carriers}}.",
-                             "Un e-mail de confirmation contenant les informations de suivi est envoyé dès la remise du colis au transporteur."),
-                "timing": sec("Délais de préparation et de livraison",
-                              "La préparation prend {{market.shipping.handling_days}} jours ouvrés ({{market.shipping.business_days}}), avec une heure limite quotidienne fixée à {{market.shipping.cutoff}}.",
-                              "Le délai d'acheminement estimé est ensuite de {{market.shipping.transit_days}} jours ouvrés. En cas de retard imprévu, nous vous informons rapidement avec la possibilité d'annuler la commande non expédiée pour un remboursement intégral."),
-                "charges": sec("Frais d'expédition et droits",
+                "route": sec("Origine d'expédition et transporteurs",
+                             "Les commandes passées sur {{brand.display_name}} sont préparées et expédiées depuis {{market.shipping.origin_country}} par {{market.shipping.carriers}}.",
+                             "Dès la prise en charge du colis par le transporteur, vous recevez un e-mail de confirmation contenant votre numéro de suivi."),
+                "timing": sec("Délais de préparation et d'acheminement",
+                              "La préparation prend {{market.shipping.handling_days}} jours ouvrés ({{market.shipping.business_days}}), avec une heure limite quotidienne à {{market.shipping.cutoff}}. Les commandes passées après cette heure ou un jour non ouvré sont traitées dès le jour ouvré suivant.",
+                              "Le délai d'acheminement estimé après expédition est de {{market.shipping.transit_days}} jours ouvrés. " + legal["shipping_delay"]),
+                "charges": sec("Frais de livraison, taxes et droits",
                                "Frais de livraison standard : {{market.shipping.fee}}. Taxes et droits applicables : {{market.shipping.duties}}."),
+                "tracking": sec("Suivi de colis et incidents de transport",
+                                "Les informations de suivi peuvent nécessiter 24 à 48 heures ouvrées après l'expédition pour s'actualiser chez le transporteur. Si un colis semble bloqué, perdu ou endommagé, écrivez à {{company.support_email}} avec votre numéro de commande."),
+                "changes": sec("Modification d'adresse et annulation avant expédition",
+                               "Merci de vérifier attentivement votre adresse de livraison avant de valider votre commande. Pour demander une correction d'adresse ou une annulation avant expédition, contactez immédiatement {{company.support_email}}."),
+                "company": sec("Exploitant et assistance livraison",
+                               "Boutique exploitée par {{company.legal_name}}, adresse : {{company.public_contact_address}}. Service client : {{company.support_email}} ou {{company.phone}}."),
             }),
             "returns": dict(title="Politique de retour et remboursement", handle="return-refund-policy", nav=["footer"], sections={
                 "eligibility": sec("Délai et conditions d'éligibilité",
                                    "Vous disposez de {{market.returns.window_days}} jours à compter de {{market.returns.starts_from}} pour demander un retour.",
-                                   "Conditions applicables : {{market.returns.conditions}}. Exclusions : {{market.returns.exclusions}}."),
-                "request": sec("Procédure de retour et frais d'envoi",
-                               "Procédure : {{market.returns.method}}. Contactez {{company.support_email}} avec votre numéro de commande et le motif du retour.",
+                                   "Conditions applicables : {{market.returns.conditions}}. Exclusions : {{market.returns.exclusions}}. " + cat_copy["return_note"]),
+                "request": sec("Procédure de retour et frais d'expédition",
+                               "Procédure : {{market.returns.method}}. Contactez {{company.support_email}} en indiquant votre numéro de commande, l'article concerné et le motif du retour.",
                                "Prise en charge des frais de retour : {{market.returns.shipping_payer}}. " + ("Étiquette de retour : {{market.returns.label_source}}. " if has_label_source else "") + return_dest_line),
-                "refund": sec("Inspection et remboursements",
-                              "Délai de traitement du remboursement : {{market.returns.refund_timeline}}.",
-                              "Mode de remboursement : {{market.returns.refund_method}}." + (" Frais de restockage : {{market.returns.restocking_fee}}." if has_restocking_fee else "")),
+                "damaged": sec("Articles endommagés, défectueux ou non conformes",
+                               "Si un article arrive cassé, défectueux ou différent de votre commande, contactez {{company.support_email}} avec votre numéro de commande et des photographies du problème afin que nous organisions un remplacement ou un remboursement intégral."),
+                "exchanges": sec("Échanges et annulations",
+                                 "Pour obtenir une autre variante ou taille le plus rapidement possible, nous vous recommandons de retourner l'article éligible puis de passer une nouvelle commande. Les annulations sont possibles avant la remise du colis au transporteur en écrivant à {{company.support_email}}."),
+                "refund": sec("Inspection et traitement du remboursement",
+                              "Dès réception et vérification de votre colis retourné, nous vous informons par e-mail de la validation du remboursement. Délai de traitement : {{market.returns.refund_timeline}}.",
+                              "Mode de remboursement : {{market.returns.refund_method}}." + (" Frais de restockage : {{market.returns.restocking_fee}}." if has_restocking_fee else "") + " Votre banque ou émetteur de carte peut nécessiter quelques jours ouvrés supplémentaires pour afficher le crédit."),
+                "company": sec("Garanties légales et coordonnées de l'exploitant",
+                               legal["consumer_rights"],
+                               "Exploitant : {{company.legal_name}}, {{company.public_contact_address}}. Contact : {{company.support_email}} · {{company.phone}}."),
             }),
             "privacy": dict(title="Politique de confidentialité", handle="privacy-policy", nav=["footer"], sections={
-                "controller": sec("Responsable du traitement", "{{company.legal_name}} exploite cette boutique et assume la responsabilité du traitement des données personnelles. Contact : {{company.support_email}}."),
-                "collection": sec("Données collectées", "Nous collectons les coordonnées, adresses de livraison/facturation et informations de commande fournies lors du passage en caisse ou via notre service client."),
-                "purposes": sec("Finalités d'utilisation", "Vos données sont utilisées exclusivement pour préparer et livrer vos commandes, traiter les paiements, assurer le support client et prévenir la fraude."),
-                "sharing": sec("Partage avec les prestataires", "Les informations strictement nécessaires sont partagées avec Shopify, nos prestataires de paiement sécurisés et nos transporteurs."),
-                "cookies": sec("Cookies et préférences", "Des cookies essentiels assurent le bon fonctionnement du panier, du paiement sécurisé et la sauvegarde de vos préférences de confidentialité."),
-                "retention": sec("Durée de conservation", "Les données de commande sont conservées pendant la durée nécessaire au suivi après-vente et au respect des obligations légales et comptables."),
-                "rights": sec("Vos droits", "Vous pouvez à tout moment demander l'accès, la rectification ou la suppression de vos données personnelles en écrivant à notre service client."),
+                "controller": sec("Responsable du traitement et champ d'application",
+                                  "{{company.legal_name}} exploite la boutique {{brand.display_name}} (adresse : {{company.public_contact_address}}) et agit en qualité de responsable du traitement des données personnelles collectées sur ce site.",
+                                  "Pour toute question relative à vos données personnelles, écrivez à {{company.support_email}} ou appelez le {{company.phone}}."),
+                "collection": sec("Catégories de données collectées",
+                                  "Lors d'une commande ou d'un échange avec le service client, nous collectons vos nom et prénom, adresses de facturation et de livraison, adresse e-mail, numéro de téléphone, articles commandés et messages d'assistance.",
+                                  "Des données techniques limitées (type d'appareil, identifiants de session et diagnostics de sécurité) sont également traitées automatiquement pour sécuriser le panier et le paiement. Nous ne stockons jamais votre numéro complet de carte bancaire."),
+                "purposes": sec("Finalités et bases légales du traitement",
+                                "Nous utilisons vos données pour préparer et livrer vos commandes, encaisser les paiements, assurer le suivi et les retours, prévenir la fraude et respecter nos obligations légales.",
+                                legal["privacy_basis"]),
+                "sharing": sec("Partage avec les prestataires autorisés",
+                               "Nous ne vendons jamais vos données personnelles. Seules les informations strictement nécessaires sont transmises à Shopify (plateforme e-commerce), aux prestataires de paiement sécurisés et aux transporteurs chargés de la livraison."),
+                "cookies": sec("Cookies et préférences",
+                               "Les cookies essentiels assurent le fonctionnement du panier, du paiement sécurisé et la mémorisation de vos préférences de confidentialité. Vous pouvez gérer les cookies à tout moment depuis les paramètres de votre navigateur."),
+                "retention": sec("Sécurité et durée de conservation",
+                                 "Nous appliquons le chiffrement HTTPS et des contrôles d'accès stricts. Les données de commande sont conservées pendant la durée nécessaire au suivi après-vente et aux obligations légales et comptables applicables."),
+                "rights": sec("Vos droits sur vos données personnelles", legal["privacy_rights"]),
+                "children": sec("Protection des mineurs",
+                                "Cette boutique s'adresse aux personnes majeures habilitées à effectuer des achats en ligne et ne collecte pas sciemment de données personnelles auprès d'enfants."),
+                "updates": sec("Mises à jour et contact confidentialité",
+                               "Nous pouvons mettre à jour cette politique afin de refléter l'évolution de nos pratiques ou des exigences légales. Contact : {{company.legal_name}}, {{company.public_contact_address}}, {{company.support_email}}."),
             }),
             "terms": dict(title="Conditions générales de vente", handle="terms-of-service", nav=["footer"], sections={
-                "seller": sec("Vendeur", "Les ventes réalisées sur cette boutique sont conclues avec {{company.legal_name}} (contact : {{company.support_email}})."),
-                "orders": sec("Commandes et confirmation", "Chaque commande fait l'objet d'un récapitulatif détaillé et d'un e-mail de confirmation envoyé dès la validation du paiement."),
-                "prices": sec("Prix et paiement", "Les prix affichés incluent la devise applicable et le montant total définitif avant toute validation de paiement."),
-                "delivery": sec("Livraison", "Les délais de préparation, d'acheminement et les frais d'expédition suivent notre politique de livraison publiée."),
-                "returns": sec("Retours et remboursements", "Les demandes de retour, conditions d'état et délais de remboursement suivent notre politique de retour publiée."),
-                "rights": sec("Articles défectueux et droits des consommateurs", "En cas d'article défectueux, endommagé ou non conforme, contactez le service client pour un remplacement ou un remboursement. Les garanties légales de conformité et la médiation de la consommation restent pleinement applicables."),
+                "seller": sec("Identité du vendeur et acceptation",
+                              "La boutique en ligne {{brand.display_name}} est exploitée par {{company.legal_name}}, adresse : {{company.public_contact_address}}." + jurisdiction_line + " En commandant sur ce site, vous acceptez les présentes conditions. Contact : {{company.support_email}} · {{company.phone}}."),
+                "orders": sec("Commandes et confirmation",
+                              "Chaque commande validée fait l'objet d'un récapitulatif complet et d'un e-mail de confirmation détaillant les articles, l'adresse de livraison et le montant payé."),
+                "prices": sec("Prix, devise et paiement",
+                              "Les prix affichés, les frais de livraison et les taxes applicables sont présentés de manière transparente avant toute confirmation de paiement."),
+                "products": sec("Informations produit et utilisation", cat_copy["terms_product"]),
+                "delivery": sec("Livraison et retards",
+                                "Les délais de préparation, d'expédition et les tarifs suivent notre politique de livraison publiée. " + legal["shipping_delay"]),
+                "returns": sec("Retours, rétractation et remboursements",
+                               "Les modalités de retour, d'inspection et de remboursement suivent notre politique de retour publiée ainsi que les dispositions légales applicables."),
+                "intellectual_property": sec("Propriété intellectuelle et usage du site",
+                                             "Les textes, visuels, logos et éléments de marque publiés sur {{brand.display_name}} appartiennent à {{company.legal_name}} ou à ses partenaires autorisés et ne peuvent être reproduits commercialement sans autorisation écrite."),
+                "rights": sec("Responsabilité et droits impératifs des consommateurs", legal["consumer_rights"]),
             }),
             "payment": dict(title="Moyens de paiement", handle="payment-policy", nav=["footer"], sections={
-                "methods": sec("Moyens de paiement acceptés", "Nous acceptons actuellement au passage en caisse : {{market.payment_methods}}."),
-                "checkout": sec("Sécurité et facturation", "Toutes les transactions sont chiffrées et le montant total TTC (y compris les frais de livraison applicables) est affiché clairement avant confirmation."),
+                "methods": sec("Moyens de paiement acceptés",
+                               "Les moyens de paiement disponibles au passage en caisse sur {{brand.display_name}} sont : {{market.payment_methods}}."),
+                "checkout": sec("Devise et transparence du montant total",
+                                "Le récapitulatif de commande affiche de façon claire le sous-total, les frais de livraison et toutes les taxes applicables avant votre autorisation de paiement."),
+                "security": sec("Sécurité et chiffrement des transactions",
+                                "Toutes les transactions sont chiffrées via HTTPS/TLS et traitées par des prestataires conformes aux normes PCI-DSS. {{company.legal_name}} n'enregistre jamais les numéros complets de carte bancaire ni les codes de sécurité."),
+                "billing_help": sec("Facturation, remboursements et contact",
+                                    "Le débit est effectué lors de la validation de la commande ; les remboursements validés sont reversés sur le moyen de paiement initial. Pour toute question de facturation, contactez {{company.support_email}} ou le {{company.phone}} (ne communiquez jamais vos coordonnées bancaires par e-mail)."),
             }),
             "faq": dict(title="FAQ", handle="faq", nav=["header", "footer"], sections={
                 "delivery": sec("Quels sont les délais et frais de livraison ?",
-                                "La préparation prend {{market.shipping.handling_days}} jours ouvrés et la livraison estimée {{market.shipping.transit_days}} jours ouvrés. Frais standard : {{market.shipping.fee}}."),
+                                "La préparation prend {{market.shipping.handling_days}} jours ouvrés et la livraison estimée {{market.shipping.transit_days}} jours ouvrés depuis {{market.shipping.origin_country}}. Frais standard : {{market.shipping.fee}}."),
                 "cutoff": sec("Quand ma commande est-elle expédiée et comment la suivre ?",
-                              "Les commandes passées avant {{market.shipping.cutoff}} les jours ouvrés ({{market.shipping.business_days}}) entrent en préparation dès le jour même. Un lien de suivi est envoyé par e-mail dès l'expédition."),
+                              "Les commandes passées avant {{market.shipping.cutoff}} les jours ouvrés ({{market.shipping.business_days}}) sont préparées en priorité. Un lien de suivi est envoyé par e-mail dès l'expédition via {{market.shipping.carriers}}."),
+                "changes": sec("Puis-je modifier mon adresse ou annuler ma commande ?",
+                               "Contactez immédiatement {{company.support_email}} avec votre numéro de commande. Si le colis n'a pas encore été remis au transporteur, nous pouvons corriger l'adresse ou annuler la commande."),
                 "returns": sec("Comment effectuer un retour ?",
-                               "Vous pouvez demander un retour dans les {{market.returns.window_days}} jours suivant {{market.returns.starts_from}} via {{market.returns.method}}."),
+                               "Vous disposez de {{market.returns.window_days}} jours à compter de {{market.returns.starts_from}} pour demander un retour : {{market.returns.method}}."),
                 "defective": sec("Que faire si mon article arrive endommagé ou non conforme ?",
-                                 "Contactez notre équipe avec votre numéro de commande et des photos du problème : {{market.returns.shipping_payer}}."),
+                                 "Écrivez à {{company.support_email}} avec votre numéro de commande et des photos : {{market.returns.shipping_payer}}."),
                 "refunds": sec("Sous quel délai vais-je recevoir mon remboursement ?",
                                "Délai : {{market.returns.refund_timeline}}. Mode de remboursement : {{market.returns.refund_method}}."),
                 "payment": sec("Quels moyens de paiement sont acceptés ?",
-                               "Les moyens de paiement disponibles au passage en caisse sont : {{market.payment_methods}}."),
-                "support": sec("Comment contacter le service client ?",
-                               "Écrivez-nous à {{company.support_email}} ou appelez le {{company.phone}} en précisant votre numéro de commande ou le produit qui vous intéresse."),
+                               "Au passage en caisse, nous acceptons : {{market.payment_methods}}. Les paiements sont entièrement chiffrés."),
+                "product_guide": sec(cat_copy["faq_q"], cat_copy["faq_a"]),
+                "support": sec("Qui exploite la boutique et comment joindre le service client ?",
+                               "{{brand.display_name}} est exploité par {{company.legal_name}} ({{company.public_contact_address}}). Contactez-nous à {{company.support_email}} ou au {{company.phone}}."),
             }),
         }
         if eu_mandatory:
             drafts["legal"] = dict(title="Mentions légales", handle="legal-notice", nav=["footer"], sections={
-                "identity": sec("Éditeur du site", "Raison sociale : {{company.legal_name}}, immatriculée dans la juridiction {{company.jurisdiction}} sous le numéro {{company.registration_id}}."),
-                "contact": sec("Coordonnées", "E-mail : {{company.support_email}}. Adresse publique : {{company.public_contact_address}}."),
+                "identity": sec("Éditeur du site",
+                                "Boutique {{brand.display_name}} exploitée par {{company.legal_name}}, immatriculée dans la juridiction {{company.jurisdiction}} sous le numéro {{company.registration_id}}."),
+                "contact": sec("Coordonnées et service client",
+                               "Adresse publique de contact : {{company.public_contact_address}}. E-mail : {{company.support_email}}. Téléphone : {{company.phone}}."),
+                "hosting": sec("Hébergement et règlement des litiges",
+                               "La boutique est hébergée sur l'infrastructure Shopify Inc. (151 O'Connor Street, Ground floor, Ottawa, ON K2P 2L8, Canada). Pour toute réclamation préalable, écrivez à {{company.support_email}}."),
             })
             drafts["withdrawal"] = dict(title="Droit de rétractation", handle="right-of-withdrawal", nav=["footer"], sections={
-                "scope": sec("Champ d'application", "Les consommateurs disposent du droit légal de rétractation pour les commandes à distance éligibles."),
-                "deadline": sec("Délai légal", "Le délai légal de rétractation court à compter de la réception physique de la commande."),
-                "procedure": sec("Exercer votre droit", "Notifiez votre décision par e-mail à {{company.support_email}} avant l'expiration du délai."),
-                "effects": sec("Effets de la rétractation", "Après réception ou preuve de renvoi du produit, le remboursement est effectué sur le moyen de paiement initial."),
+                "scope": sec("Champ d'application",
+                             "Conformément aux articles L221-18 et suivants du Code de la consommation, les consommateurs disposent d'un droit légal de rétractation de 14 jours sans avoir à justifier de motifs pour les commandes à distance éligibles."),
+                "deadline": sec("Délai légal",
+                                "Le délai légal de rétractation expire 14 jours après le jour où vous-même, ou un tiers désigné autre que le transporteur, prenez physiquement possession du bien (ou du dernier bien en cas de livraison séparée)."),
+                "procedure": sec("Comment exercer votre droit",
+                                 "Notifiez-nous votre décision au moyen d'une déclaration dénuée d'ambiguïté adressée par e-mail à {{company.support_email}} ou par courrier à {{company.legal_name}}, {{company.public_contact_address}}, en précisant votre numéro de commande, la date de réception et vos coordonnées."),
+                "effects": sec("Effets de la rétractation",
+                               "Nous vous remboursons les paiements reçus (y compris les frais de livraison standard, le cas échéant) en utilisant le même moyen de paiement, au plus tard dans les 14 jours suivant la réception des biens retournés ou la preuve de leur réexpédition."),
             })
     elif lang_prefix == "de":
-        assortment_copy = assortment_text or "{{brand.display_name}} bietet sorgfältig ausgewählte Alltagsprodukte mit ehrlichen Produktbildern, klaren Maßangaben und verlässlicher Verarbeitung."
-        return_dest_line = "Genehmigte Rücksendungen gehen nach {{market.returns.destination_country}} gemäß den Rücksendehinweisen." if has_return_dest else "Bitte warten Sie vor dem Versand auf die Rücksendeanweisungen per E-Mail."
+        assortment_copy = assortment_text or cat_copy["assortment"]
+        return_dest_line = "Genehmigte Rücksendungen gehen nach {{market.returns.destination_country}} gemäß den Rücksendeanweisungen per E-Mail." if has_return_dest else "Bitte warten Sie vor dem Rückversand auf unsere Rücksendeanweisungen und die vollständige Rücksendeadresse per E-Mail."
+        jurisdiction_line = (" Sitz/Rechtsraum: {{company.jurisdiction}}" + (" (Registernummer: {{company.registration_id}})" if has_reg_id else "") + ".") if has_jurisdiction else ""
         drafts = {
             "about": dict(title="Über uns", handle="about-us", nav=["header", "footer"], sections={
                 "merchant": sec("Unsere Marke und unser Anspruch",
-                                "{{brand.display_name}} wird von {{company.legal_name}} betrieben. Unser Ziel ist ein übersichtliches, verlässliches Einkaufserlebnis mit transparenten Produktinformationen ohne Übertreibungen.",
-                                "Vom ersten Produktvergleich bis zum Kundenservice nach der Lieferung setzen wir auf klare Fakten, nachvollziehbare Lieferzeiten und direkte Erreichbarkeit."),
-                "assortment": sec("Unser Sortiment", assortment_copy,
-                                  "Jeder Artikel wird mit präzisen Angaben zu Material, Abmessungen und Anwendung beschrieben, damit Sie vor der Bestellung genau wissen, was Sie erhalten."),
-                "service": sec("Versand und Kundenservice",
-                               "Bestellungen werden innerhalb von {{market.shipping.handling_days}} Werktagen bearbeitet und aus {{market.shipping.origin_country}} mit {{market.shipping.carriers}} versendet.",
-                               "Bei Fragen zur Auswahl oder Ihrer Bestellung erreichen Sie uns jederzeit unter {{company.support_email}} oder {{company.phone}}."),
-                "company": sec("Unternehmensangaben",
-                               "Betreiber: {{company.legal_name}}. Öffentliche Kontaktadresse: {{company.public_contact_address}}."),
+                                "{{brand.display_name}} wird von {{company.legal_name}} betrieben. Unser Ziel ist ein klares, verlässliches Online-Einkaufserlebnis mit überprüfbaren Produktangaben ohne übertriebene Versprechen.",
+                                "Von der Produktauswahl über ehrliche Fotos bis hin zum persönlichen Kundenservice setzen wir auf Transparenz vor und nach dem Kauf."),
+                "assortment": sec("Unser Sortiment", assortment_copy, cat_copy["standards"]),
+                "standards": sec("Transparente Preise und faire Bedingungen",
+                                 "Alle Preise, Versandkosten und Rückgabebedingungen werden bereits vor dem Checkout klar ausgewiesen – ohne versteckte Gebühren.",
+                                 "Standardversand: {{market.shipping.fee}}. Rückgabefrist: {{market.returns.window_days}} Tage ab {{market.returns.starts_from}}."),
+                "service": sec("Versandabwicklung und Kundenservice",
+                               "Bestellungen werden innerhalb von {{market.shipping.handling_days}} Werktagen ({{market.shipping.business_days}}, Annahmeschluss {{market.shipping.cutoff}}) bearbeitet und aus {{market.shipping.origin_country}} mit {{market.shipping.carriers}} versendet (Lieferzeit ca. {{market.shipping.transit_days}} Werktage).",
+                               "Bei Fragen zur Produktauswahl oder Ihrer Bestellung erreichen Sie uns unter {{company.support_email}} oder telefonisch unter {{company.phone}}."),
+                "company": sec("Unternehmensangaben und Kontakt",
+                               "{{brand.display_name}} wird betrieben von {{company.legal_name}}." + jurisdiction_line,
+                               "Öffentliche Geschäftsadresse: {{company.public_contact_address}}. E-Mail: {{company.support_email}}. Telefon: {{company.phone}}."),
             }),
             "contact": dict(title="Kontakt", handle="contact", nav=["header", "footer"], sections={
                 "support": sec("Kundenservice erreichen",
-                               "Haben Sie Fragen zu einem Produkt, den Maßen oder Ihrer Bestellung? Schreiben Sie uns an {{company.support_email}} oder rufen Sie uns unter {{company.phone}} an.",
-                               "Geben Sie bei bestehenden Bestellungen bitte Ihre Bestellnummer an, damit wir Ihnen ohne Umwege weiterhelfen können.",
-                               "Unternehmen: {{company.legal_name}} — Öffentliche Kontaktadresse: {{company.public_contact_address}}."),
+                               "Haben Sie Fragen zu einem Produkt, den Maßen oder einer laufenden Bestellung? Schreiben Sie uns an {{company.support_email}}, rufen Sie uns unter {{company.phone}} an oder nutzen Sie das Kontaktformular unten.",
+                               "Betreiber: {{company.legal_name}} ({{brand.display_name}}) — Öffentliche Geschäftsadresse: {{company.public_contact_address}}. Servicezeiten: {{market.shipping.business_days}} (Annahmeschluss {{market.shipping.cutoff}})."),
+                "order_help": sec("So können wir Ihnen am schnellsten helfen",
+                                  "Bitte geben Sie bei bestehenden Bestellungen Ihre Bestellnummer und die beim Kauf verwendete E-Mail-Adresse an. Bei beschädigter oder falscher Ware fügen Sie bitte aussagekräftige Fotos bei."),
             }),
             "shipping": dict(title="Versandbedingungen", handle="shipping-policy", nav=["footer"], sections={
-                "route": sec("Versandherkunft und Dienstleister",
-                             "Bestellungen werden aus {{market.shipping.origin_country}} mit {{market.shipping.carriers}} versendet.",
+                "route": sec("Versandherkunft und Versanddienstleister",
+                             "Bestellungen über {{brand.display_name}} werden aus {{market.shipping.origin_country}} mit {{market.shipping.carriers}} versendet.",
                              "Sobald Ihr Paket an den Versanddienstleister übergeben wurde, erhalten Sie eine Versandbestätigung mit Sendungsverfolgung per E-Mail."),
                 "timing": sec("Bearbeitungs- und Lieferzeiten",
-                              "Die Bearbeitung dauert {{market.shipping.handling_days}} Werktage ({{market.shipping.business_days}}, täglicher Annahmeschluss {{market.shipping.cutoff}}).",
-                              "Die voraussichtliche Lieferzeit nach Versand beträgt {{market.shipping.transit_days}} Werktage. Sollte es zu einer Verzögerung kommen, informieren wir Sie umgehend."),
-                "charges": sec("Versandkosten und Abgaben",
+                              "Die Bearbeitung dauert {{market.shipping.handling_days}} Werktage ({{market.shipping.business_days}}, täglicher Annahmeschluss {{market.shipping.cutoff}}). Bestellungen nach Annahmeschluss oder an Wochenenden werden am nächsten Werktag bearbeitet.",
+                              "Die voraussichtliche Lieferzeit nach Versand beträgt {{market.shipping.transit_days}} Werktage. " + legal["shipping_delay"]),
+                "charges": sec("Versandkosten, Steuern und Abgaben",
                                "Standardversandkosten: {{market.shipping.fee}}. Hinweise zu Steuern und Zöllen: {{market.shipping.duties}}."),
+                "tracking": sec("Sendungsverfolgung und Transportschäden",
+                                "Die Sendungsverfolgung wird in der Regel innerhalb von 24 bis 48 Werkstunden nach Versand aktiv. Sollte sich Ihr Sendungsstatus nicht aktualisieren oder ein Paket beschädigt ankommen, kontaktieren Sie {{company.support_email}} mit Ihrer Bestellnummer."),
+                "changes": sec("Adressänderungen und Stornierungen vor Versand",
+                               "Bitte prüfen Sie Ihre Lieferadresse vor Abschluss der Bestellung sorgfältig. Für Adresskorrekturen oder Stornierungen vor Übergabe an den Versanddienstleister schreiben Sie bitte umgehend an {{company.support_email}}."),
+                "company": sec("Betreiber und Versandkontakt",
+                               "Betreiber: {{company.legal_name}}, {{company.public_contact_address}}. Kontakt: {{company.support_email}} · {{company.phone}}."),
             }),
             "returns": dict(title="Rückgabe- und Erstattungsrichtlinie", handle="return-refund-policy", nav=["footer"], sections={
                 "eligibility": sec("Rückgabefrist und Bedingungen",
                                    "Rückgaben können innerhalb von {{market.returns.window_days}} Tagen ab {{market.returns.starts_from}} angefragt werden.",
-                                   "Bedingungen: {{market.returns.conditions}}. Ausnahmen: {{market.returns.exclusions}}."),
+                                   "Bedingungen: {{market.returns.conditions}}. Ausnahmen: {{market.returns.exclusions}}. " + cat_copy["return_note"]),
                 "request": sec("Rückgabe anmelden und Rücksendekosten",
-                               "Ablauf: {{market.returns.method}}. Schreiben Sie an {{company.support_email}} mit Ihrer Bestellnummer.",
+                               "Ablauf: {{market.returns.method}}. Schreiben Sie an {{company.support_email}} mit Ihrer Bestellnummer, dem betroffenen Artikel und dem Rückgabegrund.",
                                "Rücksendekosten: {{market.returns.shipping_payer}}. " + ("Rücksendeetikett: {{market.returns.label_source}}. " if has_label_source else "") + return_dest_line),
+                "damaged": sec("Beschädigte, defekte oder falsch gelieferte Artikel",
+                               "Sollte ein Artikel beschädigt, mangelhaft oder abweichend von Ihrer Bestellung eintreffen, senden Sie bitte Ihre Bestellnummer und Fotos an {{company.support_email}}, damit wir rasch Ersatz oder eine volle Erstattung veranlassen."),
+                "exchanges": sec("Umtausch und Stornierung",
+                                 "Für einen schnellen Umtausch empfehlen wir, den berechtigten Artikel zurückzusenden und eine neue Bestellung für die gewünschte Variante aufzugeben. Noch nicht versendete Bestellungen können über {{company.support_email}} storniert werden."),
                 "refund": sec("Prüfung und Erstattung",
-                              "Bearbeitungsdauer der Erstattung: {{market.returns.refund_timeline}}.",
-                              "Erstattungsweg: {{market.returns.refund_method}}." + (" Wiedereinlagerungsgebühr: {{market.returns.restocking_fee}}." if has_restocking_fee else "")),
+                              "Nach Eingang und Prüfung Ihrer Rücksendung informieren wir Sie per E-Mail. Bearbeitungsdauer der Erstattung: {{market.returns.refund_timeline}}.",
+                              "Erstattungsweg: {{market.returns.refund_method}}." + (" Wiedereinlagerungsgebühr: {{market.returns.restocking_fee}}." if has_restocking_fee else "") + " Je nach Bank oder Kartenanbieter kann die Gutschrift einige zusätzliche Werktage dauern."),
+                "company": sec("Gesetzliche Rechte und Betreiberkontakt",
+                               legal["consumer_rights"],
+                               "Betreiber: {{company.legal_name}}, {{company.public_contact_address}}. Kontakt: {{company.support_email}} · {{company.phone}}."),
             }),
             "privacy": dict(title="Datenschutzerklärung", handle="privacy-policy", nav=["footer"], sections={
-                "controller": sec("Verantwortlicher", "Verantwortlich für die Datenverarbeitung ist {{company.legal_name}} (Kontakt: {{company.support_email}})."),
-                "collection": sec("Erhobene Daten", "Wir erheben die im Bestell- und Kontaktprozess angegebenen Adress-, Zahlungs- und Auftragsdaten."),
-                "purposes": sec("Zwecke der Verarbeitung", "Die Daten werden zur Bestellabwicklung, Lieferung, Kundenbetreuung und Betrugsprävention verarbeitet."),
-                "sharing": sec("Weitergabe an Dienstleister", "Eine Weitergabe erfolgt ausschließlich an notwendige Shop-, Zahlungs- und Versanddienstleister."),
-                "cookies": sec("Cookies und Einwilligungen", "Technisch notwendige Cookies sichern Warenkorb, Checkout und Ihre gespeicherten Datenschutzeinstellungen."),
-                "retention": sec("Speicherdauer", "Bestell- und Abrechnungsdaten werden gemäß den gesetzlichen Aufbewahrungsfristen gespeichert."),
-                "rights": sec("Ihre Rechte", "Sie können jederzeit Auskunft, Berichtigung oder Löschung Ihrer Daten über unseren Kundenservice anfordern."),
+                "controller": sec("Verantwortlicher und Geltungsbereich",
+                                  "Verantwortlich für die Datenverarbeitung auf {{brand.display_name}} ist {{company.legal_name}}, {{company.public_contact_address}}.",
+                                  "Bei Fragen zum Datenschutz erreichen Sie uns unter {{company.support_email}} oder telefonisch unter {{company.phone}}."),
+                "collection": sec("Erhobene Datenkategorien",
+                                  "Bei Bestellungen oder Kontaktanfragen verarbeiten wir Name, Rechnungs- und Lieferadresse, E-Mail-Adresse, Telefonnummer, bestellte Artikel sowie Ihre Nachrichten an den Kundenservice.",
+                                  "Zudem werden technisch notwendige Verbindungs- und Sitzungsdaten verarbeitet, um Warenkorb und Checkout sicher bereitzustellen. Vollständige Kreditkartennummern werden ausschließlich verschlüsselt durch Zahlungsdienstleister verarbeitet und niemals bei uns gespeichert."),
+                "purposes": sec("Zwecke und Rechtsgrundlagen der Verarbeitung",
+                                "Wir nutzen Ihre Daten zur Bestellabwicklung, Lieferung, Zahlungsbearbeitung, Kundenbetreuung, Retourenabwicklung und Betrugsprävention.",
+                                legal["privacy_basis"]),
+                "sharing": sec("Weitergabe an Dienstleister",
+                               "Wir verkaufen keine personenbezogenen Daten. Eine Weitergabe erfolgt ausschließlich im erforderlichen Umfang an Shopify (Shop-Plattform), Zahlungsdienstleister und Versandunternehmen."),
+                "cookies": sec("Cookies und Einstellungen",
+                               "Technisch notwendige Cookies sichern Warenkorb, Checkout und Ihre Datenschutzeinstellungen. Sie können Cookie-Einstellungen jederzeit in Ihrem Browser verwalten."),
+                "retention": sec("Datensicherheit und Speicherdauer",
+                                 "Alle Datenübertragungen erfolgen HTTPS-verschlüsselt. Bestell- und Abrechnungsdaten werden nur so lange gespeichert, wie es für die Kundenbetreuung sowie gesetzliche Handels- und Steuerfristen erforderlich ist."),
+                "rights": sec("Ihre Datenschutzrechte", legal["privacy_rights"]),
+                "children": sec("Schutz Minderjähriger",
+                                "Unser Online-Shop richtet sich nicht an Kinder; wir erheben wissentlich keine personenbezogenen Daten von Kindern."),
+                "updates": sec("Änderungen und Datenschutzkontakt",
+                               "Diese Datenschutzerklärung kann bei rechtlichen oder technischen Änderungen aktualisiert werden. Kontakt: {{company.legal_name}}, {{company.public_contact_address}}, {{company.support_email}}."),
             }),
             "terms": dict(title="Allgemeine Geschäftsbedingungen", handle="terms-of-service", nav=["footer"], sections={
-                "seller": sec("Vertragspartner", "Vertragspartner ist {{company.legal_name}}, erreichbar unter {{company.support_email}}."),
-                "orders": sec("Vertragsschluss und Bestätigung", "Nach Abschluss des Checkouts erhalten Sie eine Bestellbestätigung mit allen Einzelheiten per E-Mail."),
-                "prices": sec("Preise und Zahlung", "Alle Preise, Versandkosten und etwaige Steuern werden vor Abschluss der Bestellung klar ausgewiesen."),
-                "delivery": sec("Lieferung", "Einzelheiten zu Bearbeitungszeiten, Lieferfristen und Versandkosten finden Sie in unseren Versandbedingungen."),
-                "returns": sec("Rückgabe und Widerruf", "Informationen zu Rücksendungen und dem gesetzlichen Widerrufsrecht finden Sie in den jeweiligen Richtlinien."),
-                "rights": sec("Gewährleistung", "Es gelten uneingeschränkt die gesetzlichen Mängelhaftungsrechte bei fehlerhaften, beschädigten oder falsch gelieferten Waren."),
+                "seller": sec("Vertragspartner und Geltungsbereich",
+                              "Vertragspartner für Bestellungen auf {{brand.display_name}} ist {{company.legal_name}}, {{company.public_contact_address}}." + jurisdiction_line + " Kontakt: {{company.support_email}} · {{company.phone}}."),
+                "orders": sec("Vertragsschluss und Bestellbestätigung",
+                              "Nach Abschluss des Bestellvorgangs erhalten Sie eine Bestellbestätigung per E-Mail mit allen bestellten Artikeln, Lieferdaten und dem Gesamtbetrag."),
+                "prices": sec("Preise, Währung und Zahlung",
+                              "Alle Produktpreise, Versandkosten und etwaige Steuern werden vor Abschluss der Zahlung transparent im Checkout ausgewiesen."),
+                "products": sec("Produktangaben und sachgemäße Nutzung", cat_copy["terms_product"]),
+                "delivery": sec("Lieferung und Lieferverzögerungen",
+                                "Bearbeitungszeiten, Versandkosten und Lieferfristen richten sich nach unseren veröffentlichten Versandbedingungen. " + legal["shipping_delay"]),
+                "returns": sec("Rückgabe, Widerruf und Erstattung",
+                               "Einzelheiten zu Rückgaben, Widerruf und Rückerstattungen finden Sie in unserer Rückgaberichtlinie und Widerrufsbelehrung."),
+                "intellectual_property": sec("Urheber- und Markenrechte",
+                                             "Alle Texte, Produktbilder und Markenelemente auf {{brand.display_name}} sind Eigentum von {{company.legal_name}} oder berechtigter Lizenzgeber und dürfen nicht ohne Zustimmung gewerblich genutzt werden."),
+                "rights": sec("Gewährleistung und Verbraucherrechte", legal["consumer_rights"]),
             }),
             "payment": dict(title="Zahlungsarten", handle="payment-policy", nav=["footer"], sections={
-                "methods": sec("Akzeptierte Zahlungsarten", "Im Checkout stehen folgende Zahlungsarten zur Verfügung: {{market.payment_methods}}."),
-                "checkout": sec("Sichere Zahlungsabwicklung", "Alle Zahlungen werden verschlüsselt verarbeitet. Der Gesamtbetrag wird vor Ihrer Bestätigung vollständig angezeigt."),
+                "methods": sec("Akzeptierte Zahlungsarten",
+                               "Im Checkout von {{brand.display_name}} stehen folgende Zahlungsarten zur Verfügung: {{market.payment_methods}}."),
+                "checkout": sec("Währung und Preistransparenz",
+                                "Der vollständige Endbetrag einschließlich Versandkosten und etwaiger Steuern wird vor Ihrer Zahlungsfreigabe klar angezeigt."),
+                "security": sec("Zahlungssicherheit und Verschlüsselung",
+                                "Alle Zahlungen werden über verschlüsselte HTTPS/TLS-Verbindungen und PCI-DSS-zertifizierte Zahlungsdienstleister abgewickelt. {{company.legal_name}} speichert keine vollständigen Kartendaten."),
+                "billing_help": sec("Abrechnungs- und Erstattungsfragen",
+                                    "Die Belastung erfolgt bei Bestellabschluss; genehmigte Rückerstattungen erfolgen auf das ursprüngliche Zahlungsmittel. Bei Abrechnungsfragen schreiben Sie an {{company.support_email}} oder rufen Sie {{company.phone}} an."),
             }),
             "faq": dict(title="FAQ", handle="faq", nav=["header", "footer"], sections={
                 "delivery": sec("Wie lange dauert der Versand und was kostet er?",
-                                "Die Bearbeitung dauert {{market.shipping.handling_days}} Werktage und der Versand {{market.shipping.transit_days}} Werktage. Standardversand: {{market.shipping.fee}}."),
+                                "Die Bearbeitung dauert {{market.shipping.handling_days}} Werktage und der Versand aus {{market.shipping.origin_country}} ca. {{market.shipping.transit_days}} Werktage. Standardversand: {{market.shipping.fee}}."),
                 "cutoff": sec("Wann wird meine Bestellung versendet und wie verfolge ich sie?",
-                              "Bestellungen vor {{market.shipping.cutoff}} an Werktagen ({{market.shipping.business_days}}) werden am selben Werktag bearbeitet. Nach Versand erhalten Sie automatisch eine Sendungsverfolgung."),
+                              "Bestellungen vor {{market.shipping.cutoff}} an Werktagen ({{market.shipping.business_days}}) werden bevorzugt bearbeitet. Nach Übergabe an {{market.shipping.carriers}} erhalten Sie eine Sendungsverfolgung per E-Mail."),
+                "changes": sec("Kann ich meine Lieferadresse ändern oder stornieren?",
+                               "Schreiben Sie uns sofort mit Ihrer Bestellnummer an {{company.support_email}}. Solange Ihr Paket noch nicht versendet wurde, nehmen wir Änderungen oder Stornierungen gerne vor."),
                 "returns": sec("Wie gebe ich einen Artikel zurück?",
-                               "Rückgaben sind innerhalb von {{market.returns.window_days}} Tagen ab {{market.returns.starts_from}} über {{market.returns.method}} möglich."),
+                               "Rückgaben sind innerhalb von {{market.returns.window_days}} Tagen ab {{market.returns.starts_from}} möglich: {{market.returns.method}}."),
                 "defective": sec("Was tun bei beschädigter oder falscher Ware?",
-                                 "Senden Sie uns Ihre Bestellnummer und Fotos des Mangels. {{market.returns.shipping_payer}}."),
+                                 "Senden Sie uns Ihre Bestellnummer und Fotos des Mangels an {{company.support_email}}. {{market.returns.shipping_payer}}."),
                 "refunds": sec("Wann erhalte ich meine Rückerstattung?",
                                "Bearbeitungszeit: {{market.returns.refund_timeline}}. Erstattungsweg: {{market.returns.refund_method}}."),
                 "payment": sec("Welche Zahlungsarten werden akzeptiert?",
-                               "Sie können im Checkout sicher mit {{market.payment_methods}} bezahlen."),
-                "support": sec("Wie erreiche ich den Kundenservice?",
-                               "Schreiben Sie uns mit Ihrer Bestellnummer an {{company.support_email}} oder rufen Sie uns unter {{company.phone}} an."),
+                               "Sie können im verschlüsselten Checkout sicher mit {{market.payment_methods}} bezahlen."),
+                "product_guide": sec(cat_copy["faq_q"], cat_copy["faq_a"]),
+                "support": sec("Wer betreibt den Shop und wie erreiche ich den Kundenservice?",
+                               "{{brand.display_name}} wird von {{company.legal_name}} ({{company.public_contact_address}}) betrieben. Kontakt: {{company.support_email}} oder {{company.phone}}."),
             }),
         }
         if eu_mandatory:
             drafts["legal"] = dict(title="Impressum", handle="legal-notice", nav=["footer"], sections={
-                "identity": sec("Anbieterkennzeichnung", "Unternehmen: {{company.legal_name}}, Rechtsraum: {{company.jurisdiction}}, Registernummer: {{company.registration_id}}."),
-                "contact": sec("Kontakt", "E-Mail: {{company.support_email}}. Anschrift: {{company.public_contact_address}}."),
+                "identity": sec("Angaben gemäß § 5 DDG",
+                                "Anbieter des Online-Shops {{brand.display_name}}: {{company.legal_name}}, Rechtsraum: {{company.jurisdiction}}, Registernummer: {{company.registration_id}}."),
+                "contact": sec("Kontakt",
+                               "Anschrift: {{company.public_contact_address}}. E-Mail: {{company.support_email}}. Telefon: {{company.phone}}."),
+                "dispute": sec("Verbraucherstreitbeilegung (§ 36 VSBG)",
+                               "Wir sind bestrebt, eventuelle Meinungsverschiedenheiten direkt und kundenfreundlich zu klären. Bitte wenden Sie sich zunächst an {{company.support_email}}. Zur Teilnahme an einem Streitbeilegungsverfahren vor einer Verbraucherschlichtungsstelle sind wir nicht verpflichtet."),
             })
             drafts["withdrawal"] = dict(title="Widerrufsbelehrung", handle="right-of-withdrawal", nav=["footer"], sections={
-                "scope": sec("Widerrufsrecht", "Verbraucher haben bei Fernabsatzverträgen das gesetzliche Recht zum Widerruf."),
-                "deadline": sec("Widerrufsfrist", "Die gesetzliche Frist beginnt ab dem Tag, an dem Sie die Ware in Besitz genommen haben."),
-                "procedure": sec("Ausübung", "Informieren Sie uns eindeutig per E-Mail an {{company.support_email}} über Ihren Widerruf."),
-                "effects": sec("Folgen des Widerrufs", "Nach Eingang oder Nachweis der Rücksendung erstatten wir den Kaufbetrag über das ursprüngliche Zahlungsmittel."),
+                "scope": sec("Widerrufsrecht",
+                             "Verbraucher haben das Recht, binnen vierzehn Tagen ohne Angabe von Gründen diesen Vertrag zu widerrufen."),
+                "deadline": sec("Widerrufsfrist",
+                                "Die Widerrufsfrist beträgt vierzehn Tage ab dem Tag, an dem Sie oder ein von Ihnen benannter Dritter, der nicht der Beförderer ist, die Waren (bzw. die letzte Ware) in Besitz genommen haben."),
+                "procedure": sec("Ausübung des Widerrufsrechts und Muster-Widerrufsformular",
+                                 "Um Ihr Widerrufsrecht auszuüben, informieren Sie uns ({{company.legal_name}}, {{company.public_contact_address}}, E-Mail: {{company.support_email}}, Telefon: {{company.phone}}) mittels einer eindeutigen Erklärung über Ihren Entschluss, diesen Vertrag zu widerrufen.",
+                                 "Sie können dafür folgende Angaben per E-Mail senden: Bestellnummer, bestellte Artikel, Bestell- und Empfangsdatum sowie Ihren Namen und Ihre Anschrift."),
+                "effects": sec("Folgen des Widerrufs",
+                               "Wenn Sie diesen Vertrag widerrufen, erstatten wir alle erhaltenen Zahlungen einschließlich Standardlieferkosten unverzüglich und spätestens binnen vierzehn Tagen ab Eingang der Rücksendung oder des Rücksendenachweises über dasselbe Zahlungsmittel."),
             })
     elif lang_prefix == "pl":
-        assortment_copy = assortment_text or "{{brand.display_name}} oferuje starannie wyselekcjonowane produkty codziennego użytku z dokładnymi opisami, wymiarami i rzetelnymi zdjęciami."
-        return_dest_line = "Zatwierdzone zwroty należy odesłać do kraju {{market.returns.destination_country}} zgodnie z instrukcją otrzymaną e-mailem." if has_return_dest else "Przed odesłaniem paczki prosimy o kontakt e-mailowy w celu otrzymania instrukcji zwrotu."
+        assortment_copy = assortment_text or cat_copy["assortment"]
+        return_dest_line = "Zatwierdzone zwroty należy odesłać do kraju {{market.returns.destination_country}} zgodnie z instrukcją przekazaną e-mailem." if has_return_dest else "Przed odesłaniem przesyłki prosimy o kontakt e-mailowy w celu otrzymania pełnego adresu i instrukcji zwrotu."
+        jurisdiction_line = (" Jurysdykcja: {{company.jurisdiction}}" + (" (nr rejestrowy: {{company.registration_id}})" if has_reg_id else "") + ".") if has_jurisdiction else ""
         drafts = {
             "about": dict(title="O nas", handle="about-us", nav=["header", "footer"], sections={
-                "merchant": sec("Nasza misja i transparentność",
-                                "Sklep {{brand.display_name}} jest prowadzony przez {{company.legal_name}}. Stawiamy na jasne opisy produktów, uczciwe zasady dostawy oraz sprawną obsługę klienta.",
-                                "Zależy nam na tym, aby przed złożeniem zamówienia mieli Państwo komplet rzetelnych informacji o wymiarach, materiałach i warunkach zwrotu."),
-                "assortment": sec("Nasza oferta", assortment_copy),
-                "service": sec("Dostawa i wsparcie",
-                               "Zamówienia realizujemy w {{market.shipping.handling_days}} dni roboczych z kraju {{market.shipping.origin_country}} za pośrednictwem {{market.shipping.carriers}}.",
-                               "W razie pytań prosimy o kontakt pod adresem {{company.support_email}} lub numerem {{company.phone}}."),
-                "company": sec("Dane operatora", "Operator sklepu: {{company.legal_name}}. Publiczny adres kontaktowy: {{company.public_contact_address}}."),
+                "merchant": sec("Nasza misja i przejrzystość",
+                                "Sklep internetowy {{brand.display_name}} jest prowadzony przez {{company.legal_name}}. Tworzymy jasne, rzetelne miejsce zakupów z dokładnymi opisami produktów i przejrzystymi zasadami dostawy oraz zwrotów.",
+                                "Zależy nam na tym, aby przed złożeniem zamówienia mieli Państwo komplet sprawdzonych informacji bez ukrytych kosztów."),
+                "assortment": sec("Nasza oferta", assortment_copy, cat_copy["standards"]),
+                "standards": sec("Uczciwe ceny i standardy jakości",
+                                 "Wszystkie ceny, koszty dostawy oraz zasady zwrotu prezentujemy wyraźnie przed zatwierdzeniem płatności.",
+                                 "Standardowy koszt dostawy: {{market.shipping.fee}}. Okres na zgłoszenie zwrotu: {{market.returns.window_days}} dni od {{market.returns.starts_from}}."),
+                "service": sec("Realizacja zamówień i wsparcie klienta",
+                               "Zamówienia przygotowujemy w {{market.shipping.handling_days}} dni roboczych ({{market.shipping.business_days}}, godzina graniczna {{market.shipping.cutoff}}) i nadajemy z {{market.shipping.origin_country}} za pośrednictwem {{market.shipping.carriers}} (szacowany czas dostawy {{market.shipping.transit_days}} dni roboczych).",
+                               "W razie pytań prosimy o kontakt na {{company.support_email}} lub telefonicznie pod numerem {{company.phone}}."),
+                "company": sec("Dane operatora sklepu",
+                               "Operatorem sklepu {{brand.display_name}} jest {{company.legal_name}}." + jurisdiction_line,
+                               "Publiczny adres kontaktowy: {{company.public_contact_address}}. E-mail: {{company.support_email}}. Telefon: {{company.phone}}."),
             }),
             "contact": dict(title="Kontakt", handle="contact", nav=["header", "footer"], sections={
                 "support": sec("Obsługa klienta",
-                               "Masz pytanie dotyczące produktu, dostawy lub zwrotu? Napisz do nas na adres {{company.support_email}} lub zadzwoń pod numer {{company.phone}}.",
-                               "W sprawach związanych ze złożonym zamówieniem prosimy o podanie jego numeru.",
-                               "Operator: {{company.legal_name}} — Adres kontaktowy: {{company.public_contact_address}}."),
+                               "Masz pytanie o produkt, wymiary, dostawę lub zwrot? Napisz na {{company.support_email}}, zadzwoń pod numer {{company.phone}} lub skorzystaj z formularza kontaktowego poniżej.",
+                               "Operator sklepu: {{company.legal_name}} ({{brand.display_name}}) — Publiczny adres kontaktowy: {{company.public_contact_address}}. Dni robocze: {{market.shipping.business_days}} (godzina graniczna {{market.shipping.cutoff}})."),
+                "order_help": sec("Jak przyspieszyć obsługę zgłoszenia",
+                                  "W sprawach dotyczących złożonego zamówienia prosimy podać numer zamówienia oraz adres e-mail użyty przy zakupie. W przypadku uszkodzenia lub niezgodności prosimy dołączyć zdjęcia."),
             }),
             "shipping": dict(title="Polityka dostawy", handle="shipping-policy", nav=["footer"], sections={
-                "route": sec("Nadanie i przewoźnicy", "Zamówienia wysyłamy z kraju {{market.shipping.origin_country}} za pośrednictwem {{market.shipping.carriers}}."),
+                "route": sec("Miejsce nadania i przewoźnicy",
+                             "Zamówienia w {{brand.display_name}} nadajemy z kraju {{market.shipping.origin_country}} za pośrednictwem {{market.shipping.carriers}}.",
+                             "Po przekazaniu paczki przewoźnikowi wysyłamy e-mail z potwierdzeniem wysyłki i numerem śledzenia."),
                 "timing": sec("Czas realizacji i dostawy",
-                              "Czas przygotowania zamówienia wynosi {{market.shipping.handling_days}} dni roboczych ({{market.shipping.business_days}}, godzina graniczna: {{market.shipping.cutoff}}).",
-                              "Szacowany czas doręczenia po nadaniu wynosi {{market.shipping.transit_days}} dni roboczych."),
-                "charges": sec("Koszty dostawy i opłaty", "Standardowy koszt dostawy: {{market.shipping.fee}}. Podatki i cła: {{market.shipping.duties}}."),
+                              "Czas przygotowania zamówienia wynosi {{market.shipping.handling_days}} dni roboczych ({{market.shipping.business_days}}, godzina graniczna {{market.shipping.cutoff}}).",
+                              "Szacowany czas doręczenia po nadaniu wynosi {{market.shipping.transit_days}} dni roboczych. " + legal["shipping_delay"]),
+                "charges": sec("Koszty dostawy, podatki i opłaty",
+                               "Standardowy koszt dostawy: {{market.shipping.fee}}. Podatki i cła: {{market.shipping.duties}}."),
+                "tracking": sec("Śledzenie przesyłki i uszkodzenia w transporcie",
+                                "Numer śledzenia aktywuje się zazwyczaj w ciągu 24–48 godzin roboczych od nadania. W przypadku opóźnienia lub uszkodzenia paczki skontaktuj się z {{company.support_email}}."),
+                "changes": sec("Zmiana adresu i anulowanie przed wysyłką",
+                               "Jeśli zauważysz błąd w adresie dostawy lub chcesz anulować zamówienie przed wysyłką, napisz niezwłocznie na {{company.support_email}}."),
+                "company": sec("Dane operatora",
+                               "Operator: {{company.legal_name}}, {{company.public_contact_address}}. Kontakt: {{company.support_email}} · {{company.phone}}."),
             }),
             "returns": dict(title="Polityka zwrotów i reklamacji", handle="return-refund-policy", nav=["footer"], sections={
                 "eligibility": sec("Termin i warunki zwrotu",
-                                   "Zwrot można zgłosić w ciągu {{market.returns.window_days}} dni od momentu: {{market.returns.starts_from}}.",
-                                   "Warunki: {{market.returns.conditions}}. Wyłączenia: {{market.returns.exclusions}}."),
-                "request": sec("Jak zgłosić zwrot",
-                               "Sposób zgłoszenia: {{market.returns.method}}. Napisz na {{company.support_email}}, podając numer zamówienia.",
+                                   "Zwrot można zgłosić w ciągu {{market.returns.window_days}} dni od {{market.returns.starts_from}}.",
+                                   "Warunki: {{market.returns.conditions}}. Wyłączenia: {{market.returns.exclusions}}. " + cat_copy["return_note"]),
+                "request": sec("Jak zgłosić zwrot i koszty odesłania",
+                               "Sposób zgłoszenia: {{market.returns.method}}. Napisz na {{company.support_email}}, podając numer zamówienia oraz powód zwrotu.",
                                "Koszt odesłania: {{market.returns.shipping_payer}}. " + ("Etykieta zwrotna: {{market.returns.label_source}}. " if has_label_source else "") + return_dest_line),
-                "refund": sec("Zwrot środków",
-                              "Termin realizacji zwrotu pieniędzy: {{market.returns.refund_timeline}}.",
-                              "Forma zwrotu: {{market.returns.refund_method}}." + (" Opłata za przyjęcie zwrotu: {{market.returns.restocking_fee}}." if has_restocking_fee else "")),
+                "damaged": sec("Towar uszkodzony, wadliwy lub niezgodny z zamówieniem",
+                               "Jeżeli otrzymany produkt jest uszkodzony lub niezgodny z zamówieniem, napisz na {{company.support_email}} z numerem zamówienia i zdjęciami – zorganizujemy wymianę lub pełny zwrot środków."),
+                "exchanges": sec("Wymiany i anulowanie",
+                                 "Najszybszym sposobem na wymianę na inny wariant jest zwrot pierwotnego produktu i złożenie nowego zamówienia. Anulowanie przed wysyłką możliwe jest poprzez {{company.support_email}}."),
+                "refund": sec("Weryfikacja i zwrot środków",
+                              "Po otrzymaniu i sprawdzeniu zwrotu powiadomimy Cię e-mailem. Termin realizacji zwrotu: {{market.returns.refund_timeline}}.",
+                              "Forma zwrotu: {{market.returns.refund_method}}." + (" Opłata manipulacyjna: {{market.returns.restocking_fee}}." if has_restocking_fee else "")),
+                "company": sec("Prawa konsumenta i dane firmy",
+                               legal["consumer_rights"],
+                               "Operator: {{company.legal_name}}, {{company.public_contact_address}}. Kontakt: {{company.support_email}} · {{company.phone}}."),
             }),
             "privacy": dict(title="Polityka prywatności", handle="privacy-policy", nav=["footer"], sections={
-                "controller": sec("Administrator danych", "Administratorem danych osobowych jest {{company.legal_name}} (kontakt: {{company.support_email}})."),
-                "collection": sec("Zakres danych", "Gromadzimy dane kontaktowe, adresowe i informacje o zamówieniu podane podczas zakupu lub kontaktu z obsługą."),
-                "purposes": sec("Cel przetwarzania", "Dane przetwarzamy wyłącznie w celu realizacji zamówień, dostawy, obsługi klienta oraz przeciwdziałania nadużyciom."),
-                "sharing": sec("Odbiorcy danych", "Niezbędne dane przekazujemy wyłącznie zaufanym dostawcom platformy sklepowej, płatności oraz firmom kurierskim."),
-                "cookies": sec("Pliki cookies", "Niezbędne pliki cookies zapewniają prawidłowe działanie koszyka, procesu płatności i ustawień prywatności."),
-                "retention": sec("Okres przechowywania", "Dane przechowujemy przez okres wymagany do obsługi posprzedażowej oraz spełnienia obowiązków księgowych i prawnych."),
-                "rights": sec("Twoje prawa", "Możesz w każdej chwili zażądać dostępu do swoich danych, ich sprostowania lub usunięcia, pisząc do obsługi klienta."),
+                "controller": sec("Administrator danych",
+                                  "Administratorem danych osobowych w sklepie {{brand.display_name}} jest {{company.legal_name}}, {{company.public_contact_address}}. Kontakt: {{company.support_email}}, tel. {{company.phone}}."),
+                "collection": sec("Zakres gromadzonych danych",
+                                  "Przetwarzamy dane podane podczas zakupu lub kontaktu z obsługą: imię i nazwisko, adres rozliczeniowy i dostawy, e-mail, telefon, szczegóły zamówienia oraz korespondencję. Pełne numery kart płatniczych nie są przechowywane przez sklep."),
+                "purposes": sec("Cel i podstawy prawne przetwarzania",
+                                "Dane przetwarzamy wyłącznie w celu realizacji zamówień, dostawy, obsługi zwrotów, kontaktu z klientem i ochrony przed nadużyciami.",
+                                legal["privacy_basis"]),
+                "sharing": sec("Odbiorcy danych",
+                               "Nie sprzedajemy danych osobowych. Niezbędne dane przekazujemy wyłącznie zaufanym dostawcom platformy sklepowej (Shopify), operatorom płatności i przewoźnikom."),
+                "cookies": sec("Pliki cookies",
+                               "Niezbędne pliki cookies zapewniają działanie koszyka, bezpiecznych płatności i ustawień prywatności. Możesz zarządzać cookies w ustawieniach przeglądarki."),
+                "retention": sec("Bezpieczeństwo i okres przechowywania",
+                                 "Stosujemy szyfrowanie HTTPS oraz kontrolę dostępu. Dane transakcyjne przechowujemy przez okres wymagany do obsługi posprzedażowej i obowiązków księgowych."),
+                "rights": sec("Twoje prawa", legal["privacy_rights"]),
+                "children": sec("Ochrona nieletnich",
+                                "Sklep nie jest kierowany do dzieci i nie gromadzi świadomie danych osobowych osób poniżej ustawowego wieku zgody."),
+                "updates": sec("Aktualizacje i kontakt",
+                               "Polityka może być aktualizowana wraz ze zmianami prawnymi. Kontakt: {{company.legal_name}}, {{company.public_contact_address}}, {{company.support_email}}."),
             }),
             "terms": dict(title="Regulamin sklepu", handle="terms-of-service", nav=["footer"], sections={
-                "seller": sec("Sprzedawca", "Sprzedawcą jest {{company.legal_name}} (kontakt: {{company.support_email}})."),
-                "orders": sec("Składanie zamówień", "Po opłaceniu zamówienia wysyłamy e-mail z pełnym podsumowaniem i potwierdzeniem zakupu."),
-                "prices": sec("Ceny i płatności", "Wszystkie ceny oraz całkowity koszt zamówienia są wyraźnie wyświetlane przed zatwierdzeniem płatności."),
-                "delivery": sec("Dostawa", "Szczegółowe terminy i koszty doręczenia określa nasza Polityka dostawy."),
-                "returns": sec("Zwroty", "Zasady zwrotów i zwrotu pieniędzy określa nasza Polityka zwrotów."),
-                "rights": sec("Reklamacje i prawa konsumenta", "W przypadku otrzymania towaru wadliwego lub niezgodnego z umową skontaktuj się z obsługą klienta w celu naprawy, wymiany lub zwrotu środków. Regulamin nie ogranicza ustawowych praw konsumenta."),
+                "seller": sec("Sprzedawca",
+                              "Sprzedawcą w sklepie {{brand.display_name}} jest {{company.legal_name}}, {{company.public_contact_address}}." + jurisdiction_line + " Kontakt: {{company.support_email}} · {{company.phone}}."),
+                "orders": sec("Składanie zamówień",
+                              "Po opłaceniu zamówienia wysyłamy e-mail z pełnym podsumowaniem zakupionych pozycji, adresu dostawy i zapłaconej kwoty."),
+                "prices": sec("Ceny i płatności",
+                              "Wszystkie ceny, koszty dostawy oraz całkowita kwota do zapłaty są wyraźnie wyświetlane przed zatwierdzeniem płatności."),
+                "products": sec("Informacje o produktach", cat_copy["terms_product"]),
+                "delivery": sec("Dostawa",
+                                "Szczegółowe terminy i koszty doręczenia określa nasza Polityka dostawy. " + legal["shipping_delay"]),
+                "returns": sec("Zwroty i reklamacje",
+                               "Zasady zwrotów oraz zwrotu pieniędzy określa nasza Polityka zwrotów i reklamacji."),
+                "intellectual_property": sec("Prawa autorskie",
+                                             "Wszystkie opisy, zdjęcia i znaki w sklepie {{brand.display_name}} stanowią własność {{company.legal_name}} lub licencjodawców."),
+                "rights": sec("Reklamacje i prawa konsumenta", legal["consumer_rights"]),
             }),
             "payment": dict(title="Metody płatności", handle="payment-policy", nav=["footer"], sections={
-                "methods": sec("Akceptowane płatności", "W naszym sklepie dostępne są następujące metody płatności: {{market.payment_methods}}."),
-                "checkout": sec("Bezpieczeństwo transakcji", "Wszystkie płatności są szyfrowane, a ostateczna kwota do zapłaty jest prezentowana przed potwierdzeniem zamówienia."),
+                "methods": sec("Akceptowane płatności",
+                               "W sklepie {{brand.display_name}} dostępne są następujące metody płatności: {{market.payment_methods}}."),
+                "checkout": sec("Waluta i przejrzystość podsumowania",
+                                "Przed autoryzacją płatności w koszyku widoczna jest pełna kwota zamówienia obejmująca produkt, dostawę oraz należne podatki."),
+                "security": sec("Bezpieczeństwo transakcji",
+                                "Wszystkie płatności są szyfrowane (HTTPS/TLS) i przetwarzane przez operatorów zgodnych ze standardem PCI-DSS. Sklep nie przechowuje pełnych danych kart."),
+                "billing_help": sec("Pytania dotyczące rozliczeń",
+                                    "W sprawach płatności i zwrotów napisz na {{company.support_email}} lub zadzwoń pod numer {{company.phone}}."),
             }),
             "faq": dict(title="FAQ", handle="faq", nav=["header", "footer"], sections={
                 "delivery": sec("Ile trwa dostawa i ile kosztuje?",
-                                "Realizacja trwa {{market.shipping.handling_days}} dni roboczych, a dostawa {{market.shipping.transit_days}} dni roboczych. Standardowy koszt: {{market.shipping.fee}}."),
-                "cutoff": sec("Kiedy zamówienie zostanie wysłane?",
-                              "Zamówienia złożone do godziny {{market.shipping.cutoff}} w dni robocze ({{market.shipping.business_days}}) kierujemy do realizacji tego samego dnia. Po nadaniu wysyłamy numer śledzenia."),
+                                "Realizacja trwa {{market.shipping.handling_days}} dni roboczych, a dostawa z {{market.shipping.origin_country}} {{market.shipping.transit_days}} dni roboczych. Standardowy koszt: {{market.shipping.fee}}."),
+                "cutoff": sec("Kiedy zamówienie zostanie wysłane i jak je śledzić?",
+                              "Zamówienia złożone przed {{market.shipping.cutoff}} w dni robocze ({{market.shipping.business_days}}) realizujemy priorytetowo. Po nadaniu przez {{market.shipping.carriers}} wysyłamy link do śledzenia."),
+                "changes": sec("Czy mogę zmienić adres lub anulować zamówienie?",
+                               "Napisz jak najszybciej na {{company.support_email}} z numerem zamówienia – przed przekazaniem paczki przewoźnikowi możemy wprowadzić zmiany lub anulować zamówienie."),
                 "returns": sec("Jak dokonać zwrotu produktu?",
                                "Zwrot możesz zgłosić w ciągu {{market.returns.window_days}} dni od {{market.returns.starts_from}} poprzez: {{market.returns.method}}."),
+                "defective": sec("Co zrobić, jeśli produkt dotarł uszkodzony?",
+                                 "Napisz na {{company.support_email}} z numerem zamówienia i zdjęciami: {{market.returns.shipping_payer}}."),
                 "refunds": sec("Kiedy otrzymam zwrot pieniędzy?",
                                "Czas zwrotu środków: {{market.returns.refund_timeline}}. Forma zwrotu: {{market.returns.refund_method}}."),
                 "payment": sec("Jakie metody płatności są obsługiwane?",
-                               "W koszyku dostępne są płatności: {{market.payment_methods}}."),
-                "support": sec("Jak skontaktować się z obsługą?",
-                               "Napisz do nas na {{company.support_email}} lub zadzwoń pod numer {{company.phone}}, podając numer zamówienia."),
+                               "W szyfrowanym koszyku dostępne są płatności: {{market.payment_methods}}."),
+                "product_guide": sec(cat_copy["faq_q"], cat_copy["faq_a"]),
+                "support": sec("Kto prowadzi sklep i jak skontaktować się z obsługą?",
+                               "Sklep {{brand.display_name}} prowadzi {{company.legal_name}} ({{company.public_contact_address}}). Napisz na {{company.support_email}} lub zadzwoń pod {{company.phone}}."),
             }),
         }
         if eu_mandatory:
             drafts["legal"] = dict(title="Informacje prawne", handle="legal-notice", nav=["footer"], sections={
-                "identity": sec("Dane podmiotu", "Podmiot prawny: {{company.legal_name}}, jurysdykcja: {{company.jurisdiction}}, numer rejestrowy: {{company.registration_id}}."),
-                "contact": sec("Dane kontaktowe", "E-mail: {{company.support_email}}. Publiczny adres kontaktowy: {{company.public_contact_address}}."),
+                "identity": sec("Dane podmiotu",
+                                "Podmiot prowadzący sklep {{brand.display_name}}: {{company.legal_name}}, jurysdykcja: {{company.jurisdiction}}, numer rejestrowy: {{company.registration_id}}."),
+                "contact": sec("Dane kontaktowe",
+                               "Publiczny adres kontaktowy: {{company.public_contact_address}}. E-mail: {{company.support_email}}. Telefon: {{company.phone}}."),
             })
             drafts["withdrawal"] = dict(title="Prawo odstąpienia od umowy", handle="right-of-withdrawal", nav=["footer"], sections={
-                "scope": sec("Zakres prawa", "Konsumentom przysługuje ustawowe prawo odstąpienia od umowy zawartej na odległość."),
-                "deadline": sec("Termin odstąpienia", "Ustawowy termin biegnie od dnia fizycznego objęcia rzeczy w posiadanie."),
-                "procedure": sec("Jak odstąpić od umowy", "Prześlij jednoznaczne oświadczenie na adres {{company.support_email}} przed upływem terminu."),
-                "effects": sec("Skutki odstąpienia", "Po otrzymaniu zwracanego towaru lub dowodu jego odesłania zwracamy płatność tą samą metodą płatności."),
+                "scope": sec("Zakres prawa",
+                             "Konsumentom przysługuje ustawowe 14-dniowe prawo odstąpienia od umowy zawartej na odległość bez podawania przyczyny."),
+                "deadline": sec("Termin odstąpienia",
+                                "Termin 14 dni biegnie od dnia objęcia rzeczy w fizyczne posiadanie przez Ciebie lub wskazaną osobę trzecią inną niż przewoźnik."),
+                "procedure": sec("Jak odstąpić od umowy",
+                                 "Prześlij jednoznaczne oświadczenie na adres {{company.support_email}} lub pisemnie na {{company.legal_name}}, {{company.public_contact_address}}, podając numer zamówienia, datę odbioru i swoje dane kontaktowe."),
+                "effects": sec("Skutki odstąpienia",
+                               "Po otrzymaniu zwracanego towaru lub dowodu jego odesłania zwracamy otrzymane płatności tą samą metodą płatności nie później niż w ciągu 14 dni."),
             })
     else:
-        assortment_copy = assortment_text or "{{brand.display_name}} curates practical, well-made everyday essentials—backed by honest photography, accurate specifications, and clear product guidance."
-        return_dest_line = "Approved returns are routed to {{market.returns.destination_country}} with full mailing instructions provided by email." if has_return_dest else "Please wait for our support team to confirm your return instructions and mailing address before shipping an item back."
+        assortment_copy = assortment_text or cat_copy["assortment"]
+        return_dest_line = "Approved returns are routed to {{market.returns.destination_country}} with full mailing instructions provided by email." if has_return_dest else "Please wait for our support team to confirm your return instructions and full return mailing address by email before shipping an item back."
+        jurisdiction_line = (" Registered in {{company.jurisdiction}}" + (" (Registration ID: {{company.registration_id}})" if has_reg_id else "") + ".") if has_jurisdiction else ""
         drafts = {
             "about": dict(title="About Us", handle="about-us", nav=["header", "footer"], sections={
-                "merchant": sec("Our Brand & Mission",
-                                "{{brand.display_name}} is operated by {{company.legal_name}}. We built this store around a simple idea: shopping online for everyday essentials should feel clear, dependable, and free of guesswork.",
-                                "Instead of vague claims or cluttered catalogs, we focus on straightforward product photography, verified measurements, and responsive customer support before and after your order arrives."),
-                "assortment": sec("What We Offer", assortment_copy,
-                                  "Every listing on our store is reviewed for accurate dimensions, material details, and practical usage guidance so you can compare options and order with confidence."),
-                "standards": sec("Quality & Transparency Standards",
-                                 "We stand behind transparent pricing, clear delivery timelines, and straightforward return policies—every rate, shipping window, and return requirement is stated upfront before checkout.",
-                                 "Orders are prepared in {{market.shipping.handling_days}} business days and dispatched from {{market.shipping.origin_country}} via {{market.shipping.carriers}}."),
-                "company": sec("Company & Customer Care",
-                               "Have a question about product fit, sizing, or an active order? Reach our team directly at {{company.support_email}} or call {{company.phone}}.",
-                               "{{brand.display_name}} is operated by {{company.legal_name}}, public contact address: {{company.public_contact_address}}."),
+                "merchant": sec("Our Story & Mission",
+                                "{{brand.display_name}} is an independent online retail brand operated by {{company.legal_name}}. We built this store around a straightforward belief: shopping online should feel transparent, dependable, and free of guesswork.",
+                                "Rather than inflated claims or cluttered product pages, we focus on clear photography, verified product specifications, honest pricing, and responsive customer support before and after your order arrives."),
+                "assortment": sec("What We Offer", assortment_copy, cat_copy["standards"]),
+                "standards": sec("Transparent Pricing & Retail Standards",
+                                 "Every price, shipping fee, delivery timeframe, and return condition is stated upfront before you reach checkout—with no hidden surcharges or fine-print surprises.",
+                                 "Standard shipping fee: {{market.shipping.fee}}. Eligible returns may be requested within {{market.returns.window_days}} days of {{market.returns.starts_from}}."),
+                "service": sec("Fulfillment, Delivery & Customer Care",
+                               "Orders are processed in {{market.shipping.handling_days}} business days ({{market.shipping.business_days}}, daily cutoff {{market.shipping.cutoff}}) and dispatched from {{market.shipping.origin_country}} via {{market.shipping.carriers}}, with an estimated transit time of {{market.shipping.transit_days}} business days.",
+                               "Need help choosing the right option, checking specifications, or tracking an active shipment? Our customer care team is directly reachable at {{company.support_email}} or by phone at {{company.phone}}."),
+                "company": sec("Company Identity & Business Information",
+                               "{{brand.display_name}} is owned and operated by {{company.legal_name}}." + jurisdiction_line,
+                               "Business contact address: {{company.public_contact_address}}. Customer support email: {{company.support_email}}. Support phone: {{company.phone}}."),
             }),
             "contact": dict(title="Contact Us", handle="contact", nav=["header", "footer"], sections={
                 "support": sec("How Can We Help?",
-                               "Whether you need help comparing product options, checking dimensions before ordering, or tracking an existing shipment, our support team is ready to assist.",
-                               "Email us at {{company.support_email}}, call {{company.phone}}, or send a message using the form below. For order or return inquiries, please include your order number so we can assist you faster.",
-                               "Store operator: {{company.legal_name}} — Public contact address: {{company.public_contact_address}}."),
+                               "Whether you need pre-purchase advice on specifications and sizing, help checking an active order, or instructions to start a return, our support team is ready to assist.",
+                               "Email us at {{company.support_email}}, call {{company.phone}}, or submit a message using the contact form below. Store operator: {{company.legal_name}} ({{brand.display_name}}) — Public business address: {{company.public_contact_address}}. Operating days: {{market.shipping.business_days}} (daily order cutoff: {{market.shipping.cutoff}})."),
+                "order_help": sec("What to Include for Faster Support",
+                                  "For order, shipping, or return inquiries, please include your order number and the email address used at checkout. If an item arrived damaged, defective, or incorrect, please attach clear photos so we can resolve it promptly."),
             }),
             "shipping": dict(title="Shipping Policy", handle="shipping-policy", nav=["footer"], sections={
                 "route": sec("Dispatch Origin & Carriers",
-                             "Orders are dispatched from {{market.shipping.origin_country}} via {{market.shipping.carriers}}.",
-                             "Once your order leaves our fulfillment facility, we email a shipping confirmation with tracking details so you can follow delivery progress."),
+                             "Orders placed on {{brand.display_name}} are processed and dispatched from {{market.shipping.origin_country}} via {{market.shipping.carriers}}.",
+                             "Once your package is handed to the carrier, we send a shipping confirmation email containing your tracking number so you can monitor delivery progress."),
                 "timing": sec("Processing & Estimated Transit Times",
-                              "Order handling takes {{market.shipping.handling_days}} business days ({{market.shipping.business_days}}), with a daily order cutoff at {{market.shipping.cutoff}}. Orders placed after the cutoff or on non-business days begin processing on the next business day.",
-                              "Estimated transit time after dispatch is {{market.shipping.transit_days}} business days. If any unexpected shipment delay occurs, we notify you promptly with the option to approve the revised schedule or cancel any unshipped order for a full refund."),
+                              "Order handling takes {{market.shipping.handling_days}} business days ({{market.shipping.business_days}}), with a daily order cutoff at {{market.shipping.cutoff}}. Orders placed after the cutoff time or on non-business days begin processing on the next business day.",
+                              "Estimated transit time after dispatch is {{market.shipping.transit_days}} business days. " + legal["shipping_delay"]),
                 "charges": sec("Shipping Fees, Taxes & Duties",
                                "Standard shipping fee: {{market.shipping.fee}}. Taxes and duties: {{market.shipping.duties}}."),
-                "questions": sec("Delivery & Tracking Support",
-                                 "If your tracking link has not updated or you need help with a delivery address, email {{company.support_email}} with your order number."),
+                "tracking": sec("Order Tracking & Transit Issues",
+                                "Tracking numbers typically update within 24–48 business hours after carrier handoff. If your tracking link stops updating or your parcel arrives damaged in transit, email {{company.support_email}} with your order number so we can investigate with the carrier."),
+                "changes": sec("Address Corrections & Pre-Dispatch Cancellations",
+                               "Please verify your shipping address carefully before completing checkout. If you need to update an address or request cancellation before dispatch, contact {{company.support_email}} as soon as possible—once a parcel has been handed to the carrier, address changes cannot be guaranteed."),
+                "company": sec("Store Operator & Shipping Support",
+                               "{{brand.display_name}} is operated by {{company.legal_name}}, business address: {{company.public_contact_address}}. For shipping questions, email {{company.support_email}} or call {{company.phone}}."),
             }),
             "returns": dict(title="Return & Refund Policy", handle="return-refund-policy", nav=["footer"], sections={
                 "eligibility": sec("Return Window & Eligibility",
                                    "You may request a return within {{market.returns.window_days}} days of {{market.returns.starts_from}}.",
-                                   "Condition requirements: {{market.returns.conditions}}. Exclusions: {{market.returns.exclusions}}."),
+                                   "Condition requirements: {{market.returns.conditions}}. Exclusions: {{market.returns.exclusions}}. " + cat_copy["return_note"]),
                 "request": sec("How to Start a Return & Return Shipping",
-                               "Return method: {{market.returns.method}}. Email {{company.support_email}} with your order number and reason for return; if an item arrived damaged, defective, or incorrect, please attach photos so we can resolve it promptly.",
+                               "Return method: {{market.returns.method}}. Email {{company.support_email}} with your order number, the item(s) you wish to return, and the reason for return.",
                                "Return shipping responsibility: {{market.returns.shipping_payer}}. " + ("Return shipping label: {{market.returns.label_source}}. " if has_label_source else "") + return_dest_line),
+                "damaged": sec("Damaged, Defective, or Incorrect Items",
+                               "Please inspect your order upon arrival. If an item arrives damaged, defective, or different from what you ordered, email {{company.support_email}} with your order number and photos of the issue so our team can arrange a prompt replacement or full refund."),
+                "exchanges": sec("Exchanges & Order Cancellations",
+                                 "The fastest way to exchange an item for a different size, color, or style is to complete a return for the eligible item and place a separate order for the new option. Unshipped orders may be cancelled prior to dispatch by emailing {{company.support_email}}."),
                 "refund": sec("Inspection & Refund Processing",
-                              "Once we receive and inspect your returned item, we notify you by email. Refund timeline: {{market.returns.refund_timeline}}.",
-                              "Refund method: {{market.returns.refund_method}}." + (" Restocking fee: {{market.returns.restocking_fee}}." if has_restocking_fee else "")),
+                              "Once we receive and inspect your returned item, we notify you by email regarding approval. Refund timeline: {{market.returns.refund_timeline}}.",
+                              "Refund method: {{market.returns.refund_method}}." + (" Restocking fee: {{market.returns.restocking_fee}}." if has_restocking_fee else "") + " Please allow your bank or card issuer additional processing time to post the approved credit to your statement."),
+                "company": sec("Statutory Rights & Store Operator Contact",
+                               legal["consumer_rights"],
+                               "Store operator: {{company.legal_name}}, business address: {{company.public_contact_address}}. Contact {{company.support_email}} or call {{company.phone}}."),
             }),
             "privacy": dict(title="Privacy Policy", handle="privacy-policy", nav=["footer"], sections={
                 "controller": sec("Data Controller & Scope",
-                                  "{{company.legal_name}} operates {{brand.display_name}} and is responsible for handling customer personal information collected through this storefront.",
-                                  "This policy explains what information we collect, how we use and share it to fulfill your orders, and the privacy choices available to you. For any privacy request, email {{company.support_email}}."),
+                                  "{{company.legal_name}} operates {{brand.display_name}} (business address: {{company.public_contact_address}}) and is responsible for handling customer personal information collected through this storefront.",
+                                  "This policy explains what information we collect, how we use and share it to fulfill your orders, and the privacy choices available to you. For any privacy request, email {{company.support_email}} or call {{company.phone}}."),
                 "collection": sec("Information We Collect",
                                   "When you place an order, create an account, or contact our team, we collect identifiers and order records including your name, billing and shipping addresses, email address, phone number, purchased items, and customer support messages.",
                                   "We also receive limited technical details automatically from your browser (such as device type, session identifiers, and basic security diagnostics) to keep checkout safe and functional. Payment card numbers are processed directly by encrypted payment providers and are never stored by our store."),
                 "purposes": sec("How We Use Your Information",
-                                "We use your information strictly to process payments, prepare and ship orders, send order and delivery notifications, handle returns or support inquiries, prevent fraudulent transactions, and meet applicable tax and legal obligations."),
-                "sharing": sec("Trusted Service Providers",
+                                "We use your information strictly to process payments, prepare and ship orders, send order and delivery notifications, handle returns or support inquiries, prevent fraudulent transactions, and meet applicable tax and legal obligations.",
+                                legal["privacy_basis"]),
+                "sharing": sec("Trusted Service Providers & No Sale of Personal Data",
                                "We do not sell your personal information. We share only the minimum details necessary with Shopify (our e-commerce platform), encrypted payment processors, and shipping carriers so your order can be completed and delivered."),
                 "cookies": sec("Cookies & Site Preferences",
                                "Essential cookies keep items in your shopping cart, preserve secure checkout sessions, and remember your privacy preferences. You can manage browser cookie settings at any time, though disabling strictly necessary cookies may affect checkout."),
                 "retention": sec("Security & Data Retention",
                                  "We apply HTTPS encryption and platform-level access controls to safeguard customer records. Order and transaction records are retained only as long as needed to support after-sales service and satisfy legal, tax, and accounting requirements."),
-                "rights": sec("Your Privacy Choices & Rights",
-                              "Depending on where you live, you may have the right to access, correct, update, or request deletion of your personal information, or appeal a privacy decision. Submit any request to {{company.support_email}}, and our team will respond promptly in accordance with applicable law."),
+                "rights": sec("Your Privacy Choices & Rights", legal["privacy_rights"]),
+                "children": sec("Children's Privacy",
+                                "Our storefront is intended for adults capable of entering into online purchase agreements and is not directed to children. We do not knowingly collect personal information from children."),
+                "updates": sec("Policy Updates & Privacy Contact",
+                               "We may update this Privacy Policy periodically to reflect operational, legal, or regulatory changes. Direct privacy inquiries to {{company.legal_name}}, {{company.public_contact_address}}, or email {{company.support_email}}."),
             }),
             "terms": dict(title="Terms of Service", handle="terms-of-service", nav=["footer"], sections={
                 "seller": sec("Store Operator & Agreement",
-                              "This online storefront ({{brand.display_name}}) is operated by {{company.legal_name}}, public contact address: {{company.public_contact_address}}. By browsing or placing an order, you agree to these terms. Questions may be sent to {{company.support_email}}."),
-                "orders": sec("Orders, Accuracy & Confirmation",
-                              "After you complete checkout, we send an email confirming the items ordered, delivery address, and total paid. Please review your shipping details carefully and contact support promptly if a correction is needed before dispatch."),
+                              "This online storefront ({{brand.display_name}}) is operated by {{company.legal_name}}, public contact address: {{company.public_contact_address}}." + jurisdiction_line + " By browsing or placing an order, you agree to these terms. Questions may be sent to {{company.support_email}} or by phone to {{company.phone}}."),
+                "orders": sec("Orders, Verification & Confirmation",
+                              "After you complete checkout, we send an email confirming the items ordered, delivery address, and total paid. We reserve the right to verify order details or cancel suspicious transactions, with any captured funds promptly refunded."),
                 "prices": sec("Pricing, Currency & Checkout Transparency",
-                              "All product prices, shipping fees, and any applicable taxes are clearly displayed in your checkout summary before you authorize payment. We strive for accurate specifications, measurements, and product photography on every listing."),
+                              "All product prices, shipping fees, and any applicable taxes are clearly displayed in your checkout summary before you authorize payment. We work carefully to maintain accurate specifications, measurements, and product photography on every listing."),
+                "products": sec("Product Specifications & Intended Use", cat_copy["terms_product"]),
                 "delivery": sec("Shipping Timelines & Delay Protections",
-                                "Order handling, carrier delivery estimates, and shipping fees follow our published Shipping Policy. If an unexpected delay prevents us from shipping within the stated timeframe, we will notify you with the option to approve a revised date or cancel the unshipped order for a full refund."),
+                                "Order handling, carrier delivery estimates, and shipping fees follow our published Shipping Policy. " + legal["shipping_delay"]),
                 "returns": sec("Returns, Exchanges & Refunds",
                                "Return eligibility windows, item condition guidelines, return shipping responsibility, and refund processing timelines follow our published Return & Refund Policy."),
-                "rights": sec("Defective Items, Privacy & Consumer Rights",
-                              "If an item arrives damaged, defective, or different from your order, contact our support team for a replacement or full refund. Our Privacy Policy explains how personal information is handled, and nothing in these terms limits any mandatory consumer rights under applicable law."),
+                "intellectual_property": sec("Intellectual Property & Acceptable Use",
+                                             "All product descriptions, original photography, logos, and brand assets on {{brand.display_name}} belong to {{company.legal_name}} or authorized licensors and may not be reproduced commercially without permission."),
+                "rights": sec("Defective Items, Governing Law & Consumer Rights",
+                              legal["consumer_rights"],
+                              "Our Privacy Policy explains how personal information is handled across this storefront."),
             }),
             "payment": dict(title="Payment Policy", handle="payment-policy", nav=["footer"], sections={
-                "methods": sec("Accepted Payment Methods", "We currently accept {{market.payment_methods}} at checkout. Available payment options are clearly displayed before you confirm your order."),
-                "checkout": sec("Billing, Currency & Checkout Security", "All payments are processed over encrypted connections, and your complete order total (including shipping and any applicable taxes) is shown transparently before payment is authorized."),
-                "billing_help": sec("Billing & Refund Questions", "If you notice a billing discrepancy or have questions about a refund, email {{company.support_email}} with your order number. Never send full card details by email."),
+                "methods": sec("Accepted Payment Methods",
+                               "We currently accept {{market.payment_methods}} at checkout on {{brand.display_name}}. All available payment options are clearly displayed before you confirm your order."),
+                "checkout": sec("Currency, Totals & Charge Timing",
+                                "Your complete order total—including item prices, shipping fees, and any applicable taxes—is shown transparently in checkout before payment is authorized. Payment is captured when your order is submitted."),
+                "security": sec("Payment Security & Encryption",
+                                "All checkout pages use HTTPS/TLS encryption, and card transactions are processed directly by PCI-DSS compliant payment providers. {{company.legal_name}} never stores your full payment card number or security code."),
+                "billing_help": sec("Refunds, Billing Questions & Store Contact",
+                                    "Approved refunds are credited back to the original payment method according to our Return & Refund Policy. For any billing question, contact {{company.legal_name}} at {{company.support_email}} or {{company.phone}} (never send full card numbers by email)."),
             }),
             "faq": dict(title="Frequently Asked Questions", handle="faq", nav=["header", "footer"], sections={
                 "delivery": sec("How long does shipping take and how much does it cost?",
-                                "Orders take {{market.shipping.handling_days}} business days to process and an estimated {{market.shipping.transit_days}} business days in transit after dispatch. Standard shipping fee: {{market.shipping.fee}}."),
+                                "Orders take {{market.shipping.handling_days}} business days to process and an estimated {{market.shipping.transit_days}} business days in transit from {{market.shipping.origin_country}}. Standard shipping fee: {{market.shipping.fee}}."),
                 "cutoff": sec("What is your daily order cutoff time and how do I track my order?",
                               "Our fulfillment team processes orders on {{market.shipping.business_days}} with a daily cutoff at {{market.shipping.cutoff}}. As soon as your package ships via {{market.shipping.carriers}}, we email a tracking number."),
+                "changes": sec("Can I update my shipping address or cancel an order before it ships?",
+                               "Email {{company.support_email}} immediately with your order number. If your order has not yet been handed to the carrier, we will gladly update the shipping address or cancel it for a full refund."),
                 "returns": sec("How do I start a return?",
                                "You have {{market.returns.window_days}} days from {{market.returns.starts_from}} to request a return. Return method: {{market.returns.method}}."),
                 "defective": sec("What if my item arrives damaged, defective, or incorrect?",
                                  "Please email {{company.support_email}} with your order number and photos of the issue so our team can assist right away. Return shipping responsibility: {{market.returns.shipping_payer}}."),
                 "refunds": sec("How long does it take to receive a refund?",
                                "Refund processing timeline: {{market.returns.refund_timeline}}. Approved refunds are issued via {{market.returns.refund_method}}."),
-                "payment": sec("What payment methods do you accept?",
-                               "We accept {{market.payment_methods}} through encrypted checkout."),
-                "support": sec("How can I contact customer support for sizing or order help?",
-                               "Email {{company.support_email}} or call {{company.phone}}. Share your order number for after-sales questions, or let us know which product you are considering for pre-purchase advice."),
+                "payment": sec("What payment methods do you accept and is checkout secure?",
+                               "We accept {{market.payment_methods}} through encrypted, PCI-DSS compliant checkout."),
+                "product_guide": sec(cat_copy["faq_q"], cat_copy["faq_a"]),
+                "support": sec("Who operates this store and how can I reach customer support?",
+                               "{{brand.display_name}} is operated by {{company.legal_name}}, located at {{company.public_contact_address}}. Email {{company.support_email}} or call {{company.phone}} with your order number or product question."),
             }),
         }
         if eu_mandatory:
             drafts["legal"] = dict(title="Legal Notice", handle="legal-notice", nav=["footer"], sections={
-                "identity": sec("Business information", "Legal entity: {{company.legal_name}}, registered in {{company.jurisdiction}}, registration ID {{company.registration_id}}."),
-                "contact": sec("Contact", "Email: {{company.support_email}}. Public contact address: {{company.public_contact_address}}."),
+                "identity": sec("Business Information",
+                                "Storefront {{brand.display_name}} is operated by {{company.legal_name}}, registered in {{company.jurisdiction}}, registration ID {{company.registration_id}}."),
+                "contact": sec("Contact Details",
+                               "Public business address: {{company.public_contact_address}}. Email: {{company.support_email}}. Phone: {{company.phone}}."),
+                "hosting": sec("Storefront Hosting & Dispute Contact",
+                               "Hosted on Shopify Inc. e-commerce infrastructure (151 O'Connor Street, Ground floor, Ottawa, ON K2P 2L8, Canada). For any customer complaint or dispute inquiry, contact {{company.support_email}}."),
             })
             drafts["withdrawal"] = dict(title="Right of Withdrawal", handle="right-of-withdrawal", nav=["footer"], sections={
-                "scope": sec("Scope", "Eligible consumers have a statutory right to withdraw from distance purchases."),
-                "deadline": sec("Withdrawal period", "The statutory withdrawal window begins upon physical receipt of the goods."),
-                "procedure": sec("How to notify us", "Send a clear statement of withdrawal to {{company.support_email}} before the deadline."),
-                "effects": sec("Effects of withdrawal", "Once returned goods or proof of return are received, we refund payments using the original payment method."),
+                "scope": sec("Scope",
+                             "Eligible EU consumers have a statutory right to withdraw from distance purchase contracts within 14 days without giving any reason."),
+                "deadline": sec("Withdrawal Period",
+                                "The 14-day withdrawal window expires 14 days from the day on which you (or a third party indicated by you other than the carrier) take physical possession of the goods."),
+                "procedure": sec("How to Notify Us & Model Withdrawal Details",
+                                 "Send a clear statement of withdrawal to {{company.support_email}} or by mail to {{company.legal_name}}, {{company.public_contact_address}} (phone: {{company.phone}}) before the deadline expires.",
+                                 "Please include your order number, the items ordered, the date received, and your name and address."),
+                "effects": sec("Effects of Withdrawal",
+                               "Once returned goods or evidence of return dispatch are received, we refund all payments received (including standard outbound delivery costs, where applicable) using the original payment method within 14 days."),
             })
 
-    app_source = {
-        "US": "https://www.ftc.gov/business-guidance/resources/business-guide-ftcs-mail-internet-or-telephone-order-merchandise-rule",
-        "FR": "https://www.economie.gouv.fr/particuliers/mes-droits-conso/bien-consommer/vente-distance-tout-savoir-sur-votre-droit-de-retractation",
-        "DE": "https://www.gesetze-im-internet.de/ddg/__5.html",
-        "PL": "https://prawakonsumenta.uokik.gov.pl/prawo-odstapienia-od-umowy/terminy-odstapienie/",
-    }.get(country, "https://support.google.com/merchants/answer/13693195")
+    app_source = legal["source_url"]
 
     def meta_entry(status, rationale, section=None):
         entry = dict(status=status, source_url=app_source, checked_at=stamp, rationale=rationale)
@@ -994,8 +1631,8 @@ def auto_draft(store, country, *, market_path="", assortment="", evidence_ref=No
     if cross_border:
         market_review["import_charges"] = meta_entry("covered", "Cross-border taxes and duties disclosed in shipping policy.", "shipping.charges")
     if country == "US":
-        market_review["shipment_delay"] = meta_entry("covered", "Delay notification and cancellation option disclosed in shipping timing.", "shipping.timing")
-        market_review["state_disclosures"] = meta_entry("not_applicable", "Standard U.S. online retail disclosures covered in privacy and returns pages.")
+        market_review["shipment_delay"] = meta_entry("covered", "FTC delay notification and cancellation option disclosed in shipping timing.", "shipping.timing")
+        market_review["state_disclosures"] = meta_entry("covered", "U.S. state consumer privacy rights and disclosures documented in privacy policy.", "privacy.rights")
     elif country == "FR":
         market_review["consumer_mediation"] = meta_entry("covered", "Consumer mediation rights preserved in terms.", "terms.rights")
         market_review["conformity_guarantee"] = meta_entry("covered", "Statutory conformity guarantee preserved in terms.", "terms.rights")
@@ -1021,8 +1658,8 @@ def auto_draft(store, country, *, market_path="", assortment="", evidence_ref=No
     with store.locked():
         result = compile_market(store, payload, country, data, store.read("run-state.json")["mode"] == "live")
         store.write(f"pages/{country}.json", result)
-        return dict(country=country, pages=result["pages"], navigation_plan=result["navigation_plan"],
-                    required_pages=result["required_pages"])
+        return dict(country=country, category=resolved_cat, pages=result["pages"],
+                    navigation_plan=result["navigation_plan"], required_pages=result["required_pages"])
 
 
 def render(store, inputs, country):

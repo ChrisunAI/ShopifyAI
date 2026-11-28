@@ -144,7 +144,7 @@ const DEFAULT_AUDIT_PAGES = [
   '/policies/terms-of-service',
 ];
 
-export async function auditStorefront(browser, baseUrl, output, { pages = DEFAULT_AUDIT_PAGES, password = '', forbiddenTerms = [], allowCjk = false, expectCards = false, localFixture = false } = {}) {
+export async function auditStorefront(browser, baseUrl, output, { pages = DEFAULT_AUDIT_PAGES, password = '', forbiddenTerms = [], entityName = '', allowCjk = false, expectCards = false, localFixture = false } = {}) {
   const originUrl = new URL(baseUrl);
   const previewThemeId = originUrl.searchParams.get('preview_theme_id') || '';
   if (!localFixture) {
@@ -331,6 +331,9 @@ export async function auditStorefront(browser, baseUrl, output, { pages = DEFAUL
     const allPages = [...new Set([...pages, ...discoveredNavPaths])];
     const collectionHeadings = [];
     let checkedMobileCollection = false;
+    let savedAboutShot = false;
+    let savedPolicyShot = false;
+    const corePolicyMatcher = /^\/(?:policies\/(?:shipping-policy|refund-policy|privacy-policy|terms-of-service)|pages\/(?:shipping-policy|return-refund-policy|privacy-policy|terms-of-service|payment-policy))$/i;
     for (const rel of allPages) {
       const target = withPreview(rel);
       try {
@@ -340,7 +343,28 @@ export async function auditStorefront(browser, baseUrl, output, { pages = DEFAUL
         if (rel.startsWith('/collections/')) await settleImages(page);
         const body = await page.evaluate(() => {
           const mainEl = document.querySelector('main') || document.body;
-          const text = (mainEl.innerText || '').trim().slice(0, 6000);
+          const text = (mainEl.innerText || '').trim().slice(0, 12000);
+          const parseBg = (el) => {
+            if (!el) return null;
+            const raw = getComputedStyle(el).backgroundColor || '';
+            const m = raw.match(/rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)(?:\s*,\s*([\d.]+))?\s*\)/i);
+            if (!m) return null;
+            const alpha = m[4] === undefined ? 1 : parseFloat(m[4]);
+            if (alpha < 0.1) return null;
+            return [Number(m[1]), Number(m[2]), Number(m[3])];
+          };
+          const bgRgb = parseBg(document.querySelector('.shopify-policy__container'))
+            || parseBg(mainEl)
+            || parseBg(document.body)
+            || [255, 255, 255];
+          const [r, g, b] = bgRgb;
+          const lin = (v) => {
+            const s = v / 255;
+            return s <= 0.04045 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
+          };
+          const bgLuminance = 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b);
+          const bgSpread = Math.max(r, g, b) - Math.min(r, g, b);
+          const bgRosyPink = (r - g > 10) && (r - b > 15);
           return {
             title: document.title,
             h1: (mainEl.querySelector('h1')?.innerText || '').trim(),
@@ -348,6 +372,16 @@ export async function auditStorefront(browser, baseUrl, output, { pages = DEFAUL
             hasCjk: /[\u4e00-\u9fff\u3400-\u4dbf]/.test(text),
             detailsCount: mainEl.querySelectorAll('details').length,
             hasContactForm: Boolean(mainEl.querySelector('form[action*="/contact"]')),
+            hasEntityBox: Boolean(mainEl.querySelector('.sf-entity-box')),
+            hasEmail: /[^\s@]+@[^\s@]+\.[^\s@]+/.test(text),
+            hasPhone: /(?:\+?\d[\d\s().-]{6,}\d)/.test(text),
+            hasDoublePeriod: /\b(?:Inc|Ltd|LLC|Corp|GmbH|SAS)\.\.(?!\.)/.test(text),
+            hasBoilerplateBracket: /\[(?:insert|your|add|company|store|email|address|phone)[^\]]*\]/i.test(text),
+            hasBannedClaim: /\b(?:miracle cure|100%\s+guaranteed\s+cure|clinically proven to cure)\b/i.test(text),
+            bgRgb,
+            bgLuminance: Number(bgLuminance.toFixed(3)),
+            bgSpread,
+            bgRosyPink,
             productLinks: [...mainEl.querySelectorAll('a[href*="/products/"]')].map((a) => new URL(a.href).pathname),
           };
         });
@@ -357,6 +391,17 @@ export async function auditStorefront(browser, baseUrl, output, { pages = DEFAUL
           await page.setViewportSize({ width: 390, height: 844 });
           mobileOverflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 2);
           if (mobileOverflow) results.issues.push({ severity: 'P1', area: `${rel}-390`, reason: '分类页手机端存在横向溢出' });
+        }
+        const isAbout = /\/about(?:-us)?$/i.test(rel);
+        const isCorePolicy = corePolicyMatcher.test(rel);
+        const isTrustPage = isAbout || isCorePolicy || /\/(?:contact|faq|legal-notice|right-of-withdrawal)$/i.test(rel);
+        if (status === 200 && isAbout && !savedAboutShot) {
+          savedAboutShot = true;
+          await page.screenshot({ path: path.join(output, 'about-1440.png'), fullPage: true, timeout: 20000 }).catch(() => null);
+        }
+        if (status === 200 && isCorePolicy && !savedPolicyShot) {
+          savedPolicyShot = true;
+          await page.screenshot({ path: path.join(output, 'policy-1440.png'), fullPage: true, timeout: 20000 }).catch(() => null);
         }
         if (rel === '/collections/all') {
           for (const p of body.productLinks) discoveredProductPaths.add(p);
@@ -371,10 +416,35 @@ export async function auditStorefront(browser, baseUrl, output, { pages = DEFAUL
         }
         const leaked = checkForbidden(body.text);
         const placeholderMatch = body.text.match(placeholderRegex);
-        results.pages.push({ path: rel, url: stripQuery(page.url()), status, title: body.title, h1: body.h1, has_cjk: body.hasCjk, details_count: body.detailsCount, has_contact_form: body.hasContactForm, mobile_overflow: mobileOverflow, placeholder: placeholderMatch ? placeholderMatch[0] : '', leaked_terms: leaked, text_length: body.text.length, excerpt: body.text.slice(0, 400) });
+        results.pages.push({ path: rel, url: stripQuery(page.url()), status, title: body.title, h1: body.h1, has_cjk: body.hasCjk, details_count: body.detailsCount, has_contact_form: body.hasContactForm, has_entity_box: body.hasEntityBox, has_email: body.hasEmail, has_phone: body.hasPhone, bg_rgb: body.bgRgb, bg_luminance: body.bgLuminance, bg_spread: body.bgSpread, mobile_overflow: mobileOverflow, placeholder: placeholderMatch ? placeholderMatch[0] : '', leaked_terms: leaked, text_length: body.text.length, excerpt: body.text.slice(0, 400) });
         if (status !== 200 || new URL(page.url()).pathname.includes('/password')) results.issues.push({ severity: 'P1', area: rel, reason: `页面不可访问 HTTP ${status}` });
         if (!allowCjk && body.hasCjk) results.issues.push({ severity: 'P1', area: rel, reason: '非中文站点页面检测到中文残留字符' });
         if (placeholderMatch) results.issues.push({ severity: 'P1', area: rel, reason: `页面残留模板占位词：${placeholderMatch[0]}` });
+        if (body.hasBoilerplateBracket) results.issues.push({ severity: 'P1', area: rel, reason: '页面残留未替换的方括号模板占位符（如 [INSERT ...]）' });
+        if (body.hasDoublePeriod) results.issues.push({ severity: 'P1', area: rel, reason: '页面正文存在公司名拼接双句点（如 Inc..），请清理标点' });
+        if (body.hasBannedClaim) results.issues.push({ severity: 'P1', area: rel, reason: '页面存在易触发 GMC 拒审的夸大医疗或绝对承诺话术' });
+        if (status === 200 && isTrustPage && (body.bgRosyPink || body.bgSpread > 22 || body.bgLuminance < 0.85)) {
+          results.issues.push({ severity: 'P1', area: rel, reason: `信任/政策页阅读底色偏粉、偏暗或饱和度过高（rgb(${body.bgRgb.join(',')})），应保持纯白/极浅中性阅读底` });
+        }
+        if (status === 200 && isAbout) {
+          if (body.text.length < 450) results.issues.push({ severity: 'P1', area: rel, reason: `About Us 内容过于单薄（仅 ${body.text.length} 字符），不符合品牌官网与 GMC 信任标准` });
+          if (!body.hasEmail || !body.hasPhone) results.issues.push({ severity: 'P1', area: rel, reason: 'About Us 缺少公开客服邮箱或电话，不符合 GMC 商家透明度要求' });
+          if (!body.hasEntityBox && !/\b(?:address|adresse|anschrift|adres|street|st\.|dr\.|ave\.|rd\.|blvd|road|suite)\b/i.test(body.text)) {
+            results.issues.push({ severity: 'P1', area: rel, reason: 'About Us 缺少经营主体商业地址信息，请补充完整经营主体披露块' });
+          }
+        }
+        if (status === 200 && isCorePolicy) {
+          if (body.text.length < 350) results.issues.push({ severity: 'P1', area: rel, reason: `政策页内容过于单薄（仅 ${body.text.length} 字符），请使用新版 pages-draft 生成完整政策` });
+          if (!body.hasEmail) results.issues.push({ severity: 'P1', area: rel, reason: '政策页缺少可核验的公开客服邮箱' });
+          if (/contact details (?:provided|set out) below/i.test(body.text) && !body.hasEntityBox) {
+            results.issues.push({ severity: 'P1', area: rel, reason: '政策页疑似残留 Shopify 默认模板悬空句（contact details provided below）且未附带经营主体联系信息块' });
+          }
+        }
+        if (status === 200 && entityName && (isAbout || isCorePolicy || rel.endsWith('/contact'))) {
+          if (!body.text.toLowerCase().includes(entityName.toLowerCase())) {
+            results.issues.push({ severity: 'P1', area: rel, reason: `页面未出现已确认的对外经营法定主体名称 "${entityName}"` });
+          }
+        }
         if (rel.includes('/faq') && status === 200 && body.detailsCount === 0) results.issues.push({ severity: 'P2', area: rel, reason: 'FAQ 页面未使用折叠手风琴样式（<details>），建议改为折叠式排版' });
         if (rel.endsWith('/contact') && status === 200 && !body.hasContactForm) results.issues.push({ severity: 'P1', area: rel, reason: '联系页面未检测到原生联系表单（请确认页面模板已设为 contact）' });
         if (rel.includes('/payment') && status === 200 && /\b(?:credit|debit|visa|mastercard|card)\b|信用卡|借记卡/i.test(body.text)) {
@@ -490,6 +560,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   };
   const password = flag('--password') || process.env.SHOPIFY_STORE_PASSWORD || '';
   const forbiddenTerms = flag('--forbidden').split(',').map((s) => s.trim()).filter(Boolean);
+  const entityName = flag('--entity').trim();
   const allowCjk = argv.includes('--allow-cjk');
   const expectCards = argv.includes('--expect-cards');
   const browser = await chromium(await referencePin(new URL(url)));
@@ -498,7 +569,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
       const result = await captureReference(browser, url, output);
       console.log(`已采集 ${result.regions.length} 个布局区域。`);
     } else {
-      const result = await auditStorefront(browser, url, output, { password, forbiddenTerms, allowCjk, expectCards });
+      const result = await auditStorefront(browser, url, output, { password, forbiddenTerms, entityName, allowCjk, expectCards });
       console.log(`已完成站点巡检：检查 ${result.pages.length} 个页面、${result.products.length} 个商品页，发现 ${result.issues.length} 个问题。`);
     }
   } finally {

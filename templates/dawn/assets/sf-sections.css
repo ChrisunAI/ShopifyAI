@@ -43,14 +43,11 @@
   background: var(--sf-accent-2);
 }
 
-/* Subtle Pure-CSS Brand Ambient Texture Surface */
+/* Clean Architectural Neutral Secondary Surface (Zero Muddy Color Wash) */
 .sf-surface--ambient {
   position: relative;
   overflow: hidden;
-  background:
-    radial-gradient(ellipse 64% 72% at 88% 12%, color-mix(in srgb, var(--sf-accent-2) 13%, transparent), transparent 64%),
-    radial-gradient(ellipse 52% 60% at 8% 92%, color-mix(in srgb, var(--sf-accent) 7%, transparent), transparent 68%),
-    var(--sf-bg, var(--sf-surface));
+  background: var(--sf-bg, var(--sf-surface));
 }
 
 /* =========================================================
@@ -573,9 +570,7 @@
    ========================================================= */
 .sf-compare {
   position: relative;
-  background:
-    radial-gradient(ellipse 68% 58% at 92% 8%, color-mix(in srgb, var(--sf-accent-2) 11%, transparent), transparent 65%),
-    var(--sf-bg, var(--sf-surface));
+  background: var(--sf-bg, var(--sf-surface));
   color: var(--sf-fg, var(--sf-ink));
   padding-block: clamp(6rem, 8.5vw, 10rem);
 }

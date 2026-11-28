@@ -51,6 +51,7 @@ def parser():
         if job == "pages-draft":
             cmd.add_argument("--market-path", default="")
             cmd.add_argument("--assortment", default="")
+            cmd.add_argument("--category", default="")
             cmd.add_argument("--evidence", default=None)
         if job == "approve":
             cmd.add_argument("--purpose", choices=["publish", "existing_public"], default="publish")
@@ -126,7 +127,7 @@ def run(args):
         return goods.catalog_status(store)
     if args.job == "pages-draft":
         return pages.auto_draft(store, args.country, market_path=args.market_path,
-                                assortment=args.assortment, evidence_ref=args.evidence)
+                                assortment=args.assortment, category=args.category, evidence_ref=args.evidence)
     data = store.read(args.input)
     if args.job == "bind":
         return state.bind(store, data)

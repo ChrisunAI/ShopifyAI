@@ -17,21 +17,21 @@ description: 建站助手内部的品牌命名、ImageGen Logo 设计与网站�
 
 开始构思视觉提案前，先按本店品类锁定专属对标审美、主图比例与首页模块重心：
 
-| 产品品类 | 对标 TOP 品牌 | 推荐美学与多色阶方向 | 字体搭配 | 商品画幅 | 首页核心内容模块重点 |
+| 产品品类 | 对标 TOP 品牌 | 推荐美学与洁净画布色阶（主画布必为纯白/瓷白，绝不用粉色/重彩铺底！） | 字体搭配 | 商品画幅 | 首页核心内容模块重点 |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| **家居软装 / 窗帘家纺** (`home` / `window-coverings`) | Brooklinen, Parachute, Barn & Willow | 暖象牙/亚麻主底 + 暖石次底 + 深酒棕/深松绿对比区 + 哑光金点缀 | `editorial-serif` + `modern-grotesk` | `square` (1:1) | 场景/光效对比卡 + 3步安装流程 + 空间 Lookbook + 测量指南 FAQ |
-| **服装 / 鞋靴 / 箱包** (`apparel`) | Everlane, COS, Reformation, Vuori | 高留白画廊风：冷白/暖白主底 + 淡石次底 + 深炭黑对比区 + 柔沙/赤陶点缀 | `luxury-didot` + `modern-grotesk` | `portrait` (4:5) | 品类导航大图（上装/下装/外套）+ 穿搭 Lookbook 画廊 + 面料工艺深色区 + 尺码版型 FAQ |
-| **3C 数码 / 智能硬件** (`electronics`) | Apple, Peak Design, Anker, Keychron | 精密工程极简风：科技纯白/浅冷灰 + 银灰次底 + 深曜石黑对比区 + 钴蓝/电光橙强调色 | `geometric-sans` + `modern-grotesk` | `square` (1:1) | 核心性能数字卖点矩阵（`feature_grid` metric）+ 型号对比卡 + 深色工程拆解故事 + 兼容性 FAQ |
-| **美妆 / 护肤 / 个护** (`beauty`) | Aesop, Glossier, Summer Fridays, Rhode | 通透疗愈美学：奶白/柔雾米主底 + 浅陶土/鼠尾草次底 + 深琥珀/深橄榄对比区 + 柔和金点缀 | `editorial-serif` + `warm-humanist` | `square` (1:1) | 3步护肤 Routine（`feature_grid` steps）+ 核心成分故事 + 肤质选购对比 + 使用指南 FAQ |
-| **厨具 / 餐具 / 咖啡** (`kitchen`) | Material Kitchen, Fellow, Our Place | 现代质感厨房风：陶土暖白 + 燕麦灰次底 + 深铸铁黑/深松绿对比区 + 暖铜/赤陶点缀 | `editorial-serif` + `modern-grotesk` | `square` (1:1) | 按器型分类入口 + 材质耐用亮点 + 餐桌烹饪场景画廊 + 炉灶兼容与养护 FAQ |
-| **宠物用品** (`pet`) | Wild One, Fable Pets, Tuft + Paw | 温暖友好现代风：暖沙白 + 浅鼠尾草/奶油次底 + 深森绿/深海蓝对比区 + 暖杏橙点缀 | `warm-humanist` + `modern-grotesk` | `square` (1:1) | 按场景分类（出行/居家/玩耍）+ 安全耐用卖点 + 宠物生活画廊 + 体重选码 FAQ |
-| **户外露营 / 运动** (`outdoor`) | Yeti, Bellroy, Tracksmith, Cotopaxi | 硬朗机能自然风：岩石浅灰/卡其 + 浅苔灰次底 + 深松炭/深海蓝对比区 + 信号橙/森绿强调色 | `geometric-sans` + `modern-grotesk` | `square` (1:1) | 场景装备入口 + 轻量化/防水硬核参数卖点 + 户外实景画廊 + 场景选配 FAQ |
-| **珠宝首饰 / 轻奢配饰** (`jewelry`) | Mejuri, Missoma, Monica Vinader | 轻奢精品画廊风：珍珠白/香槟浅底 + 丝绸灰次底 + 深黑曜石/深祖母绿对比区 + 香槟金点缀 | `luxury-didot` + `modern-grotesk` | `portrait` (4:5) | 品类画廊（项链/耳饰/戒指）+ 叠戴 Lookbook + 材质防氧化工艺区 + 尺寸与礼盒 FAQ |
+| **家居软装 / 窗帘家纺** (`home` / `window-coverings`) | Brooklinen, Parachute, Barn & Willow | 纯白/极浅瓷白主底（`#FFFFFF`/`#FCFCFA`）+ 建筑暖浅灰次底（`#F5F4F0`）+ 深松绿/深可可对比区 + 哑光铜点缀 | `editorial-serif` + `modern-grotesk` | `square` (1:1) | 场景/光效对比卡 + 3步安装流程 + 空间 Lookbook + 测量指南 FAQ |
+| **服装 / 鞋靴 / 箱包** (`apparel`) | Everlane, COS, Reformation, Vuori | 高留白画廊风：纯白主底（`#FFFFFF`）+ 淡石浅灰次底（`#F5F5F4`）+ 深炭黑对比区 + 克制墨绿/深灰强调色 | `luxury-didot` + `modern-grotesk` | `portrait` (4:5) | 品类导航大图（上装/下装/外套）+ 穿搭 Lookbook 画廊 + 面料工艺深色区 + 尺码版型 FAQ |
+| **3C 数码 / 智能硬件** (`electronics`) | Apple, Peak Design, Anker, Keychron | 精密工程极简风：纯白主底（`#FFFFFF`）+ 浅冷银灰次底（`#F3F4F6`）+ 深曜石黑对比区 + 钴蓝/石板蓝强调色 | `geometric-sans` + `modern-grotesk` | `square` (1:1) | 核心性能数字卖点矩阵（`feature_grid` metric）+ 型号对比卡 + 深色工程拆解故事 + 兼容性 FAQ |
+| **美妆 / 护肤 / 个护** (`beauty`) | Aesop, Glossier, Summer Fridays, Rhode | 通透临床极简美学：纯白/雪瓷白主底（`#FFFFFF`/`#FCFCFB`）+ 极淡雾灰石次底（`#F5F4F2`）+ 深琥珀/深橄榄对比区 + 深棕/植物绿点缀（严禁粉色铺底！） | `editorial-serif` + `warm-humanist` | `square` (1:1) | 3步护肤 Routine（`feature_grid` steps）+ 核心成分故事 + 肤质选购对比 + 使用指南 FAQ |
+| **厨具 / 餐具 / 咖啡** (`kitchen`) | Material Kitchen, Fellow, Our Place | 现代质感厨房风：纯白/极浅暖白主底（`#FFFFFF`/`#FCFBFA`）+ 浅燕麦石次底（`#F5F4F1`）+ 深铸铁黑/深松绿对比区 + 暖铜/深铁锈点缀 | `editorial-serif` + `modern-grotesk` | `square` (1:1) | 按器型分类入口 + 材质耐用亮点 + 餐桌烹饪场景画廊 + 炉灶兼容与养护 FAQ |
+| **宠物用品** (`pet`) | Wild One, Fable Pets, Tuft + Paw | 清爽友好现代风：纯白主底（`#FFFFFF`）+ 极浅暖灰石次底（`#F5F5F2`）+ 深森绿/深海蓝对比区 + 沉稳森绿/海军蓝点缀 | `warm-humanist` + `modern-grotesk` | `square` (1:1) | 按场景分类（出行/居家/玩耍）+ 安全耐用卖点 + 宠物生活画廊 + 体重选码 FAQ |
+| **户外露营 / 运动** (`outdoor`) | Yeti, Bellroy, Tracksmith, Cotopaxi | 硬朗机能自然风：纯白/冷雪白主底（`#FFFFFF`/`#FAFAFA`）+ 岩石浅灰次底（`#F2F3F4`）+ 深松炭/深海蓝对比区 + 深森绿/信号橙强调色 | `geometric-sans` + `modern-grotesk` | `square` (1:1) | 场景装备入口 + 轻量化/防水硬核参数卖点 + 户外实景画廊 + 场景选配 FAQ |
+| **珠宝首饰 / 轻奢配饰** (`jewelry`) | Mejuri, Missoma, Monica Vinader | 轻奢精品画廊风：纯白/珍珠白主底（`#FFFFFF`/`#FCFCFB`）+ 丝绸浅灰次底（`#F6F5F3`）+ 深黑曜石/深祖母绿对比区 + 哑光香槟金点缀 | `luxury-didot` + `modern-grotesk` | `portrait` (4:5) | 品类画廊（项链/耳饰/戒指）+ 叠戴 Lookbook + 材质防氧化工艺区 + 尺寸与礼盒 FAQ |
 
 ## 3. 世界级旗舰独立站视觉美学硬红线
 
 每套提案都必须包含：
-1. **完整 8 色阶 + 氛围配置**：`paper`（主画布）、`surface`（次底）、`dark_surface` & `on_dark`（深色品牌对比区与深色页脚）、`ink`、`accent` & `on_accent`、`accent_secondary`（第二点缀色）、`ambient_effect`（`editorial-glow` / `soft-mesh` / `subtle-grain`）、`footer_tone`（推荐 `"dark"`）。**严禁全页单调同色！**
+1. **洁净白底 + 建筑中性分层 + 深色品牌对比色阶（代码硬校验，严禁满屏粉色/桃色/泥黄色背景！）**：`paper` 必须是高纯净白/极浅瓷白（推荐 `#FFFFFF` / `#FCFCFA` / `#FAFAFA`），`surface` 必须是极克制的建筑中性浅灰/浅石色（推荐 `#F5F5F3` / `#F4F5F7` / `#F6F5F2`），品牌情绪与色彩质感通过**高清摄影大片 + 排版留白 + 深色品牌对比区（Hero / 深色工艺 Story / 深色 Footer：`dark_surface` & `on_dark`）+ 克制主强调色按钮（`accent` & `on_accent`）**来塑造；`ambient_effect` 默认 `"clean"`（所有政策页、About Us、Contact、FAQ 与阅读区保持 100% 纯白 `#FFFFFF` 底，严禁整页涂粉色或廉价斜纹/光斑底！）；`footer_tone` 推荐 `"dark"`。
 2. **完整标准品牌电商首页 8–10 段黄金结构（按品类灵活选配，拒绝缺项，绝不造假评论）**：
    - ① 深色顶部公告栏 + 磨砂悬浮页眉（多品类动态菜单）+ **侧滑抽屉购物车**
    - ② 旗舰全宽 Hero 大片（`sf-hero`，完整 Eyebrow + 标题 + 副文案 + 主副 CTA + 3 项信任微条）

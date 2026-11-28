@@ -20,15 +20,25 @@ def format_value(value):
 
 
 def _split_address_hint(address):
-    """Best-effort structured breakdown of a postal address to help employees fill GMC address form inputs."""
+    """Best-effort structured breakdown of a postal address (US/CA/AU/UK/EU) to help employees fill GMC address form inputs."""
     raw = " ".join(str(address or "").strip().splitlines())
     parts = [p.strip() for p in raw.split(",") if p.strip()]
     if len(parts) >= 4:
-        # e.g. "1901 Mallard Dr, London, KY 40741, United States"
+        # e.g. "1901 Mallard Dr, London, KY 40741, United States" or "10 Queen St, Toronto, ON M5H 2N2, Canada"
         state_zip = parts[2].split()
         state = state_zip[0] if state_zip else parts[2]
         postal = " ".join(state_zip[1:]) if len(state_zip) > 1 else ""
         return dict(full=raw, street=parts[0], city=parts[1], state=state, postal_code=postal, country=parts[-1])
+    if len(parts) == 3:
+        # e.g. "10 Downing St, London SW1A 2AA, United Kingdom" or "Friedrichstr. 10, 10117 Berlin, Germany"
+        mid = parts[1]
+        eu_match = re.match(r"^(\d{4,5})\s+(.+)$", mid)
+        uk_match = re.match(r"^(.+?)\s+([A-Z]{1,2}\d[A-Z\d]?\s*\d[A-Z]{2})$", mid, re.I)
+        if eu_match:
+            return dict(full=raw, street=parts[0], city=eu_match.group(2), state="", postal_code=eu_match.group(1), country=parts[2])
+        if uk_match:
+            return dict(full=raw, street=parts[0], city=uk_match.group(1), state="", postal_code=uk_match.group(2).upper(), country=parts[2])
+        return dict(full=raw, street=parts[0], city=mid, state="", postal_code="", country=parts[2])
     return dict(full=raw)
 
 
@@ -288,6 +298,26 @@ def export(store):
         if "US" in markets:
             lines += [
                 "- **美国站 Sales tax 设置**：如目标市场包含美国，请在 GMC 的 **Settings → Sales tax** 中按公司实际注册州及经济关联（Economic Nexus）配置税率，确保与 Shopify 后台 **Settings → Taxes and duties** 一致。",
+                "",
+            ]
+        if any(c in markets for c in ("DE", "FR", "PL", "IT", "ES", "NL", "BE", "AT", "SE", "IE")):
+            lines += [
+                "- **欧盟站合规提示（DE/FR/PL 等）**：欧盟价格通常需含 VAT（或明确披露含税/清关方式）；确保页脚已露出法定 `Impressum / Mentions légales` 与 14 天 `Widerrufsbelehrung / Droit de rétractation` 页面链接，并与 GMC 退货政策一致。",
+                "",
+            ]
+        if "GB" in markets:
+            lines += [
+                "- **英国站（UK/GB）合规提示**：确保商品页与结账页英镑含税展示一致，并保留英国《消费者权益法 2015》及 14 天法定取消权披露。",
+                "",
+            ]
+        if "CA" in markets:
+            lines += [
+                "- **加拿大站（CA）合规提示**：确认 CAD 标价、GST/HST/PST 税费及跨境清关口径与 Shopify 结账页完全一致。",
+                "",
+            ]
+        if "AU" in markets:
+            lines += [
+                "- **澳大利亚站（AU）合规提示**：确认 AUD 含 GST 标价口径一致，且条款与退货页保留《澳大利亚消费者法（ACL）》法定保障声明。",
                 "",
             ]
         for country, urls in output["policies"].items():

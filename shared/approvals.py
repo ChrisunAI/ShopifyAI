@@ -37,7 +37,7 @@ def design_record(store, target):
         raise ValueError("B 需要代表商品的实际路径")
     brief = blueprint.get("brief")
     text_fields(brief, ("audience", "category", "art_direction", "navigation", "product_focus", "mobile"))
-    design.brand_styles(blueprint.get("visual_system"))
+    design.brand_styles(blueprint.get("visual_system"), strict_canvas=(blueprint.get("storefront") is True))
     if (selected.get("blueprint_sha256") != manifest.get("blueprint_sha256")
             or manifest.get("blueprint_sha256") != file_hash(store, "design/blueprint.json")):
         raise ValueError("草稿与选中的设计蓝图版本不符")

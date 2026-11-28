@@ -31,11 +31,14 @@ PATCH_ASSETS = (
 )
 
 # 8-category adaptive creative, layout, photography & PDP specification profiles
+# Core visual principle: crisp white/porcelain reading canvas (#FFFFFF / #FCFCFA / #FAFAFA)
+# + low-saturation architectural neutral secondary surface (#F5F5F3 / #F4F5F7) + deep brand dark band
+# + 1 disciplined accent. Brand warmth comes from photography & typography, NEVER solid pink/colored walls.
 CATEGORY_PROFILES = {
     "home": {
         "label": "家居软装 / 窗帘家纺",
         "benchmarks": ["Brooklinen", "Parachute", "Barn & Willow", "Cozy Earth"],
-        "aesthetic_direction": "暖调建筑杂志风：柔和象牙/亚麻主底 + 暖石次底 + 深酒棕/深松绿对比区 + 哑光金点缀",
+        "aesthetic_direction": "洁净建筑杂志风：纯白/极浅瓷白主画布（#FFFFFF / #FCFCFA）+ 建筑暖浅灰次底（#F5F4F0）+ 深松绿/深可可对比区 + 哑光铜/深橄榄强调色（严禁粉色/高饱和米黄铺满页面）",
         "recommended_fonts": {"heading_font": "editorial-serif", "body_font": "modern-grotesk"},
         "image_ratio": "square",
         "homepage_modules": ["hero", "value_bar", "category_grid", "collection", "feature_grid", "compare", "story(dark)", "lookbook", "faq_guide", "newsletter"],
@@ -46,7 +49,7 @@ CATEGORY_PROFILES = {
     "apparel": {
         "label": "服装 / 鞋靴 / 箱包",
         "benchmarks": ["Everlane", "COS", "Reformation", "Vuori"],
-        "aesthetic_direction": "高留白画廊极简风：纯净冷白/暖白主底 + 淡灰石次底 + 深炭黑对比区 + 柔沙/赤陶点缀",
+        "aesthetic_direction": "高留白画廊极简风：纯白主画布（#FFFFFF）+ 淡石浅灰次底（#F5F5F4）+ 深炭黑对比区 + 克制深灰/墨绿强调色",
         "recommended_fonts": {"heading_font": "luxury-didot", "body_font": "modern-grotesk"},
         "image_ratio": "portrait",
         "homepage_modules": ["hero", "value_bar", "category_grid", "collection", "lookbook", "story(dark)", "feature_grid", "faq_guide", "newsletter"],
@@ -57,7 +60,7 @@ CATEGORY_PROFILES = {
     "electronics": {
         "label": "3C 数码 / 智能硬件 / 桌面外设",
         "benchmarks": ["Apple", "Peak Design", "Anker", "Keychron"],
-        "aesthetic_direction": "精密工程极简风：清透科技白/浅冷灰主底 + 银灰次底 + 深曜石黑对比区 + 钴蓝/电光橙功能强调色",
+        "aesthetic_direction": "精密工程极简风：纯白主画布（#FFFFFF）+ 浅冷银灰次底（#F3F4F6）+ 深曜石黑对比区 + 钴蓝/深石板蓝功能强调色",
         "recommended_fonts": {"heading_font": "geometric-sans", "body_font": "modern-grotesk"},
         "image_ratio": "square",
         "homepage_modules": ["hero", "value_bar", "collection", "feature_grid", "compare", "story(dark)", "category_grid", "faq_guide", "newsletter"],
@@ -68,7 +71,7 @@ CATEGORY_PROFILES = {
     "beauty": {
         "label": "美妆 / 护肤 / 个人护理",
         "benchmarks": ["Aesop", "Glossier", "Summer Fridays", "Rhode"],
-        "aesthetic_direction": "通透疗愈植物美学：柔和奶白/柔雾粉米主底 + 浅陶土/鼠尾草次底 + 深琥珀/深橄榄对比区 + 柔和金点缀",
+        "aesthetic_direction": "通透临床极简美学：纯白/雪瓷白主画布（#FFFFFF / #FCFCFB）+ 极淡雾灰石次底（#F5F4F2）+ 深琥珀/深橄榄对比区 + 克制深棕/植物绿强调色（严禁廉价粉底铺满全页）",
         "recommended_fonts": {"heading_font": "editorial-serif", "body_font": "warm-humanist"},
         "image_ratio": "square",
         "homepage_modules": ["hero", "value_bar", "collection", "feature_grid", "story(dark)", "lookbook", "compare", "faq_guide", "newsletter"],
@@ -79,7 +82,7 @@ CATEGORY_PROFILES = {
     "kitchen": {
         "label": "厨具 / 餐具 / 咖啡茶具",
         "benchmarks": ["Material Kitchen", "Fellow", "Our Place", "Caraway"],
-        "aesthetic_direction": "现代质感生活厨房风：陶土暖白主底 + 燕麦灰次底 + 深铸铁黑/深松绿对比区 + 暖铜/赤陶点缀",
+        "aesthetic_direction": "现代质感生活厨房风：纯白/极浅暖白主画布（#FFFFFF / #FCFBFA）+ 浅燕麦石次底（#F5F4F1）+ 深铸铁黑/深松绿对比区 + 暖铜/深铁锈强调色",
         "recommended_fonts": {"heading_font": "editorial-serif", "body_font": "modern-grotesk"},
         "image_ratio": "square",
         "homepage_modules": ["hero", "value_bar", "category_grid", "collection", "feature_grid", "story(dark)", "lookbook", "faq_guide", "newsletter"],
@@ -90,7 +93,7 @@ CATEGORY_PROFILES = {
     "pet": {
         "label": "宠物用品 / 出行与护理",
         "benchmarks": ["Wild One", "Fable Pets", "Tuft + Paw"],
-        "aesthetic_direction": "温暖友好现代设计风：柔和暖沙主底 + 浅鼠尾草/淡奶油次底 + 深森绿/深海蓝对比区 + 暖杏橙点缀",
+        "aesthetic_direction": "清爽友好现代设计风：纯白主画布（#FFFFFF）+ 极浅暖灰石次底（#F5F5F2）+ 深森绿/深海蓝对比区 + 沉稳森林绿/海军蓝强调色",
         "recommended_fonts": {"heading_font": "warm-humanist", "body_font": "modern-grotesk"},
         "image_ratio": "square",
         "homepage_modules": ["hero", "value_bar", "category_grid", "collection", "feature_grid", "lookbook", "story(dark)", "faq_guide", "newsletter"],
@@ -101,7 +104,7 @@ CATEGORY_PROFILES = {
     "outdoor": {
         "label": "户外露营 / 运动装备",
         "benchmarks": ["Yeti", "Bellroy", "Tracksmith", "Cotopaxi"],
-        "aesthetic_direction": "硬朗自然机能风：岩石浅灰/暖卡其主底 + 浅苔灰次底 + 深松炭/深海军蓝对比区 + 信号橙/森绿强调色",
+        "aesthetic_direction": "硬朗自然机能风：纯白/冷雪白主画布（#FFFFFF / #FAFAFA）+ 岩石浅灰次底（#F2F3F4）+ 深松炭/深海军蓝对比区 + 深森绿/户外信号橙强调色",
         "recommended_fonts": {"heading_font": "geometric-sans", "body_font": "modern-grotesk"},
         "image_ratio": "square",
         "homepage_modules": ["hero", "value_bar", "category_grid", "collection", "feature_grid", "compare", "story(dark)", "lookbook", "faq_guide", "newsletter"],
@@ -112,7 +115,7 @@ CATEGORY_PROFILES = {
     "jewelry": {
         "label": "珠宝首饰 / 腕表与轻奢配饰",
         "benchmarks": ["Mejuri", "Missoma", "Monica Vinader"],
-        "aesthetic_direction": "轻奢精品画廊风：柔珍珠白/浅香槟主底 + 暖丝绸灰次底 + 深黑曜石/深祖母绿对比区 + 柔和香槟金点缀",
+        "aesthetic_direction": "轻奢精品画廊风：纯白/珍珠白主画布（#FFFFFF / #FCFCFB）+ 极浅丝绸灰次底（#F6F5F3）+ 深黑曜石/深祖母绿对比区 + 哑光香槟金/深炭黑强调色",
         "recommended_fonts": {"heading_font": "luxury-didot", "body_font": "modern-grotesk"},
         "image_ratio": "portrait",
         "homepage_modules": ["hero", "value_bar", "category_grid", "collection", "lookbook", "story(dark)", "feature_grid", "faq_guide", "newsletter"],
@@ -229,18 +232,36 @@ def contrast(one, other):
     return (high + 0.05) / (low + 0.05)
 
 
-def resolve_palette(system):
-    """Resolve a rich multi-color brand token palette (supporting 2-3+ coordinated brand colors,
-    tonal surface layering, and a deep contrast brand band) while staying backward-compatible."""
+def _is_clean_neutral_surface(color, *, min_luminance, max_spread, max_pink_rg, max_pink_rb):
+    r, g, b = _hex_to_rgb(color)
+    spread = max(r, g, b) - min(r, g, b)
+    lum = _luminance(color)
+    rosy_pink = (r - g > max_pink_rg) and (r - b > max_pink_rb)
+    return lum >= min_luminance and spread <= max_spread and not rosy_pink
+
+
+def resolve_palette(system, *, strict_canvas=False):
+    """Resolve a flagship multi-tone brand token palette. When strict_canvas=True (all real storefront
+    proposals & builds), enforces a clean white/porcelain reading canvas and restrained architectural
+    neutral secondary surface—blocking pastel pink, peach, or muddy colored background walls."""
     paper = system["paper"]
     ink = system["ink"]
     accent = system["accent"]
     on_accent = system["on_accent"]
     if contrast(paper, ink) < 4.5 or contrast(accent, on_accent) < 4.5:
         raise ValueError("品牌规范的文字与底色对比度低于 4.5")
-    surface = system.get("surface") or _mix_hex(paper, ink, 0.055)
+    surface = system.get("surface") or _mix_hex(paper, ink, 0.04)
     if contrast(surface, ink) < 4.5:
         raise ValueError("品牌次级底色（surface）与文字对比度低于 4.5")
+    if strict_canvas:
+        if not _is_clean_neutral_surface(paper, min_luminance=0.85, max_spread=20, max_pink_rg=8, max_pink_rb=12):
+            raise ValueError(
+                f"主画布底色 paper ({paper}) 偏暗、偏粉或饱和度过高：旗舰独立站主画布必须保持高纯净白/瓷白（如 #FFFFFF / #FCFCFA / #FAFAFA）"
+            )
+        if not _is_clean_neutral_surface(surface, min_luminance=0.74, max_spread=20, max_pink_rg=10, max_pink_rb=15):
+            raise ValueError(
+                f"次级底色 surface ({surface}) 偏粉、偏桃或饱和度过高：次级区块底色应使用克制的建筑中性浅灰/浅石色（如 #F5F5F3 / #F4F5F7 / #F6F5F2），严禁满屏粉色/高饱和纯色底"
+            )
     dark_surface = system.get("dark_surface") or (_mix_hex(ink, accent, 0.14) if _luminance(ink) < 0.2 else "#1a1d1f")
     on_dark = system.get("on_dark") or ("#f7f4ee" if contrast(dark_surface, "#f7f4ee") >= 4.5 else "#ffffff")
     if contrast(dark_surface, on_dark) < 4.5:
@@ -250,9 +271,9 @@ def resolve_palette(system):
     footer_tone = system.get("footer_tone", "dark")
     if footer_tone not in {"dark", "tinted", "light"}:
         raise ValueError("页脚风格 footer_tone 仅支持 dark、tinted 或 light")
-    ambient_effect = system.get("ambient_effect", "editorial-glow")
+    ambient_effect = system.get("ambient_effect", "clean")
     if ambient_effect not in {"editorial-glow", "soft-mesh", "subtle-grain", "clean"}:
-        raise ValueError("页面氛围特效 ambient_effect 仅支持 editorial-glow、soft-mesh、subtle-grain 或 clean")
+        raise ValueError("页面氛围特效 ambient_effect 仅支持 clean、editorial-glow、soft-mesh 或 subtle-grain")
     return dict(
         paper=paper, surface=surface, dark_surface=dark_surface, on_dark=on_dark,
         ink=ink, accent=accent, on_accent=on_accent, accent_secondary=accent_secondary,
@@ -285,9 +306,9 @@ def propose_designs(store, payload):
         if not isinstance(palette, dict) or not {"paper", "ink", "accent", "on_accent"} <= palette.keys():
             raise ValueError(f"设计方案 {opt_id} 缺少完整品牌配色")
         try:
-            resolve_palette(palette)
+            resolve_palette(palette, strict_canvas=True)
         except ValueError as err:
-            raise ValueError(f"设计方案 {opt_id} 配色不符合高对比度与多色层级标准：{err}") from err
+            raise ValueError(f"设计方案 {opt_id} 配色不符合高对比度与洁净白底品牌标准：{err}") from err
         modules = option.get("modules")
         if not isinstance(modules, list) or len(modules) < 4:
             raise ValueError(f"设计方案 {opt_id} 须列出至少 4 个首页模块（说明模块名称、展示内容与 ImageGen 素材计划）")
@@ -1389,7 +1410,7 @@ def build(store, base, blueprint):
     layout_name = "layout/theme.liquid"
     system = blueprint.get("visual_system")
     if system is not None:
-        files["assets/sf-brand.css"] = brand_styles(system)
+        files["assets/sf-brand.css"] = brand_styles(system, strict_canvas=storefront)
         if not (base / layout_name).is_file():
             raise ValueError("品牌规范需要 Dawn 实际主题布局")
     if (base / layout_name).is_file():
@@ -1434,11 +1455,11 @@ FONT_STACKS = {
 }
 
 
-def brand_styles(system):
+def brand_styles(system, *, strict_canvas=False):
     if not isinstance(system, dict):
         raise ValueError("蓝图需要视觉规范")
     try:
-        pal = resolve_palette(system)
+        pal = resolve_palette(system, strict_canvas=strict_canvas)
         heading_key, body_key = system["heading_font"], system["body_font"]
         heading, body = FONT_STACKS[heading_key], FONT_STACKS[body_key]
         space = {"compact": "clamp(3rem, 5vw, 6.8rem)", "generous": "clamp(4.8rem, 7.6vw, 10.4rem)"}[system["spacing"]]
@@ -1464,7 +1485,6 @@ def brand_styles(system):
     on_accent = pal["on_accent"]
     accent2 = pal["accent_secondary"]
     footer_tone = pal["footer_tone"]
-    ambient_effect = pal["ambient_effect"]
 
     # Footer palette: default luxury dark anchor, or refined tonal/light surface
     if footer_tone == "dark":
@@ -1492,26 +1512,8 @@ def brand_styles(system):
             accent,
         )
 
-    # Pure-CSS flagship ambient background atmosphere for body/page sections (zero external image overhead)
-    if ambient_effect == "soft-mesh":
-        page_bg_css = (
-            f"radial-gradient(ellipse 68% 42% at 14% 8%, color-mix(in srgb, {accent2} 11%, transparent), transparent 64%), "
-            f"radial-gradient(ellipse 56% 40% at 88% 24%, color-mix(in srgb, {accent} 6%, transparent), transparent 68%), "
-            f"{paper}"
-        )
-    elif ambient_effect == "subtle-grain":
-        page_bg_css = (
-            f"repeating-linear-gradient(135deg, color-mix(in srgb, {ink} 1.6%, transparent) 0 1px, transparent 1px 14px), "
-            f"radial-gradient(ellipse 60% 44% at 85% 12%, color-mix(in srgb, {accent2} 9%, transparent), transparent 62%), "
-            f"{paper}"
-        )
-    elif ambient_effect == "editorial-glow":
-        page_bg_css = (
-            f"radial-gradient(ellipse 72% 45% at 82% 4%, color-mix(in srgb, {accent2} 10%, transparent), transparent 62%), "
-            f"{paper}"
-        )
-    else:
-        page_bg_css = paper
+    # Flagship editorial canvas: clean solid white/porcelain (zero diagonal stripes or muddy color smudges)
+    page_bg_css = paper
 
     input_radius = "0.8rem" if radius == "999px" else radius
     return f"""/* Shopify Store Factory V4 — World-Class Multi-Tone Brand Design System */

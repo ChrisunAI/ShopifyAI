@@ -16,23 +16,44 @@ GOOGLE = {
 def shipping_proposal(origin, market, currency):
     business_days = ["Mon", "Tue", "Wed", "Thu", "Fri"]
     transit_business_days = ["Mon", "Tue", "Wed", "Thu", "Fri"]
+    origin = str(origin or "").upper()
+    market = "GB" if str(market or "").upper() == "UK" else str(market or "").upper()
+    currency = str(currency or "").upper()
     if (origin, market, currency) == ("US", "US", "USD"):
         handling, transit, carriers, fee = [1, 2], [4, 7], ["FedEx", "USPS"], "0"
         cutoff = {"time": "14:00", "timezone": "America/New_York"}
     elif (origin, market, currency) == ("CN", "US", "USD"):
         handling, transit, carriers, fee = [1, 3], [7, 12], ["YunExpress", "USPS"], "0"
         cutoff = {"time": "14:00", "timezone": "America/New_York"}
-    elif origin == "CN" and market in {"FR", "DE", "PL"} and currency in {"EUR", "PLN"}:
+    elif (origin, market, currency) == ("DE", "DE", "EUR"):
+        handling, transit, carriers, fee = [1, 2], [2, 5], ["DHL", "DPD"], "0"
+        cutoff = {"time": "14:00", "timezone": "Europe/Berlin"}
+    elif (origin, market, currency) == ("FR", "FR", "EUR"):
+        handling, transit, carriers, fee = [1, 2], [2, 5], ["Colissimo", "Chronopost"], "0"
+        cutoff = {"time": "14:00", "timezone": "Europe/Paris"}
+    elif (origin, market, currency) == ("PL", "PL", "PLN"):
+        handling, transit, carriers, fee = [1, 2], [2, 4], ["InPost", "DPD"], "0"
+        cutoff = {"time": "14:00", "timezone": "Europe/Warsaw"}
+    elif origin == "CN" and market in {"FR", "DE", "PL", "IT", "ES", "NL", "BE", "AT", "SE", "IE"} and currency in {"EUR", "PLN", "SEK"}:
         handling, transit, carriers, fee = [1, 2], [7, 12], ["YunExpress"], "0"
         cutoff = {"time": "14:00", "timezone": "Europe/Berlin"}
-    elif market in {"GB", "UK"} and currency == "GBP":
-        handling, transit, carriers, fee = [1, 2], [5, 8], ["Royal Mail", "Evri"], "0"
+    elif market == "GB" and currency == "GBP":
+        handling = [1, 2] if origin == "GB" else [1, 3]
+        transit = [2, 5] if origin == "GB" else [6, 10]
+        carriers = ["Royal Mail", "Evri"] if origin == "GB" else ["YunExpress", "Royal Mail"]
+        fee = "0"
         cutoff = {"time": "14:00", "timezone": "Europe/London"}
     elif market == "CA" and currency == "CAD":
-        handling, transit, carriers, fee = [1, 2], [5, 9], ["Canada Post", "UPS"], "0"
+        handling = [1, 2] if origin == "CA" else [1, 3]
+        transit = [3, 7] if origin == "CA" else [7, 12]
+        carriers = ["Canada Post", "UPS"] if origin == "CA" else ["YunExpress", "Canada Post"]
+        fee = "0"
         cutoff = {"time": "14:00", "timezone": "America/Toronto"}
     elif market == "AU" and currency == "AUD":
-        handling, transit, carriers, fee = [1, 2], [5, 9], ["Australia Post"], "0"
+        handling = [1, 2] if origin == "AU" else [1, 3]
+        transit = [3, 7] if origin == "AU" else [7, 12]
+        carriers = ["Australia Post"] if origin == "AU" else ["YunExpress", "Australia Post"]
+        fee = "0"
         cutoff = {"time": "14:00", "timezone": "Australia/Sydney"}
     else:
         handling, transit, carriers, fee = None, None, [], None
