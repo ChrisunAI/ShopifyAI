@@ -273,6 +273,12 @@ const DEFAULT_AUDIT_PAGES = [
   '/policies/terms-of-service',
 ];
 
+const LIVE_EXTENDED_AUDIT_PAGES = [
+  '/policies/contact-information',
+  '/search',
+  '/cart',
+];
+
 export async function auditStorefront(browser, baseUrl, output, { pages = DEFAULT_AUDIT_PAGES, password = '', forbiddenTerms = [], entityName = '', allowCjk = false, expectCards = false, localFixture = false } = {}) {
   const originUrl = new URL(baseUrl);
   const previewThemeId = originUrl.searchParams.get('preview_theme_id') || '';
@@ -433,8 +439,11 @@ export async function auditStorefront(browser, baseUrl, output, { pages = DEFAUL
             }
           } catch { /* ignore invalid alternate link */ }
         }
+        const robotsMeta = (document.querySelector('meta[name="robots"]')?.getAttribute('content') || '').trim();
+        const canonicalHref = (document.querySelector('link[rel="canonical"]')?.getAttribute('href') || '').trim();
         return {
           overflow, hasCjk, text, brokenImgs, deadHashLinks, hasFavicon,
+          robotsMeta, canonicalHref,
           footerHasContactInBlocks, contactOutsideFooter, footerPoweredBy, paymentIcons, footerFontMismatch,
           fontVarBroken, lookbookTopOverlay, lookbookHasHole, singularPluralBug, duplicateSectionImages,
           productLinks, mainCollectionLinks, alternateMarkets, htmlLang: (document.documentElement.getAttribute('lang') || '').trim(),
@@ -540,19 +549,33 @@ export async function auditStorefront(browser, baseUrl, output, { pages = DEFAUL
       if (metrics.lookbookTopOverlay) results.issues.push({ severity: 'P1', area: `lookbook-${width}`, reason: 'Lookbook 卡片标题与按钮漂浮在图片顶部，未锚定在底部暗角区' });
       if (width === 1440 && metrics.singularPluralBug) results.issues.push({ severity: 'P2', area: 'category-grid', reason: '品类卡片角标存在单复数语法错误（1 items）' });
       if (width === 1440 && metrics.duplicateSectionImages.length) results.issues.push({ severity: 'P2', area: 'home-1440', reason: `首页多个模块重复使用了相同图片：${metrics.duplicateSectionImages.slice(0, 4).join('; ')}` });
-      if (width === 1440 && !metrics.hasFavicon) results.issues.push({ severity: 'P2', area: 'brand', reason: '未检测到浏览器 Favicon 图标' });
+      if (width === 1440 && !metrics.hasFavicon) {
+        results.issues.push({
+          severity: localFixture ? 'P2' : 'P1',
+          area: 'brand',
+          reason: '未检测到浏览器 Favicon 图标（请在 config/settings_data.json 或主题设置中写入已生成的 512×512 品牌 Favicon）',
+        });
+      }
+      if (width === 1440 && !isPasswordGate && /\bnoindex\b/i.test(metrics.robotsMeta || '')) {
+        results.issues.push({ severity: 'P0', area: 'seo-robots', reason: `首页检测到 meta robots="${metrics.robotsMeta}"（含 noindex），将阻断 Google 与 GMC 抓取` });
+      }
+      if (width === 1440 && !isPasswordGate && !originUrl.hostname.endsWith('.myshopify.com')
+          && /\.myshopify\.com\b/i.test(metrics.canonicalHref || '')) {
+        results.issues.push({ severity: 'P1', area: 'seo-canonical', reason: `主域名首页 canonical 错误指向测试域名（${metrics.canonicalHref}），请核对 Shopify Primary Domain 设置` });
+      }
       if (leaked.length) results.issues.push({ severity: 'P0', area: `home-${width}`, reason: `疑似泄露后台注册主体或敏感词：${leaked.join(', ')}` });
     }
 
     let paymentPolicyMentionsCards = false;
 
-    const prefixedPages = pages.map((p) => applyMarketPrefix(p, expectedMarketPrefix));
+    const effectivePages = localFixture ? pages : [...new Set([...pages, ...LIVE_EXTENDED_AUDIT_PAGES])];
+    const prefixedPages = effectivePages.map((p) => applyMarketPrefix(p, expectedMarketPrefix));
     const allPages = [...new Set([...prefixedPages, ...discoveredNavPaths])];
     const collectionHeadings = [];
     let checkedMobileCollection = false;
     let savedAboutShot = false;
     let savedPolicyShot = false;
-    const corePolicyMatcher = /^\/(?:policies\/(?:shipping-policy|refund-policy|privacy-policy|terms-of-service)|pages\/(?:shipping-policy|return-refund-policy|refund-policy|privacy-policy|terms-of-service|payment-policy))$/i;
+    const corePolicyMatcher = /^\/(?:policies\/(?:shipping-policy|refund-policy|privacy-policy|terms-of-service|contact-information)|pages\/(?:shipping-policy|return-refund-policy|refund-policy|privacy-policy|terms-of-service|payment-policy))$/i;
     const aboutPageMatcher = /^\/pages\/(?:about(?:-us)?|a-propos|ueber-uns|uber-uns|o-nas|sobre-nosotros|chi-siamo|over-ons)$/i;
     const contactPageMatcher = /^\/pages\/(?:contact(?:-us)?|contactez-nous|kontakt|contacto|contatti)$/i;
     const faqPageMatcher = /^\/pages\/faq(?:s)?$/i;
@@ -632,6 +655,7 @@ export async function auditStorefront(browser, baseUrl, output, { pages = DEFAUL
             bgLuminance: Number(bgLuminance.toFixed(3)),
             bgSpread,
             bgRosyPink,
+            articleCount: mainEl.querySelectorAll('article, .article-card, a[href*="/blogs/"]').length,
             productLinks,
           };
         });
@@ -738,6 +762,13 @@ export async function auditStorefront(browser, baseUrl, output, { pages = DEFAUL
           }
           if (isFaq && body.detailsCount === 0) results.issues.push({ severity: 'P2', area: rel, reason: 'FAQ 页面未使用折叠手风琴样式（<details>），建议改为折叠式排版' });
           if (isContact && !body.hasContactForm) results.issues.push({ severity: 'P1', area: rel, reason: '联系页面未检测到原生联系表单（请确认页面模板已设为 contact）' });
+          if (canonicalPath.startsWith('/blogs/') && canonicalPath.split('/').filter(Boolean).length === 2) {
+            if (body.articleCount === 0) {
+              results.issues.push({ severity: 'P1', area: rel, reason: '检测到空博客列表页（0 篇文章），系统应自动发布 3–5 篇目标市场语言高质量博文' });
+            } else if (body.articleCount < 3) {
+              results.issues.push({ severity: 'P2', area: rel, reason: `博客列表页当前仅 ${body.articleCount} 篇文章，建议自动补足至 3–5 篇目标市场语言实用指南博文` });
+            }
+          }
           if (isPayment && /\b(?:credit|debit|visa|mastercard|card|carte|kreditkarte|tarjeta|carta|creditcard)\b|信用卡|借记卡/i.test(body.text)) {
             paymentPolicyMentionsCards = true;
           }
@@ -828,9 +859,15 @@ export async function auditStorefront(browser, baseUrl, output, { pages = DEFAUL
                 const offersRaw = Array.isArray(prod.offers) ? prod.offers : (prod.offers ? [prod.offers] : []);
                 const firstOffer = offersRaw[0] || {};
                 const priceNum = Number(firstOffer.price ?? firstOffer.lowPrice ?? NaN);
+                const brandVal = typeof prod.brand === 'string'
+                  ? prod.brand
+                  : String(prod.brand?.name || '');
+                const skuVal = String(prod.sku || firstOffer.sku || '');
                 ldProduct = {
                   hasName: Boolean(prod.name),
                   hasImage: Boolean(prod.image),
+                  brand: brandVal.trim(),
+                  sku: skuVal.trim(),
                   price: Number.isFinite(priceNum) ? priceNum : null,
                   currency: String(firstOffer.priceCurrency || ''),
                   availability: String(firstOffer.availability || ''),
@@ -906,6 +943,12 @@ export async function auditStorefront(browser, baseUrl, output, { pages = DEFAUL
             }
             if (!info.ldProduct.currency || !info.ldProduct.availability) {
               results.issues.push({ severity: 'P1', area: prodPath, reason: '商品页 JSON-LD 缺少 priceCurrency 或 availability（InStock/OutOfStock），易导致 GMC 自动校验不匹配' });
+            }
+            if (info.ldProduct.brand && checkForbidden(info.ldProduct.brand).length) {
+              results.issues.push({ severity: 'P0', area: prodPath, reason: `商品页 JSON-LD brand 字段残留禁用/旧店铺品牌名（${info.ldProduct.brand}），请立即更正商品 Vendor` });
+            }
+            if (!info.ldProduct.sku) {
+              results.issues.push({ severity: 'P2', area: prodPath, reason: '商品页 JSON-LD 缺少 SKU，建议在 Shopify 商品 Inventory 中补齐规范唯一 SKU' });
             }
           }
           if (!info.hasTabs) results.issues.push({ severity: 'P2', area: prodPath, reason: '商品页下方未使用品牌级多 Tab 详情区（sf-product-tabs）' });

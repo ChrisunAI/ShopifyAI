@@ -30,8 +30,17 @@ description: 建站助手内部的 Shopify 浏览器连接、Dawn 主题检测�
 - **并行提醒外部人工待办（避免卡在第 7 步）**：如后台盘点发现尚未开通在线收款（PayPal / Shopify Payments）、未设置销售税或主域名尚未解析，在决策 A 卡片底部用 1–2 行注明「【同步待办，不影响我继续建草稿，上线前办好即可】」，让员工在 Codex 制图装修期间并行处理。
 - 员工明确回复确认 A 后，调用 `update-facts`（将 `market.<M>.returns.label_source`、`market.<M>.returns.restocking_fee`、`market.<M>.returns.refund_timeline` 与 `market.<M>.shipping.transit_business_days` 全部同步落库，确保退货政策正文与第 7 步 GMC 资料零缺项、零二次返工）与 `approve ... A ...`。
 
-## 3. 后台基础设置落地
+## 3. 后台基础设置落地（含结账品牌化与站点偏好，消除裸奔默认项）
 
-- 按已确认事实写入 Shopify 后台基础对外设置（Store name、公开联系邮箱、发货地点展示、目标市场运费配置与处理/运输时效）。
+- 按已确认事实写入 Shopify 后台基础对外设置：
+  1. **Store details & Standards**：Store name、公开联系邮箱、发货地点展示、**默认重量/尺寸单位与默认包裹尺寸**（美国站 `lb / in`，欧洲/加/澳站 `kg / cm`）；
+  2. **Shipping and delivery**：目标市场运费配置与处理/运输时效；
+  3. **Online Store → Preferences**：配置品牌级**首页 SEO Title、Meta Description 与社交分享预览图（Social sharing image）**，严禁留空或仅填默认店铺名；
+  4. **Settings → Checkout → Customize（结账页品牌视觉与免注册结账红线，由 Codex 自动完成）**：上传当前品牌 Logo、同步品牌主强调色按钮与纯白洁净背景；**核查已允许访客直接结账（Guest Checkout，严禁开启“强制登录后才能结账”，否则易触发 GMC 拒审）**；
+  5. **Settings → Customer privacy & Taxes（仅针对 GMC 相关的地区合规与含税定价）**：
+     - 欧盟/英国市场核查开启 Shopify 原生 **Cookie banner**；美国市场核对多州隐私选择入口；
+     - 欧盟/英国/澳大利亚/新西兰市场核查后台 `Settings → Taxes and duties` 已开启**标价含税（Include sales tax in product price）**，与政策页 VAT/GST-included 声明 100% 一致；
+  6. **Settings → Markets & Languages**：核对多语种/小语种市场的语言翻译发布状态（Published，确保 Dawn 原生按钮如加购/搜索/404 自动切换为当地语而非英文）与默认币种设置。
+  *(注：非 GMC 强制项如 SPF/DKIM 发件人邮箱域名认证不列为必填步骤，避免给员工增加额外操作负担。)*
 - 仅只读检查支付开通状态和税务配置，绝不代操银行卡/KYC。
 - 盘点完后台商品、页面与主题后，调用 `sync` 生成最新 `status-summary.md`，随即自动进入商品制作阶段。

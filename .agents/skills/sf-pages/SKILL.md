@@ -12,7 +12,7 @@ description: 建站助手内部的 GMC 必备政策、独立页面（About/Conta
 - 全部商业事实唯一取自已确认的 `store-facts.json`；**严禁泄露 Shopify 后台注册主体或私人联系方式**；非中文市场零中文残留、零模板占位词（含 `[INSERT ...]` 方括号占位符）。
 - **严谨文案与经营主体披露铁律（系统代码同步硬校验）**：
   - **每页必备经营主体披露卡（自动渲染 `.sf-entity-box`）**：About Us、Contact Us、Shipping、Return & Refund、Privacy、Terms、Payment、Legal Notice 与 Right of Withdrawal 底部自动生成结构化 **Business & Contact Information** 卡片（品牌名、对外法定经营主体、注册法域/编号、公开商业地址、可点击客服邮箱与电话、工作日与截单时区），并在纯白 `#FFFFFF` 杂志级阅读画布上呈现，绝不出现粉色/有色整页背景！
-  - **按目标国家与发货模式（本土仓 vs 中国直发）自动适配法定条款**：系统按 `COUNTRY` 与 `origin` 自动生成 7 国原生语言页面（**EN / FR / DE / PL / ES / IT / NL**；遇到其他语种如日语/瑞典语时自动拦截，严禁静默输出英文页面！），自动区分**当地主体仓本土直发**（1–2 工作日处理 + 4–7 工作日运输，无国际清关）与**中国直发**（云途国际物流 YunExpress，1–2 工作日处理 + 7–14 工作日运输，清关后当地尾程派送 + 透明关税/VAT 说明），并注入目标国法定条款——**美国**（FTC 延迟发货规则、CCPA/CPRA 多州隐私权/GPC/COPPA）、**英国**（Consumer Rights Act 2015、14 天取消权、UK GDPR/ICO）、**加拿大**（PIPEDA/CASL/OPC）、**澳大利亚**（ACL 强制法定保障声明、Privacy Act 1988/OAIC）、**德/法/波/西/意/荷及全部欧盟国**（GDPR/DSGVO/RGPD/RODO/LOPDGDD/AVG、2–3 年法定质保、自动补建法定 `Impressum / Mentions légales / Aviso legal / Note legali / Juridische vermelding` 与 14 天法定撤回页）。
+  - **按目标国家与发货模式（本土仓 vs 中国直发）自动适配法定条款与小语种策略**：系统按 `COUNTRY` 与 `origin` 内置 7 国原生语言一键生成（**EN / FR / DE / PL / ES / IT / NL**）；若目标市场属于其他小语种（如瑞典 `sv`、丹麦 `da`、芬兰 `fi`、挪威 `no`、葡萄牙 `pt`、捷克 `cs`、日本 `ja` 等），系统会拦截自动英文回退，需改走**「本地法规骨架 + 目标语母语级精译 + 独立母语校验」双轨闭环**后通过 `pages` 命令落盘，**严禁向小语种市场输出英文敷衍页面**！自动区分**当地主体仓本土直发**（1–2 工作日处理 + 4–7 工作日运输，无国际清关）与**中国直发**（云途国际物流 YunExpress，1–2 工作日处理 + 7–14 工作日运输，清关后当地尾程派送 + 透明关税/VAT 说明），并注入目标国法定条款——**美国**（FTC 延迟发货规则、CCPA/CPRA 多州隐私权/GPC/COPPA）、**英国**（Consumer Rights Act 2015、14 天取消权、UK GDPR/ICO）、**加拿大**（PIPEDA/CASL/OPC）、**澳大利亚**（ACL 强制法定保障声明、Privacy Act 1988/OAIC）、**德/法/波/西/意/荷及全部欧盟国**（GDPR/DSGVO/RGPD/RODO/LOPDGDD/AVG、2–3 年法定质保、自动补建法定 `Impressum / Mentions légales / Aviso legal / Note legali / Juridische vermelding` 与 14 天法定撤回页）。
   - **按本店真实产品品类与市场路径自动适配细则**：运行 `python3 scripts/factory.py pages-draft SHOP COUNTRY --category <品类> --assortment "<基于本店真实商品品类的2-3句精准英文/当地语品牌产品定位>"`（系统会自动从 `store-facts.json` 读取该市场的 `market.<COUNTRY>.market_path`，无需手动或向员工索要 `/fr-fr` 路径；不传 `--category` 时也会自动从蓝图或商品计划推断品类），自动按 8 大品类（家居窗饰、服装鞋包、3C 数码、美妆个护、厨具餐具、宠物、户外、珠宝）定制 About Us 选品标准、退货包装/卫生细则、条款安全使用提示与品类专属选购 FAQ！
   - **严禁半句/断链残句与标点瑕疵**：不得出现结尾悬空的 `See our`、悬空冒号 `:` 或分号 `;`、缺失主语的小写字母开头残句，或直接复制 Shopify 隐私模板残留的悬空 `"contact details provided below"`；公司名带 `Inc.`/`Ltd.` 自动去双句点 `..`；免运费展示为 `Free ($0 USD)`；摘要卡片 `.sf-summary-grid` 桌面端自动均衡对齐无孤卡。
 - **各核心页面必须达到的旗舰 GMC 标准（严禁手写缩水版绕过 `pages-draft`！）**：
@@ -23,10 +23,14 @@ description: 建站助手内部的 GMC 必备政策、独立页面（About/Conta
   5. **Privacy Policy（9 章节）& Terms of Service（8 章节）**：包含完整数据控制者主体与地址电话、数据收集与用途、法律依据（EU/UK）、明确不出售个人数据声明、Cookies、数据安全与留存、**目标国专属隐私权与监管机构**、儿童隐私保护、知识产权、品类安全使用提示与国家强制消费者权利。
   6. **欧洲法定页**：面向 DE / FR / PL 及其他欧盟国家时自动补建完整的 `Legal Notice / Impressum`（含电话、地址、登记号、Shopify 托管信息与争议提示）与 14 天 `Right of Withdrawal`（含标准撤回申报要素）。
 
-## 2. 双轨同步写入 Shopify 后台
+## 2. 双轨同步写入 Shopify 后台（含原生 Contact Information 与博客治理）
 
-- **A. Shopify 内置政策（`Settings → Policies`，用于结账页 `/policies/*`）**：关闭自动模板覆盖，逐项写入 `Shipping Policy`、`Refund & Return Policy`、`Privacy Policy`、`Terms of Service`、`Contact Information`（均为对外经营主体）。
+- **A. Shopify 内置政策（`Settings → Policies`，用于结账页 `/policies/*`）**：关闭自动模板覆盖，逐项写入 `Shipping Policy`、`Refund & Return Policy`、`Privacy Policy`、`Terms of Service`、**`Contact Information`（`/policies/contact-information`，必写且绝不能留空或泄露后台注册主体！）**，欧洲站同步写入 `Legal Notice`（`/policies/legal-notice`）。
 - **B. Online Store 独立页面（`Online Store → Pages`，全部设为 Visible）**：以 HTML 源码模式（Code View）写入 `body_html`（完整保留 `<details>` 折叠标签与 `.sf-summary-grid` 摘要卡片样式！），逐一发布 `About Us`、`Contact Us`（用 `contact` 模板）、`Payment Policy`、`FAQ` 以及与内置政策正文同步的 4 个独立政策页（欧洲站加法定页）。
+- **C. 品牌博客自动交付（`Online Store → Blog posts`，系统全自动完成，无需员工写稿！）**：
+  - 按本店真实商品品类、已核实规格与**对应市场的目标语言**（如 EN / FR / DE / PL / ES / IT / NL 等），**自动撰写并发布 3–5 篇高质量原创实用博文**（主题覆盖：选购指南、尺寸/测量/搭配指南、安装或使用教程、清洁保养方法、典型场景解决方案）；
+  - 每篇博文配 1 张 **ImageGen 原创无字/无水印场景封面图**，正文自然内链到本店真实在售商品或系列，严禁虚假医疗/绝对承诺、严禁伪造评价、严禁残留中文或第三方品牌名；
+  - 将博客名称本地化（如英文 `Journal` / 法语 `Guides & Conseils` / 德语 `Ratgeber` / 波兰语 `Poradnik` / 西语 `Guías` / 意语 `Guide` / 荷语 `Gids`），并挂载到页脚 `Company & Legal` 或顶部导航，绝不留下 0 篇空博客。
 
 ## 3. 配置网站主导航与 4 列原生合规页脚（`Online Store → Navigation` + `footer_columns`）
 

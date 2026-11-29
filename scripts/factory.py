@@ -33,6 +33,7 @@ def parser():
         "research": ["shop", "input"], "source-report": ["shop", "input"], "domain": ["hostname"],
         "propose-shipping": ["origin", "market", "currency"],
         "category-profile": ["category"],
+        "product-attrs": ["category"],
         "listing-review": ["shop", "input"], "product-complete": ["shop", "input"],
         "catalog-check": ["shop"], "catalog-status": ["shop"], "goods": ["shop", "input"],
         "media-review": ["shop", "input"], "media-inspect": ["shop", "file"],
@@ -69,6 +70,12 @@ def parser():
             cmd.add_argument("--binding-id")
         if job == "reference":
             cmd.add_argument("--rights")
+        if job == "product-attrs":
+            cmd.add_argument("--title", default="")
+            cmd.add_argument("--brand", default="")
+            cmd.add_argument("--market", default="US")
+            cmd.add_argument("--sequence", type=int, default=1)
+            cmd.add_argument("--variant", default="")
     return top
 
 
@@ -111,6 +118,11 @@ def run(args):
         return rules.shipping_proposal(args.origin, args.market, args.currency)
     if args.job == "category-profile":
         return design.category_profile(args.category)
+    if args.job == "product-attrs":
+        return goods.recommend_product_attributes(
+            args.category, title=args.title, brand=args.brand,
+            market=args.market, sequence=args.sequence, variant_label=args.variant,
+        )
     store = Store(PRIVATE, args.shop)
     if args.job == "init":
         return state.initialize(store, args.primary, args.mode, args.shop_use)

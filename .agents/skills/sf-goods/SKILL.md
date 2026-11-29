@@ -12,15 +12,17 @@ description: 建站助手内部的 ImageGen 原创商品套图制作、中文源
 - **默认已获合法授权**：凡员工已在 Shopify 后台上架的商品原图，默认具备商用/改图授权或商家自有实拍（`source_kind` 默认 `merchant_photo`，`rights_status` 默认 `authorized_by_store`）。
 - **严禁向员工索要授权文件**：仅当员工明确告知某图禁图（标记 `restricted`/`revoked`）时才排除。
 
-## 1. 员工上传中文图文与含中文原图的清洗分拣协议（Chinese Source Triage）
+## 1. 员工上传源图文清洗协议（去中文 + 去其他店铺/竞品品牌 + 100% 纯净无 Logo 图）
 
-1. **文字与变体选项 100% 本土化**：
-   - 从中文标题、详情和中文参数表提取真实参数（尺寸按目标市场习惯换算英寸/厘米、材质、功率/容量/成分、包装清单）；
+1. **文字、变体与跨品牌名称 100% 清洗替换（Competitor / Legacy Brand Scrubbing）**：
+   - 从原始标题、详情、Vendor、Tags 和参数表提取真实规格（尺寸按目标市场习惯换算英寸/厘米、材质、功率/容量/成分、包装清单）；
+   - **自动识别并彻底替换其他店铺/竞品品牌名**：若员工上传的商品信息（标题、描述、Vendor、SEO、Metafields，例如源描述中残留 `Sun Zero` 等其他品牌或老店铺名）包含非当前店铺品牌名，必须将其登记入 `forbidden_brands`（代码层硬校验拦截！），在新文案中**统一替换为当前店铺的 `brand.display_name`**（或改写为合规中性工艺描述，绝不抄袭他人注册商标技术名）；
    - **同步本地化 Shopify 的 Option Name 与 Option Value**（如 `颜色/尺码/容量/遮光度` → `Color/Size/Volume/Light Control`），保持变体 ID、价格和库存不动，确保前台变体按钮绝对零中文！
-2. **含中文原图分两类精准处置**：
-   - **A 类：中文参数表 / 尺寸表 / 对比图 / 配件海报 / 售后须知图**：仅用于提取真实事实写入 `factory_details` 元字段和 `Specifications` Tab，**绝不上传为商品图，也绝不直译重画成贴满文字的廉价电商海报！**
-   - **B 类：含中文文字/角标/贴片的 SKU 实物图与场景图**：在 `goods-plan.json` 标记 `source_has_chinese_text: true`，优先选干扰字最少的原图喂给 ImageGen，Prompt **强制执行彻底去字与目标国本土化指令**：
-     > 「Strictly preserve the exact physical product geometry, material texture, accurate color tone, and real included hardware from the reference image. **COMPLETELY REMOVE and ignore ALL Chinese characters, overlaid text, badges, circular insets, watermarks, graphic borders, collages, floating hands, and cheap cutout backgrounds.** Re-photograph as a clean, flagship DTC brand photograph in a realistic target-market studio or contemporary interior/outdoor environment matching this product category. **ZERO text, ZERO Chinese characters, ZERO garbled pseudo-English letters, ZERO logos or badges anywhere in the generated image.**」
+2. **含中文/水印/其他店铺品牌名的原图精准处置（严格遵守 GMC 纯净主图规范，不加 Logo！）**：
+   - **A 类：中文参数表 / 尺寸表 / 对比图 / 配件海报 / 售后须知图**：仅用于提取真实事实写入 `factory_details` 与商品 Metafields，**绝不上传为商品图，也绝不直译重画成贴满文字的廉价电商海报！**
+   - **B 类：含中文文字、角标、水印或其他店铺品牌名的 SKU 实物图与场景图**：在 `goods-plan.json` 标记 `source_has_chinese_text: true` 或登记 `forbidden_brands`，优先选干扰最少的原图喂给 ImageGen，Prompt **强制执行彻底去字/去旧品牌/零 Logo 指令**：
+     > 「Strictly preserve the exact physical product geometry, material texture, accurate color tone, and real included hardware from the reference image. **COMPLETELY REMOVE and ignore ALL Chinese characters, third-party/legacy brand names, overlaid text, badges, circular insets, watermarks, graphic borders, collages, floating hands, and cheap cutout backgrounds.** Re-photograph as a clean, flagship DTC brand photograph in a realistic target-market studio or contemporary interior/outdoor environment matching this product category. **ZERO text, ZERO Chinese characters, ZERO third-party brand names, ZERO brand logos, ZERO watermarks or promotional overlays anywhere in the generated image.**」
+   - **GMC 纯净无 Logo 铁律**：为了 100% 规避 Google Merchant Center 的 `Promotional overlay on image` 拒审风险，**所有生成的商品图（主图、变体图、场景图、细节图）均不添加任何店铺 Logo、水印、角标或文字**（逐图核验记录 `no_third_party_brand: true` 与 `no_logo_overlay: true`）。
    - **杜绝“国内环境穿帮”**：严禁保留中国式推拉铝合金窗、国产插座、中文包装袋或国内瓷砖背景；用**纯视觉摄影语言**展示核心卖点，把文字参数留给下方的 Tab 和规格表。
 
 ## 2. 按品类定制“全店画册级统一”原创商品套图（运行 `category-profile` 确定画幅与镜头）
@@ -58,7 +60,17 @@ description: 建站助手内部的 ImageGen 原创商品套图制作、中文源
    - 公式：`[高意图搜索长尾词 + 核心卖点/场景 + 关键规格] | [Brand Name]`
    - 例：`100W 3-Port USB-C GaN Fast Charger for Laptop & Phone | BrandName`
 3. **HTML 详情（`description_html` — 适配下方 `Product Details` Tab 卡片）**：至少 3 个清晰 `<h2>` 决策章节（核心卖点、规格/材质与包装清单、品类专属使用/尺码/安装/养护指引），不与独立 `Shipping & Returns` Tab 大段重复。
-4. **按品类同步写入 `factory_details.*` 商品元字段**：对照 `category-profile` 返回的 `spec_metafields`（如服装写 `fabric / fit / dimensions / care`；3C 写 `power / compatibility / dimensions / weight / whats_in_box`；美妆写 `key_ingredients / skin_type / capacity / usage`；家居写 `dimensions / material / mounting / care`），确保产品页下方 **`Specifications` Tab** 真实饱满！
+4. **自动补齐 Shopify 商品页右侧与下方全套结构化属性（消灭 `0.0 lb`、空尺寸、空 SKU、空 Metafields！）**：
+   - 先调用 `python3 scripts/factory.py product-attrs <category> --title "<商品标题>" --brand "<店铺品牌名>" --market <主市场> --sequence <序号>` 获取自动补全方案，写入时逐项补齐员工未填的字段（绝不留空或留 `0.0`）：
+     - **右侧 Product organisation**：
+       - `Vendor`：强制统一为当前店铺 `brand.display_name`（严禁留空或残留供应商/旧店铺名）；
+       - `Type`：归一化为目标语言标准产品类型（非中文站零中文）；
+       - `Collections`：自动挂载至已规划的 2–4 个核心商品系列；
+       - `Tags`：生成干净、去杂讯、无竞品名的目标语言标签。
+     - **Category（Shopify Standard Product Taxonomy）**：核对并选准标准类目（自动辅助 Google Shopping 映射 `google_product_category`）。
+     - **Inventory → SKU**：若员工未填或填了 1688/乱码/旧店铺货号，自动生成规范唯一 SKU（如 `DOZ-WND-001-BLK`）并写入全部变体。
+     - **Shipping → Weight（重量）& Packed product size（打包尺寸 L × W × H）**：确认 `Physical product` 开启；若员工未提供尺寸或重量（例如后台默认 `0.0 lb` 或空白），**自动结合商品尺寸与同类产品行业合理区间调研补齐**（美国站 `lb / in`，欧洲/加/澳站 `kg / cm`），确保非零且符合常识。
+     - **Category metafields & Product metafields（含 `factory_details.*`）**：对照 `category-profile` 的 `spec_metafields` 与店铺已定义的 Product metafields（如 `What's Included`、`Light Control`、`Installation`、`Material`、`Dimensions`），把提取与调研核实的规格同步填满，确保前台筛选器与产品页下方 **`Specifications` Tab** 真实饱满！
 
 ## 4. 样品确认 C → 全量写入并「清理替换」旧正面主图
 

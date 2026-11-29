@@ -1499,6 +1499,36 @@ def build(store, base, blueprint):
                 layout = layout.replace("</head>", f"  {brand_include}\n  </head>", 1)
         files[layout_name] = layout
         files[asset] = (ROOT / asset).read_text(encoding="utf-8")
+
+    # 自动把品牌 Logo、浏览器 Favicon 以及高转化全局主题开关写入 config/settings_data.json，避免漏配
+    settings_path = base / "config/settings_data.json"
+    brand_assets = blueprint.get("brand_assets") or {}
+    favicon_ref = str(blueprint.get("favicon") or brand_assets.get("favicon") or "").strip()
+    logo_ref = str(blueprint.get("logo") or brand_assets.get("logo") or "").strip()
+    if not logo_ref:
+        fact_logo = str(confirmed.get("brand.logo_asset") or "").strip()
+        if fact_logo.startswith("shopify://shop_images/"):
+            logo_ref = fact_logo
+    if settings_path.is_file() and (storefront or favicon_ref or logo_ref):
+        settings_doc = shopify_json(settings_path)
+        current = settings_doc.get("current")
+        if isinstance(current, dict):
+            changed_settings = False
+            if favicon_ref:
+                current["favicon"] = favicon_ref
+                changed_settings = True
+            if logo_ref:
+                current["logo"] = logo_ref
+                changed_settings = True
+            if storefront:
+                current["cart_type"] = "drawer"
+                current["animations_reveal_on_scroll"] = False
+                current["spacing_grid_horizontal"] = 28
+                current["spacing_grid_vertical"] = 36
+                changed_settings = True
+            if changed_settings:
+                files["config/settings_data.json"] = dump(settings_doc)
+
     manifest = dict(shop_domain=store.shop, facts_version=blueprint["facts_version"],
                     base_version=theme_info.get("theme_version"), files=list(files), purpose="unpublished_dawn")
     manifest["blueprint_sha256"] = sha256(dump(blueprint).encode()).hexdigest()
@@ -2216,6 +2246,12 @@ def build_discovery(base, options, confirmed=None, visual_system=None, collectio
             raise ValueError(f"{name} 模板需要一个当前启用的 Dawn 商品网格")
         grid_settings = grid[0].setdefault("settings", {})
         grid_settings.update(options)
+        if name == "search":
+            grid_settings["show_secondary_image"] = True
+            grid_settings["enable_filtering"] = True
+            grid_settings["enable_sorting"] = True
+            grid_settings.setdefault("padding_top", 44)
+            grid_settings.setdefault("padding_bottom", 60)
         if name == "collection":
             grid_settings["show_secondary_image"] = True
             grid_settings.setdefault("padding_top", 44)
@@ -2230,4 +2266,29 @@ def build_discovery(base, options, confirmed=None, visual_system=None, collectio
                     page["sections"]["sf_collection_hero"] = hero_sec
                     page["order"].insert(0, "sf_collection_hero")
         files[path] = dump(page)
+
+    if storefront:
+        # 补齐 Dawn 辅助原生模板（cart / 404 / blog / article）的洁净白底与舒展排版，消除裸奔默认页
+        for aux_name in ("cart", "404", "blog", "article"):
+            aux_path = base / f"templates/{aux_name}.json"
+            if not aux_path.is_file():
+                continue
+            aux_page = shopify_json(aux_path)
+            changed = False
+            for sec in aux_page.get("sections", {}).values():
+                sec_type = sec.get("type", "")
+                sec_settings = sec.setdefault("settings", {})
+                if sec_type in {"main-cart-items", "main-cart-footer", "main-blog", "main-article"}:
+                    if "color_scheme" in sec_settings or sec_type in {"main-cart-items", "main-cart-footer"}:
+                        sec_settings["color_scheme"] = "scheme-1"
+                    sec_settings["padding_top"] = max(int(sec_settings.get("padding_top", 36) or 36), 40)
+                    sec_settings["padding_bottom"] = max(int(sec_settings.get("padding_bottom", 36) or 36), 52)
+                    if sec_type == "main-blog":
+                        sec_settings["show_image"] = True
+                        sec_settings["image_height"] = "medium"
+                        sec_settings["show_date"] = True
+                        sec_settings["show_author"] = False
+                    changed = True
+            if changed:
+                files[f"templates/{aux_name}.json"] = dump(aux_page)
     return files

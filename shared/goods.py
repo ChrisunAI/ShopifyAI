@@ -10,13 +10,106 @@ VIEWS = {"front": "main", "side": "angle", "back": "angle", "detail": "detail",
 SOURCE_KINDS = {"merchant_photo", "supplier_photo", "shopify_uploaded", "ai", "unknown", "restricted"}
 CHECKS = {"shape", "color", "details", "quantity", "view", "crop"}
 LIVE_EXTRA_CHECKS = {"no_foreign_text", "no_watermark"}
-QUALITY_OPTIONAL_CHECKS = {"no_garbled_text", "target_market_localized", "consistent_studio_style"}
+QUALITY_OPTIONAL_CHECKS = {
+    "no_garbled_text", "target_market_localized", "consistent_studio_style",
+    "no_third_party_brand", "no_logo_overlay",
+}
 OPERATIONS = {"original", "crop", "background", "composite"}
 IPTC_FIELD = "{http://iptc.org/std/Iptc4xmpExt/2008-02-29/}DigitalSourceType"
 AI_TYPES = {"trainedAlgorithmicMedia", "compositeSynthetic", "compositeWithTrainedAlgorithmicMedia"}
 CJK_PATTERN = re.compile(r"[\u4e00-\u9fff\u3400-\u4dbf]")
 TEMP_FILENAME = re.compile(r"(?:^|[-_])test(?:[-_.]|$)", re.I)
 TITLE_NOISE = re.compile(r"(?:【|】|\||1688|跨境专供|包邮|爆款|新品首发|\bSKU\s*:)", re.I)
+DIRTY_SKU = re.compile(r"(?:1688|taobao|tmall|test|demo|sku\s*:|[\u4e00-\u9fff])", re.I)
+IMPERIAL_MARKETS = {"US"}
+
+# 基于跨境主流品类的同类商品打包重量与尺寸合理调研参考区间（单位：lb / in，公制市场自动换算 kg / cm）
+CATEGORY_PRODUCT_DEFAULTS = {
+    "window-coverings": {
+        "code": "WND", "product_type": "Window Shades",
+        "taxonomy": "Home & Garden > Decor > Window Treatments > Window Shades",
+        "weight_lb": 1.35, "packed_in": (11.5, 9.0, 2.5),
+        "default_tags": ["Window Shades", "Blackout", "Home Decor", "Easy Install"],
+        "metafields": ["What's Included", "Light Control", "Installation", "Material", "Dimensions"],
+    },
+    "home": {
+        "code": "HOM", "product_type": "Home Decor",
+        "taxonomy": "Home & Garden > Decor",
+        "weight_lb": 1.5, "packed_in": (12.0, 9.5, 3.0),
+        "default_tags": ["Home Decor", "Living Essentials", "Everyday Home"],
+        "metafields": ["What's Included", "Material", "Dimensions", "Care Instructions"],
+    },
+    "apparel": {
+        "code": "APP", "product_type": "Apparel",
+        "taxonomy": "Apparel & Accessories > Clothing",
+        "weight_lb": 0.65, "packed_in": (11.0, 9.0, 1.5),
+        "default_tags": ["Apparel", "Everyday Wear", "Wardrobe Essentials"],
+        "metafields": ["Fabric", "Fit", "Dimensions", "Care Instructions"],
+    },
+    "beauty": {
+        "code": "BTY", "product_type": "Skincare",
+        "taxonomy": "Health & Beauty > Personal Care > Cosmetics > Skin Care",
+        "weight_lb": 0.35, "packed_in": (5.5, 3.0, 2.5),
+        "default_tags": ["Skincare", "Daily Routine", "Personal Care"],
+        "metafields": ["Key Ingredients", "Skin Type", "Volume", "How to Use"],
+    },
+    "electronics": {
+        "code": "ELC", "product_type": "Electronics Accessories",
+        "taxonomy": "Electronics > Electronics Accessories",
+        "weight_lb": 0.55, "packed_in": (6.5, 4.5, 2.0),
+        "default_tags": ["Electronics", "Tech Accessories", "Everyday Carry"],
+        "metafields": ["What's Included", "Power Output", "Compatibility", "Dimensions", "Weight"],
+    },
+    "kitchen": {
+        "code": "KTC", "product_type": "Kitchen & Dining",
+        "taxonomy": "Home & Garden > Kitchen & Dining",
+        "weight_lb": 2.2, "packed_in": (13.0, 11.0, 4.0),
+        "default_tags": ["Kitchen", "Cookware", "Dining Essentials"],
+        "metafields": ["What's Included", "Material", "Dimensions", "Care Instructions"],
+    },
+    "pet": {
+        "code": "PET", "product_type": "Pet Supplies",
+        "taxonomy": "Animals & Pet Supplies > Pet Supplies",
+        "weight_lb": 0.8, "packed_in": (9.5, 7.5, 2.5),
+        "default_tags": ["Pet Supplies", "Daily Walk", "Pet Comfort"],
+        "metafields": ["What's Included", "Material", "Dimensions", "Care Instructions"],
+    },
+    "outdoor": {
+        "code": "OUT", "product_type": "Outdoor Gear",
+        "taxonomy": "Sporting Goods > Outdoor Recreation",
+        "weight_lb": 1.8, "packed_in": (12.5, 8.5, 4.0),
+        "default_tags": ["Outdoor Gear", "Travel", "Durable"],
+        "metafields": ["What's Included", "Material", "Dimensions", "Weather Resistance"],
+    },
+    "jewelry": {
+        "code": "JWL", "product_type": "Jewelry",
+        "taxonomy": "Apparel & Accessories > Jewelry",
+        "weight_lb": 0.15, "packed_in": (4.0, 4.0, 1.5),
+        "default_tags": ["Jewelry", "Everyday Fine", "Gift Ready"],
+        "metafields": ["Material", "Finish", "Dimensions", "Care Instructions"],
+    },
+    "accessories": {
+        "code": "ACC", "product_type": "Accessories",
+        "taxonomy": "Apparel & Accessories > Clothing Accessories",
+        "weight_lb": 0.45, "packed_in": (8.5, 6.5, 2.0),
+        "default_tags": ["Accessories", "Everyday Carry"],
+        "metafields": ["What's Included", "Material", "Dimensions", "Care Instructions"],
+    },
+    "baby": {
+        "code": "BBY", "product_type": "Baby Essentials",
+        "taxonomy": "Baby & Toddler > Baby Essentials",
+        "weight_lb": 0.9, "packed_in": (10.0, 8.0, 2.5),
+        "default_tags": ["Baby Essentials", "Nursery", "Gentle Care"],
+        "metafields": ["What's Included", "Material", "Dimensions", "Care Instructions"],
+    },
+    "fitness": {
+        "code": "FIT", "product_type": "Fitness Equipment",
+        "taxonomy": "Sporting Goods > Exercise & Fitness",
+        "weight_lb": 2.4, "packed_in": (13.5, 8.0, 4.5),
+        "default_tags": ["Fitness", "Home Workout", "Training"],
+        "metafields": ["What's Included", "Material", "Dimensions", "Weight"],
+    },
+}
 STOREFRONT_TITLE_MAX_LATIN = 58
 STOREFRONT_TITLE_MAX_CJK = 28
 SEO_TITLE_MAX_LATIN = 75
@@ -44,6 +137,154 @@ AMAZON_HOSTS = {"amazon.com", "amazon.ca", "amazon.com.mx", "amazon.com.br", "am
                 "amazon.de", "amazon.fr", "amazon.it", "amazon.es", "amazon.nl", "amazon.se",
                 "amazon.pl", "amazon.com.be", "amazon.ie", "amazon.co.jp", "amazon.com.au",
                 "amazon.in", "amazon.sg", "amazon.ae", "amazon.sa", "amazon.com.tr", "amazon.co.za"}
+
+
+def _alnum_code(text, length=3, fallback="PRD"):
+    cleaned = re.sub(r"[^A-Za-z0-9]", "", str(text or "")).upper()
+    return (cleaned[:length] or fallback).ljust(length, "X")[:length]
+
+
+def find_forbidden_brands(text, forbidden_brands, allowed_brand=""):
+    """Detect residual competitor or legacy store brand names in product copy."""
+    if not text or not forbidden_brands:
+        return []
+    allowed_norm = str(allowed_brand or "").strip().casefold()
+    hits = []
+    for raw in forbidden_brands:
+        term = str(raw or "").strip()
+        if len(term) < 2 or term.casefold() == allowed_norm:
+            continue
+        pattern = re.compile(r"(?<!\w)" + re.escape(term) + r"(?!\w)", re.I)
+        if pattern.search(text):
+            hits.append(term)
+    return hits
+
+
+def scrub_brand_names(text, brand_name, forbidden_brands):
+    """Replace competitor or legacy store brand names with the active store brand."""
+    result = str(text or "")
+    target = str(brand_name or "").strip()
+    if not result or not target or not forbidden_brands:
+        return result
+    target_norm = target.casefold()
+    # Replace longest terms first to avoid partial overlap
+    ordered = sorted({str(b or "").strip() for b in forbidden_brands if len(str(b or "").strip()) >= 2},
+                     key=len, reverse=True)
+    for term in ordered:
+        if term.casefold() == target_norm:
+            continue
+        pattern = re.compile(r"(?<!\w)" + re.escape(term) + r"(?!\w)", re.I)
+        result = pattern.sub(target, result)
+    return result
+
+
+def recommend_product_attributes(category, title="", brand="", market="US", existing=None, sequence=1, variant_label=""):
+    """Fill missing Shopify right-side Product organisation, SKU, Shipping weight/packed size, and metafield plan.
+
+    Uses category-researched baseline weight & packed dimensions when merchant did not supply them,
+    converting units automatically for US (lb/in) vs metric markets (kg/cm).
+    """
+    existing = dict(existing or {})
+    cat_key = str(category or "home").strip().lower()
+    profile = CATEGORY_PRODUCT_DEFAULTS.get(cat_key, CATEGORY_PRODUCT_DEFAULTS["home"])
+    market_code = str(market or "US").strip().upper()
+    imperial = market_code in IMPERIAL_MARKETS
+
+    # Scale weight slightly when large panel dimensions appear in title (e.g. 50" x 78")
+    weight_lb = profile["weight_lb"]
+    length_in, width_in, height_in = profile["packed_in"]
+    dim_match = re.search(r"(\d+(?:\.\d+)?)\s*(?:\"|in|inch|cm)?\s*[x×]\s*(\d+(?:\.\d+)?)", str(title or ""), re.I)
+    if dim_match and cat_key in {"window-coverings", "home"}:
+        area = float(dim_match.group(1)) * float(dim_match.group(2))
+        if area >= 3000:
+            weight_lb = round(weight_lb * 1.25, 2)
+            height_in = round(height_in + 0.5, 1)
+
+    estimated_fields = []
+
+    raw_weight = existing.get("weight")
+    try:
+        has_weight = raw_weight is not None and float(raw_weight) > 0
+    except (TypeError, ValueError):
+        has_weight = False
+    if has_weight:
+        weight = round(float(raw_weight), 2)
+        weight_unit = str(existing.get("weight_unit") or ("lb" if imperial else "kg")).lower()
+    else:
+        weight = round(weight_lb, 2) if imperial else round(weight_lb * 0.4536, 2)
+        weight_unit = "lb" if imperial else "kg"
+        estimated_fields.append("weight")
+
+    raw_dims = existing.get("packed_dimensions")
+    has_dims = (
+        isinstance(raw_dims, dict)
+        and all(isinstance(raw_dims.get(k), (int, float)) and float(raw_dims.get(k)) > 0 for k in ("length", "width", "height"))
+    )
+    if has_dims:
+        packed_dimensions = {
+            "length": round(float(raw_dims["length"]), 1),
+            "width": round(float(raw_dims["width"]), 1),
+            "height": round(float(raw_dims["height"]), 1),
+            "unit": str(raw_dims.get("unit") or ("in" if imperial else "cm")).lower(),
+        }
+    else:
+        factor = 1.0 if imperial else 2.54
+        packed_dimensions = {
+            "length": round(length_in * factor, 1),
+            "width": round(width_in * factor, 1),
+            "height": round(height_in * factor, 1),
+            "unit": "in" if imperial else "cm",
+        }
+        estimated_fields.append("packed_dimensions")
+
+    raw_sku = str(existing.get("sku") or "").strip()
+    if raw_sku and not DIRTY_SKU.search(raw_sku):
+        sku = raw_sku
+    else:
+        brand_code = _alnum_code(brand, 3, "BRD")
+        cat_code = profile["code"]
+        seq_str = f"{max(1, int(sequence)):03d}"
+        var_suffix = f"-{_alnum_code(variant_label, 3, 'STD')}" if str(variant_label or "").strip() else ""
+        sku = f"{brand_code}-{cat_code}-{seq_str}{var_suffix}"
+        estimated_fields.append("sku")
+
+    vendor = str(brand or "").strip() or str(existing.get("vendor") or "").strip()
+    product_type = str(existing.get("product_type") or "").strip()
+    if not product_type or CJK_PATTERN.search(product_type):
+        product_type = profile["product_type"]
+        estimated_fields.append("product_type")
+
+    raw_tags = existing.get("tags") or []
+    if isinstance(raw_tags, str):
+        raw_tags = [t.strip() for t in raw_tags.split(",") if t.strip()]
+    clean_tags = [t for t in raw_tags if isinstance(t, str) and t.strip() and not CJK_PATTERN.search(t)]
+    if not clean_tags:
+        clean_tags = list(profile["default_tags"])
+        estimated_fields.append("tags")
+
+    product_category = str(existing.get("product_category") or "").strip() or profile["taxonomy"]
+    if not existing.get("product_category"):
+        estimated_fields.append("product_category")
+
+    return {
+        "category": cat_key,
+        "market": market_code,
+        "vendor": vendor,
+        "product_type": product_type,
+        "product_category": product_category,
+        "tags": clean_tags,
+        "sku": sku,
+        "requires_shipping": True,
+        "weight": weight,
+        "weight_unit": weight_unit,
+        "packed_dimensions": packed_dimensions,
+        "recommended_metafields": list(profile["metafields"]),
+        "estimated_fields": estimated_fields,
+        "estimation_note": (
+            "已按同类产品合理区间自动补齐缺省属性（非零重量/打包尺寸/规范SKU/右侧归类），写入前请确认无明显偏离。"
+            if estimated_fields else "商品已有完整非零重量、打包尺寸与规范 SKU。"
+        ),
+    }
 
 
 def shot_briefs(product):
@@ -201,6 +442,8 @@ def catalog(store, payload):
                 source["rights_sha256"] = fingerprint(store, source["rights_evidence"])
             sources.append(source)
         result.update(product_id=product_id, variant_ids=variants, sources=sources,
+                      source_vendor=str(product.get("source_vendor") or "").strip(),
+                      forbidden_brands=[str(b).strip() for b in product.get("forbidden_brands", []) if str(b).strip()],
                       rights_pending=[s["file"] for s in sources if s["source_kind"] == "restricted" or s.get("rights_status") == "revoked"])
         products.append(result)
     output = dict(shop_domain=store.shop, facts_version=version, products=products)
@@ -295,9 +538,48 @@ def review_media(store, payload):
 
 
 def safe_patch(store, target, before, proposal):
-    allowed = {"title", "description_html", "media", "replace_media", "seo_title", "seo_description", "alt_text", "translations"}
+    allowed = {
+        "title", "description_html", "media", "replace_media", "seo_title", "seo_description",
+        "alt_text", "translations",
+        # 图一右侧 Product organisation、Inventory(SKU)、Shipping(重量/打包尺寸) 与 Metafields 结构化补全字段
+        "vendor", "product_type", "collections", "tags", "product_category",
+        "sku", "weight", "weight_unit", "packed_dimensions", "requires_shipping",
+        "metafields", "category_metafields",
+    }
     if proposal.keys() - allowed:
-        raise ValueError("商品方案只能改变展示字段")
+        raise ValueError("商品方案只能改变展示及结构化合规属性字段")
+    facts = store.read("store-facts.json")["fields"]
+    brand_name = str(facts.get("brand.display_name", {}).get("value") or "").strip()
+    if "vendor" in proposal:
+        proposed_vendor = str(proposal["vendor"] or "").strip()
+        if not proposed_vendor:
+            raise ValueError("商品 Vendor 不能为空，请统一填写当前店铺品牌名")
+        if brand_name and proposed_vendor.casefold() != brand_name.casefold():
+            raise ValueError(f"商品 Vendor（{proposed_vendor}）必须与当前店铺品牌名（{brand_name}）一致，严禁保留供应商或旧店铺品牌名")
+    if "weight" in proposal:
+        try:
+            weight_val = float(proposal["weight"])
+        except (TypeError, ValueError) as exc:
+            raise ValueError("商品重量必须为大于 0 的数字") from exc
+        if weight_val <= 0:
+            raise ValueError("商品重量不可为 0，请按同类产品调研区间填写合理非零重量")
+    if "weight_unit" in proposal and str(proposal["weight_unit"]).lower() not in {"lb", "oz", "kg", "g"}:
+        raise ValueError("商品重量单位无效，仅支持 lb/oz/kg/g")
+    if "packed_dimensions" in proposal:
+        dims = proposal["packed_dimensions"]
+        if (not isinstance(dims, dict)
+                or any(not isinstance(dims.get(k), (int, float)) or float(dims.get(k)) <= 0 for k in ("length", "width", "height"))
+                or str(dims.get("unit", "")).lower() not in {"in", "cm"}):
+            raise ValueError("打包尺寸需提供大于 0 的 length/width/height 及有效单位（in 或 cm）")
+    if "sku" in proposal:
+        sku_val = str(proposal["sku"] or "").strip()
+        if not sku_val or DIRTY_SKU.search(sku_val):
+            raise ValueError(f"商品 SKU 无效或含供应商/中文杂讯：{sku_val}")
+    if "tags" in proposal and isinstance(proposal["tags"], list):
+        if any(CJK_PATTERN.search(str(t)) for t in proposal["tags"]):
+            raise ValueError("外贸站商品 Tags 不可残留中文")
+    if "product_type" in proposal and CJK_PATTERN.search(str(proposal["product_type"] or "")):
+        raise ValueError("外贸站商品 Type 不可残留中文")
     if store.read("run-state.json")["mode"] == "live":
         sample = require_product_sample(store, target)
         if any(proposal[key] != sample["listing"][key] for key in LISTING_FIELDS if key in proposal):
@@ -414,12 +696,23 @@ def listing_record(store, payload):
             not unescape(re.sub(r"<[^>]+>", "", v)).strip() for v in listing.values()):
         raise ValueError("需要完整的商品标题、HTML 详情、SEO 标题和 SEO 描述")
     non_zh = not str(payload["language"]).lower().startswith("zh")
+    brand_name = str(facts.get("brand.display_name", {}).get("value") or "").strip()
+    forbidden_brands = list(product.get("forbidden_brands") or []) + list(payload.get("forbidden_brands") or [])
+    source_vendor = str(product.get("source_vendor") or "").strip()
+    if source_vendor and brand_name and source_vendor.casefold() != brand_name.casefold():
+        forbidden_brands.append(source_vendor)
     for key, text in listing.items():
         visible = unescape(re.sub(r"<[^>]+>", " ", text))
         if qa.PLACEHOLDERS.search(visible):
             raise ValueError(f"{key} 含模板占位文字，请替换为真实本地化文案")
         if non_zh and CJK_PATTERN.search(visible):
             raise ValueError(f"{key} 为非中文市场文案，禁止残留中文字符")
+        leaked = find_forbidden_brands(visible, forbidden_brands, allowed_brand=brand_name)
+        if leaked:
+            raise ValueError(
+                f"{key} 残留其他店铺或竞品品牌名（{', '.join(leaked)}），"
+                f"请用当前店铺品牌名（{brand_name or '本店品牌'}）或中性工艺表述彻底替换"
+            )
     # 双标题规范：站内展示标题简短聚焦（品类 + 核心尺寸，确保桌面/手机 1-2 行清爽不杂乱）；SEO 标题面向搜索关键词
     clean_title = " ".join(listing["title"].split())
     clean_seo_title = " ".join(listing["seo_title"].split())
@@ -460,6 +753,8 @@ def listing_record(store, payload):
     record = dict(shop_domain=store.shop, facts_version=version, product_id=product["product_id"],
                 market=payload["market"], language=payload["language"], listing=listing, field_evidence=checks,
                 evidence_hashes=evidence_hashes, all_claims_checked=True, catalog_hash=product_hash(product))
+    if payload.get("forbidden_brands"):
+        record["forbidden_brands"] = list(payload["forbidden_brands"])
     if live or "benchmark" in payload:
         record["benchmark"] = listing_benchmark(store, payload.get("benchmark"))
         sections = re.findall(r"<h[23]\b[^>]*>(.*?)</h[23]>", listing["description_html"], re.I | re.S)
