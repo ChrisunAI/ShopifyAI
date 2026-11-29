@@ -237,6 +237,17 @@ class V9FullWorkflowAndProductEnrichmentTest(unittest.TestCase):
             self.assertEqual(patched["current"]["logo"], "shopify://shop_images/dozeveil-logo.png")
             self.assertEqual(patched["current"]["cart_type"], "page")  # storefront not enabled in minimal blueprint
 
+    def test_mobile_first_responsive_css_and_scroll_height_guard(self):
+        sections_css = (ROOT / "templates/dawn/assets/sf-sections.css").read_text(encoding="utf-8")
+        policy_css = (ROOT / "templates/dawn/assets/sf-policy.css").read_text(encoding="utf-8")
+        browser_js = (ROOT / "scripts/browser.mjs").read_text(encoding="utf-8")
+        self.assertIn("scroll-snap-type: x mandatory", sections_css)
+        self.assertIn("min-height: clamp(44rem, 68svh, 52rem)", sections_css)
+        self.assertIn("grid-template-columns: repeat(2, minmax(0, 1fr))", sections_css)
+        self.assertIn("grid-template-columns: repeat(2, minmax(0, 1fr))", policy_css)
+        self.assertIn("flex-wrap: nowrap", policy_css)
+        self.assertIn("metrics.scrollHeight > 7600", browser_js)
+
 
 if __name__ == "__main__":
     unittest.main()

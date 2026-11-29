@@ -441,8 +441,9 @@ export async function auditStorefront(browser, baseUrl, output, { pages = DEFAUL
         }
         const robotsMeta = (document.querySelector('meta[name="robots"]')?.getAttribute('content') || '').trim();
         const canonicalHref = (document.querySelector('link[rel="canonical"]')?.getAttribute('href') || '').trim();
+        const scrollHeight = Math.round(document.documentElement.scrollHeight || 0);
         return {
-          overflow, hasCjk, text, brokenImgs, deadHashLinks, hasFavicon,
+          overflow, scrollHeight, hasCjk, text, brokenImgs, deadHashLinks, hasFavicon,
           robotsMeta, canonicalHref,
           footerHasContactInBlocks, contactOutsideFooter, footerPoweredBy, paymentIcons, footerFontMismatch,
           fontVarBroken, lookbookTopOverlay, lookbookHasHole, singularPluralBug, duplicateSectionImages,
@@ -535,6 +536,13 @@ export async function auditStorefront(browser, baseUrl, output, { pages = DEFAUL
         results.issues.push({ severity: 'P1', area: `home-${width}`, reason: `${homeMarketEval.market_mismatch_reason}（实际打开：${actualHomeUrl}），已标为「未验证」` });
       }
       if (metrics.overflow) results.issues.push({ severity: 'P1', area: `home-${width}`, reason: '存在横向溢出' });
+      if (width === 390 && !isPasswordGate && metrics.scrollHeight > 7600) {
+        results.issues.push({
+          severity: 'P2',
+          area: 'home-390',
+          reason: `手机端首页纵向过长（${metrics.scrollHeight}px，超 9 屏），请确认品类/卖点/对比/Lookbook 已启用移动端 2 列或横向滑动布局`,
+        });
+      }
       if (metrics.brokenImgs.length) results.issues.push({ severity: 'P1', area: `home-${width}`, reason: `存在破图 (${metrics.brokenImgs.length})` });
       if (!allowCjk && metrics.hasCjk) results.issues.push({ severity: 'P1', area: `home-${width}`, reason: '非中文站点首页检测到中文残留字符' });
       if (placeholderMatch) results.issues.push({ severity: 'P1', area: `home-${width}`, reason: `发现模板占位词或默认残留：${placeholderMatch[0]}` });

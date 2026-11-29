@@ -2177,14 +2177,42 @@ footer.footer .copyright__content a {{
 }}
 
 @media screen and (max-width: 749px) {{
-  .sf-story {{ padding-block: 4.2rem; }}
+  .sf-story {{ padding-block: 3.6rem; }}
   .product-grid,
   .collection .product-grid {{
-    column-gap: 1.4rem;
-    row-gap: 2.6rem;
+    column-gap: 1.2rem;
+    row-gap: 2.2rem;
   }}
   .product__title h1 {{
-    font-size: 2.3rem;
+    font-size: 2.2rem;
+    line-height: 1.22;
+  }}
+  /* 移动端页脚优化：经营主体通栏 + 下方导航列 2 列紧凑并排，避免超长页脚不断下滑 */
+  .footer__blocks-wrapper.grid {{
+    display: grid !important;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 2.4rem 1.8rem;
+  }}
+  .footer__blocks-wrapper.grid > .footer-block:first-child {{
+    grid-column: 1 / -1;
+    padding-bottom: 1.6rem;
+    border-bottom: 1px solid color-mix(in srgb, currentColor 14%, transparent);
+  }}
+  .footer__blocks-wrapper .footer-block {{
+    width: 100% !important;
+    max-width: 100% !important;
+    margin: 0 !important;
+  }}
+  .footer-block__details-content .list-menu__item--link {{
+    min-height: 3.8rem;
+    display: inline-flex;
+    align-items: center;
+  }}
+  /* 移动端阅读舒适度与防长词撑破 */
+  .rte, .shopify-policy__body {{
+    font-size: 1.52rem;
+    line-height: 1.68;
+    overflow-wrap: anywhere;
   }}
 }}
 """

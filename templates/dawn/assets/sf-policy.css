@@ -375,16 +375,43 @@ main[data-template="page.contact"],
 
 @media screen and (max-width: 640px) {
   .sf-faq-item {
-    padding: 0 1.6rem;
+    padding: 0 1.4rem;
   }
   .sf-entity-grid {
     grid-template-columns: minmax(0, 1fr);
-    gap: 1.4rem;
+    gap: 1.2rem;
   }
+  /* 手机端顶部摘要卡保持 2 列紧凑网格（不再 4 张大卡片竖堆占满整屏） */
   .sf-summary-grid,
   .sf-summary-grid:has(> .sf-summary-card:nth-child(4):last-child),
   .sf-summary-grid:has(> .sf-summary-card:nth-child(3):last-child),
   .sf-summary-grid:has(> .sf-summary-card:nth-child(2):last-child) {
-    grid-template-columns: minmax(0, 1fr);
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 1rem;
+  }
+  .sf-summary-card {
+    padding: 1.2rem 1.3rem;
+  }
+  .sf-summary-card dt {
+    font-size: 1.12rem;
+  }
+  .sf-summary-card dd {
+    font-size: 1.36rem;
+    line-height: 1.38;
+    overflow-wrap: anywhere;
+  }
+  .sf-related-links ul {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+    padding-bottom: 0.4rem !important;
+  }
+  .sf-related-links ul::-webkit-scrollbar {
+    display: none;
+  }
+  .sf-related-links a {
+    white-space: nowrap;
+    min-height: 4.4rem;
   }
 }

@@ -1670,33 +1670,126 @@
 }
 
 @media screen and (max-width: 749px) {
-  .sf-cat-grid__list,
-  .sf-cat-grid__list--cols-2,
-  .sf-cat-grid__list--cols-4,
-  .sf-features__grid,
-  .sf-features__grid--cols-4 {
-    grid-template-columns: minmax(0, 1fr);
+  /* 1. 移动端全局模块纵向节奏收紧：保留高级呼吸感，杜绝无意义的长距离空白下滑 */
+  .sf-cat-grid,
+  .sf-features,
+  .sf-compare,
+  .sf-lookbook,
+  .sf-faq-guide,
+  .sf-newsletter,
+  .sf-pdp-tabs,
+  .sf-collection-hero {
+    padding-block: clamp(3.2rem, 8vw, 4.4rem);
   }
 
+  /* 2. 品类视觉入口：手机端改为 2 列紧凑画廊网格（高度直降 55%，一屏看全 4 个分类） */
+  .sf-cat-grid__list,
+  .sf-cat-grid__list--cols-2,
+  .sf-cat-grid__list--cols-4 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 1.2rem;
+  }
+
+  .sf-cat-tile__bottom {
+    padding: 1.4rem 1.2rem;
+  }
+
+  .sf-cat-tile__title {
+    font-size: 1.65rem;
+  }
+
+  .sf-cat-tile__sub {
+    display: none;
+  }
+
+  /* 3. 核心卖点矩阵 & 选购对比卡：手机端改为原生横向滑动卡片轨（Peek 露出下一张边角，拇指左滑直达） */
+  .sf-features__grid,
+  .sf-features__grid--cols-4,
+  .sf-compare__grid {
+    display: flex;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scroll-snap-type: x mandatory;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+    gap: 1.4rem;
+    padding-bottom: 0.8rem;
+  }
+
+  .sf-features__grid::-webkit-scrollbar,
+  .sf-compare__grid::-webkit-scrollbar,
+  .sf-lookbook__mosaic::-webkit-scrollbar,
+  .sf-collection-pills::-webkit-scrollbar,
+  .sf-pdp-tabs__nav::-webkit-scrollbar {
+    display: none;
+  }
+
+  .sf-features__grid > *,
+  .sf-features__grid--cols-4 > * {
+    flex: 0 0 76vw;
+    max-width: 29rem;
+    scroll-snap-align: start;
+  }
+
+  .sf-compare__grid > .sf-compare__card {
+    flex: 0 0 82vw;
+    max-width: 32rem;
+    scroll-snap-align: start;
+  }
+
+  /* 4. Lookbook 生活方式画廊：手机端改为横向沉浸式滑动画廊（从 2000px 竖堆骤降至半屏高度） */
   .sf-lookbook__mosaic,
   .sf-lookbook__mosaic--count-4,
   .sf-lookbook__mosaic--count-5 {
-    grid-template-columns: minmax(0, 1fr);
-    grid-auto-rows: minmax(26rem, 72vw);
+    display: flex;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scroll-snap-type: x mandatory;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+    gap: 1.2rem;
+    padding-bottom: 0.8rem;
   }
 
+  .sf-lookbook__tile,
   .sf-lookbook__tile--lead,
   .sf-lookbook__mosaic--count-4 .sf-lookbook__tile--lead,
   .sf-lookbook__mosaic--count-4 .sf-lookbook__tile:nth-child(4),
   .sf-lookbook__mosaic--count-5 .sf-lookbook__tile--lead,
   .sf-lookbook__mosaic--count-6 .sf-lookbook__tile--lead {
-    grid-column: span 1;
-    grid-row: span 1;
+    flex: 0 0 76vw;
+    max-width: 30rem;
+    height: 32rem;
+    grid-column: auto;
+    grid-row: auto;
+    scroll-snap-align: start;
+  }
+
+  /* 5. 分类页快捷胶囊 & 商品页 Tabs：单行横向滑动，不折行挤占首屏，且保证 >=44px 触控热区 */
+  .sf-collection-pills,
+  .sf-pdp-tabs__nav {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+    gap: 0.8rem;
+    padding-bottom: 0.8rem;
+  }
+
+  .sf-collection-pill,
+  .sf-pdp-tabs__btn {
+    flex: 0 0 auto;
+    white-space: nowrap;
+    min-height: 4.4rem;
+    padding: 0.8rem 1.5rem;
+    font-size: 1.38rem;
   }
 
   .sf-newsletter__submit {
     width: 100%;
+    min-height: 4.6rem;
   }
+
   .sf-hero--split,
   .sf-faq-guide__inner {
     grid-template-columns: minmax(0, 1fr);
@@ -1707,7 +1800,7 @@
   }
 
   .sf-hero--split .sf-hero__content {
-    padding: 4rem 2rem;
+    padding: 3.2rem 1.8rem;
   }
 
   .sf-hero__media {
@@ -1715,8 +1808,9 @@
     aspect-ratio: 4 / 3;
   }
 
+  /* 6. Hero 首屏高度精准适配 390x844 与 375x667，确保标题 + 副文案 + CTA 一屏完整可见 */
   .sf-hero--full {
-    min-height: 54rem;
+    min-height: clamp(44rem, 68svh, 52rem);
     align-items: flex-end;
   }
 
@@ -1735,34 +1829,62 @@
   }
 
   .sf-hero--full .sf-hero__inner {
-    padding-block: 4.4rem 3.6rem;
+    padding-block: 3.4rem 2.8rem;
   }
 
   .sf-hero__trust {
-    gap: 0.8rem 1.4rem;
+    gap: 0.6rem 1.2rem;
+  }
+
+  /* 7. 信任保障条：手机端改为 2x2 精致微格（告别 4 行竖堆） */
+  .sf-value-bar__grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
   .sf-value-bar__item {
+    flex-direction: column;
+    align-items: flex-start;
     justify-content: flex-start;
-    min-height: 6.6rem;
-    padding: 1.4rem 1.6rem;
+    min-height: 0;
+    padding: 1.4rem 1.2rem;
+    gap: 0.8rem;
   }
 
   .sf-value-bar__item + .sf-value-bar__item {
     border-inline-start: none;
+    border-top: none;
+  }
+
+  .sf-value-bar__item:nth-child(even) {
+    border-inline-start: 1px solid color-mix(in srgb, currentColor 10%, transparent);
+  }
+
+  .sf-value-bar__item:nth-child(n + 3) {
     border-top: 1px solid color-mix(in srgb, currentColor 10%, transparent);
   }
 
+  .sf-value-bar__icon {
+    width: 3.2rem;
+    height: 3.2rem;
+  }
+
+  .sf-value-bar__label {
+    font-size: 1.32rem;
+    line-height: 1.3;
+  }
+
+  .sf-value-bar__sub {
+    font-size: 1.18rem;
+    line-height: 1.35;
+  }
+
   .sf-pdp-tabs__card {
-    padding: 2rem 1.8rem;
+    padding: 2rem 1.6rem;
   }
 
-  .sf-pdp-tabs__nav {
-    gap: 0.6rem;
-  }
-
-  .sf-pdp-tabs__btn {
-    padding: 0.8rem 1.35rem;
-    font-size: 1.36rem;
+  .sf-pdp-specs,
+  .sf-pdp-policy-cards {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 1.2rem;
   }
 }
