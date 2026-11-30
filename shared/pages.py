@@ -554,9 +554,19 @@ def build_navigation_plan(output, required, market_path, language="en"):
         "it": ("Home", "Tutti i prodotti"),
         "nl": ("Home", "Alle producten"),
     }.get(lang, ("Home", "Shop All"))
+    blog_label = {
+        "fr": "Guides & Conseils",
+        "de": "Ratgeber",
+        "pl": "Poradnik",
+        "es": "Guías",
+        "it": "Guide",
+        "nl": "Gids",
+    }.get(lang, "Blog")
+    blog_url = f"{market_path}/blogs/news"
     header = [
         {"title": home_label, "url": market_path or "/"},
         {"title": shop_label, "url": f"{market_path}/collections/all"},
+        {"title": blog_label, "url": blog_url},
     ]
     for key in ("about", "faq", "contact"):
         if key in output:
@@ -566,20 +576,12 @@ def build_navigation_plan(output, required, market_path, language="en"):
         if key in output:
             footer_support.append({"title": output[key]["title"], "url": output[key]["path"],
                                    "standalone_page": output[key].get("standalone_path")})
-    blog_label = {
-        "fr": "Guides & Conseils",
-        "de": "Ratgeber",
-        "pl": "Poradnik",
-        "es": "Guías",
-        "it": "Guide",
-        "nl": "Gids",
-    }.get(lang, "Journal")
     footer_legal = []
     for key in ("about", "privacy", "terms", "legal", "withdrawal"):
         if key in output:
             footer_legal.append({"title": output[key]["title"], "url": output[key]["path"],
                                  "standalone_page": output[key].get("standalone_path")})
-    footer_legal.append({"title": blog_label, "url": f"{market_path}/blogs/news", "standalone_page": None})
+    footer_legal.append({"title": blog_label, "url": blog_url, "standalone_page": None})
     online_store_pages = []
     shopify_policies = []
     for key, item in output.items():

@@ -28,9 +28,10 @@ description: 建站助手内部的 GMC 最新事实重读、中文逐字段注�
 2. **《GMC 商家资料》**（`GMC_商家资料.json`）：含 `gmc_shipping_setup`、`gmc_return_setup`、`business_address_parsed` 的完整结构化档案与证据溯源。
 3. **《GMC 预审报告》**（`GMC_预审报告.md`）：预审通过结论、已修复记录与遗留 P2 建议（如有）。
 
-## 3. 明确告知员工后续操作（交接边界）
+## 3. 明确告知员工后续操作（交接边界与最终收口）
 
 1. 按《GMC 填写指引》第 1–4 步，在 Google Merchant Center 依次完成账号注册、网站认领、电话验证、各国家运输政策与退货政策设置；
 2. 全部设置完成后，按第 5 步打开 Shopify 后台的 **Google Shopping Feed** 插件连接该 GMC 账户、同步商品，并在 GMC `Products → Needs attention` 核对商品状态、主图、价格与库存。
+3. 交付资料包时，按 `sf-guide` 贴出最终 **7 步进度地图**，并明确告知后续如遇 GMC 审核或商品报错，可直接回复 `5`（或发送截图说「GMC 申诉」）进入定向排查与整改。
 
 *提示：内部预审通过旨在最大程度规避常见拒审原因，最终审核结果仍以 Google 官方为准。*

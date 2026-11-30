@@ -47,12 +47,14 @@ description: 建站助手内部的首页 ImageGen 素材定制、Dawn 2.0 组件
   - 将生成的 **512×512 方形品牌 Favicon** 与 **Logo** 上传至 Shopify Files 并在蓝图传入 `favicon` / `logo`，`factory.py dawn` 会**自动写入 `config/settings_data.json`（含 `logo_width: 130`，自动统一 PC 页眉、移动端页眉、独立购物车页 `/cart` 与密码页 Logo）**，并同步自动开启 **侧滑抽屉购物车（`cart_type: "drawer"`）**、**关闭滚动隐藏动画（`animations_reveal_on_scroll: false`）**与网格间距（`28 / 36`），绝不遗漏浏览器 Favicon 与购物车页 Logo！
   - 同时配置顶部 Announcement Bar、Header 菜单绑定、支付图标开启与 `Preferences` 社交分享预览图（`1200×630`），清理所有默认占位残留；
   - `factory.py dawn` 会同步打磨 **`templates/search.json`（开启筛选与排序）、`templates/cart.json`、`templates/404.json`、`templates/blog.json`、`templates/article.json`** 的纯白底与舒展排版，确保非核心页面同样无裸奔感；
-  - **全站 Logo 统一必查**：同步核对 **Shopify Admin → Settings → Checkout → Customize** 已上传与前台完全一致的品牌 Logo 与主强调色按钮（结账页 Logo 独立于主题设置，绝不可遗漏！），保证从首页 → 购物车 → 结账页 100% 品牌一致。
+  - **全站 Logo 统一必做硬步骤（绝不拖到发布后）**：推送草稿主题时，必须同步进入 **Shopify Admin → Settings → Checkout → Customize**，上传与首页完全一致的品牌 Logo 图片（严禁留成纯文本店名！）并同步品牌主强调色按钮，保存后记录结账品牌化读回证据，保证从首页 → 购物车 → 结账页 100% 品牌一致。
+  - **换品/改版空集合清理检查**：若店铺曾下架旧品并上架新品，必须核查现有导航与首页商品区是否绑定了已变空的旧集合（防止 Dawn 自动渲染 T 恤 `$19.99` 模板占位卡），及时改绑为新集合或 `/collections/all`。
 
-## 4. 推送草稿、全维双端实拍质检与记录确认 B
+## 4. 推送草稿、全维双端实拍质检与无缝推进（零断层收口）
 
 - 运行 `shopify theme check` 验证零新增报错，推送到未发布 Dawn 草稿主题（备份原草稿）。
 - **移动端（390px / 375px）原生旗舰布局铁律（绝不把 PC 端粗暴 1 列竖堆成十几屏！）**：
   - `sf-sections.css`、`sf-policy.css` 与 `sf-brand.css` 已内置移动端专属排版：**首屏 Hero 高度自适配（标题 + 副文案 + CTA 首屏一屏可见）、信任保障条 2×2 微格、品类入口 2 列画廊、产品卖点/选购对比/Lookbook 全部切换为原生横向滑动卡片轨（露出下一张边角暗示左滑）、分类胶囊与商品页 Tabs 切换为单行横滑条、政策页顶部摘要卡保持 2 列紧凑网格、页脚导航 2 列并排、全站按钮 ≥ 44px 触控热区且正文 `overflow-wrap: anywhere` 防长词撑破**。
 - 打开草稿的 **① 首页（检查 7–9 个模块的明暗节奏、Lookbook 与底部订阅）、② Collection 分类页、③ 代表商品页（含 Tabs 切换、Specs 参数与侧滑购物车）、④ 页脚与独立页、⑤ 搜索页/购物车页/404 页及博客页（如有）**，截取 **1440px 桌面端** 与 **390px 移动端** 全页图严格目视验收：
   - 不满意立即主动迭代，直到达到该品类世界级品牌官网水准后再记录 `design/selection.json` 并完成 **B** 绑定。
+- **防断层推进**：草稿验收通过后，默认直接连续推进第 5 步 [页面与导航](../sf-pages/SKILL.md)；若本次先停下来请员工预览草稿，**必须按 `sf-guide` 三段结构输出「7 步进度地图 + 编号选项（`1. 草稿满意，继续第 5 步政策、博文与导航 / 2. 调整首页指定模块`）+ 确认后下一步」**，严禁汇报完草稿后悬空停住！

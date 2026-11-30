@@ -25,7 +25,7 @@ description: 建站助手内部的 GMC 必备政策、独立页面（About/Conta
 
 ## 2. 双轨同步写入 Shopify 后台（含原生 Contact Information 与博客治理）
 
-- **A. Shopify 内置政策（`Settings → Policies`，用于结账页 `/policies/*`）**：关闭自动模板覆盖，逐项写入 `Shipping Policy`、`Refund & Return Policy`、`Privacy Policy`、`Terms of Service`、**`Contact Information`（`/policies/contact-information`，必写且绝不能留空或泄露后台注册主体！）**，欧洲站同步写入 `Legal Notice`（`/policies/legal-notice`）。
+- **A. Shopify 内置政策（`Settings → Policies`，用于结账页 `/policies/*`）**：关闭自动模板覆盖，逐项写入 `Shipping Policy`、`Refund & Return Policy`、`Privacy Policy`、`Terms of Service`、**`Contact Information`（`/policies/contact-information`，必写且绝不能留空或泄露后台注册主体！）**，欧洲站同步写入 `Legal Notice`（`/policies/legal-notice`）。**写入长隐私政策或服务条款后，必须立刻打开公开 `/policies/*` 链接校验全文与底部经营主体卡完整，严防 Shopify 富文本编辑器截断正文！**
 - **B. Online Store 独立页面（`Online Store → Pages`，全部设为 Visible）**：以 HTML 源码模式（Code View）写入 `body_html`（完整保留 `<details>` 折叠标签与 `.sf-summary-grid` 摘要卡片样式！），逐一发布 `About Us`、`Contact Us`（用 `contact` 模板）、`Payment Policy`、`FAQ` 以及与内置政策正文同步的 4 个独立政策页（欧洲站加法定页）。
 - **C. 品牌博客自动交付（`Online Store → Blog posts`，系统全自动完成，无需员工写稿，且严禁“AI 味八股文”！）**：
   - 按本店真实商品品类、已核实规格与**对应市场的目标语言**（如 EN / FR / DE / PL / ES / IT / NL 等），**自动撰写并发布 3–5 篇真正对买家有实用价值的编辑级原创博文**；
@@ -33,19 +33,20 @@ description: 建站助手内部的 GMC 必备政策、独立页面（About/Conta
     1. **严禁 AI 八股套话与翻译腔**：禁止使用 `In today's fast-paced world`、`Unlock the power of`、`Elevate your ...`、`Look no further`、`Delve into`、`Game-changer`、`Revolutionize`、`In conclusion` 等空洞套话（非英语市场同样禁止对应翻译腔）；开篇直接切入买家真实痛点或具体场景；
     2. **每篇必须有真实数据与实操干货**：结合本店真实在售商品的具体尺寸、材质、安装/使用步骤，用清晰短段落、要点清单或对比表格解决买家真实决策犹豫（例如：具体怎么量尺寸、租房免打孔怎么装、不同材质如何清洗保养）；
     3. **3–5 篇视角严格互异**：按「尺寸/选型指南」「具体痛点场景方案」「上手安装/使用教程」「清洁与长期养护」「款式对比与搭配」5 个不同切入点展开，绝不套同一结构复读；
-    4. **完整发布要素**：每篇配 1 张 **ImageGen 原创无字/无水印场景封面图**，正文自然内链 1–2 个本店真实在售商品/系列，同步填齐干净的 **Excerpt 摘要** 与 **SEO Title / Meta Description**，严禁虚假医疗/绝对承诺、严禁伪造评价、严禁残留中文或第三方品牌名；
-  - 将博客名称本地化（如英文 `Journal` / 法语 `Guides & Conseils` / 德语 `Ratgeber` / 波兰语 `Poradnik` / 西语 `Guías` / 意语 `Guide` / 荷语 `Gids`），并挂载到页脚 `Company & Legal`（`build_navigation_plan` 已自动纳入），绝不留下 0 篇空博客。
+    4. **完整发布要素与后台写入防坑**：每篇配 1 张 **ImageGen 原创无字/无水印场景封面图**，正文自然内链 1–2 个本店真实在售商品/系列，同步填齐干净的 **Excerpt 摘要** 与 **SEO Title / Meta Description**，严禁虚假医疗/绝对承诺、严禁伪造评价、严禁残留中文或第三方品牌名；**在 Shopify 后台保存博文时，标题字段必须模拟真实键入并校验非空（防表单 React 状态未同步报“标题必填”），且每篇保存前必须显式将可见度设为 `Visible`（可见），严禁留在默认 `Hidden` 隐藏状态！**
+  - 将博客名称设为清晰直观的本地化名称（**英文市场统一使用 `Blog`**；小语种可用法语 `Guides & Conseils` / 德语 `Ratgeber` / 波兰语 `Poradnik` / 西语 `Guías` / 意语 `Guide` / 荷语 `Gids`），并**同时挂载到顶部主导航（`Shop All` 之后）与页脚 `Company & Legal`**（`build_navigation_plan` 已自动生成双入口），绝不留下 0 篇空博客或只放页脚不放顶部。
 
 ## 3. 配置网站主导航与 4 列原生合规页脚（`Online Store → Navigation` + `footer_columns`）
 
-- **顶部主导航（Header / Main Menu）**：清晰克制，本地化语言：`Home` → `Shop All`（或核心商品分类）→ `About Us` → `FAQ` → `Contact`（法/德/波兰自动用当地语）。
+- **顶部主导航（Header / Main Menu）**：清晰克制，本地化语言：`Home` → `Shop All`（或核心商品分类）→ **`Blog`**（小语种为对应本地化名）→ `About Us` → `FAQ` → `Contact`（法/德/波兰自动用当地语）。
 - **在 Shopify 后台创建 3 个独立页脚菜单，并通过 `design` 蓝图的 `footer_columns` 绑定到 Dawn 原生 Footer 4 列网格（绝不手改 `footer.liquid` 塞自定义 HTML！）**：
   - **第 1 列（自动注入 `sf_public_contact`）**：**品牌名 + 对外经营主体（`company.legal_name`）+ 公开邮箱 + 电话 + 公开商业地址**；
   - **第 2 列（`Shop` 菜单）**：全部商品及各主推商品系列入口；
   - **第 3 列（`Customer Care` 菜单）**：`Contact`、`FAQ`、`Shipping Policy`、`Return & Refund Policy`、`Payment Policy`；
-  - **第 4 列（`Company & Legal` 菜单）**：`About Us`、`Privacy Policy`、`Terms of Service`（及适用法定页 / 隐私选择入口）。
+  - **第 4 列（`Company & Legal` 菜单）**：`About Us`、`Privacy Policy`、`Terms of Service`（及适用法定页 / 隐私选择入口）与 `Blog`。
 - 确认 Dawn Footer 已开启支付图标显示，且 4 列全部位于支付图标与版权栏上方、字体大小与链接样式 100% 统一。
 
-## 4. 逐页视觉与交互实测回读
+## 4. 逐页视觉与交互实测回读（防断层衔接）
 
-- 在草稿前台逐一点击顶部与页脚全部链接，确认 HTTP 200、**FAQ 折叠展开交互正常**、**摘要卡片均衡无掉行孤卡**、**Privacy/Terms 无残句或双句点**、**About Us 内容饱满**、无 404 且与内置政策一致。
+- 在草稿前台逐一点击顶部与页脚全部链接（含顶部与页脚 `Blog` 入口），确认 HTTP 200、**所有博文公开可见**、**FAQ 折叠展开交互正常**、**摘要卡片均衡无掉行孤卡**、**Privacy/Terms 全文无截断、无残句或双句点**、**About Us 内容饱满**、无 404 且与内置政策一致。
+- 完成后默认直接连续进入第 6 步 [全站检查](../sf-qa/SKILL.md)；若中途遇卡点需要向员工汇报，必须按 `sf-guide` 三段结构明确告知「是否需要你动手」及编号选项。

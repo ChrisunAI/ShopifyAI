@@ -553,6 +553,55 @@ try {{
             self.assertIn(f"{mock.base_origin}/fr-fr/policies/refund-policy", markdown)
             self.assertIn(f"{mock.base_origin}/fr-fr/collections/rideaux", markdown)
 
+    def test_shopify_markup_audits_rendered_prices_full_policy_and_product_group(self):
+        class ShopifyMarkupStore(MockMultiMarketStore):
+            def build_routes(self, base_origin=""):
+                routes = super().build_routes(base_origin)
+                cards = (
+                    '<div class="grid__item"><div class="card-wrapper"><div class="card">'
+                    '<a href="/products/linen-shade">Linen shade</a>'
+                    '<div class="price__sale" style="display:none"><s class="price-item--regular">$49</s></div>'
+                    '</div></div></div>'
+                ) * 4
+                routes["/collections/all"] = routes["/collections/all"].replace(
+                    '<a href="/products/linen-shade">Linen Shade</a>', cards)
+                for path in ("/pages/privacy-policy", "/policies/privacy-policy"):
+                    routes[path] = routes[path].replace("</h1>", "</h1><p>" + "Policy details. " * 900 + "</p>", 1)
+                group = {
+                    "@type": "ProductGroup", "name": "Linen shade", "brand": {"name": "Maison Lumiere"},
+                    "hasVariant": [{"@type": "Product", "name": "Linen shade - Small", "sku": "LINEN-S",
+                                    "image": "https://example.com/linen.jpg",
+                                    "offers": {"price": "29.99", "priceCurrency": "USD",
+                                               "availability": "https://schema.org/InStock"}}],
+                }
+                routes["/products/linen-shade"] = routes["/products/linen-shade"].replace(
+                    '"@type":"Product","name":"Rideau Lin Naturel"', '"@type":"Thing","name":"Fixture"'
+                ).replace(
+                    '<button name="add">Add</button>',
+                    '<button name="add">Add</button>'
+                    '<div class="price__sale" hidden><s class="price-item--regular">$49</s></div>'
+                    f'<script type="application/ld+json">{json.dumps(group)}</script>',
+                )
+                return routes
+
+        with tempfile.TemporaryDirectory() as tmp, ShopifyMarkupStore() as mock:
+            report, _ = self._run_browser_audit(mock.base_origin, tmp)
+        pages_by_path = {row["path"]: row for row in report["pages"]}
+        for path in ("/pages/privacy-policy", "/policies/privacy-policy"):
+            with self.subTest(path=path):
+                self.assertTrue(pages_by_path[path]["has_email"])
+        with self.subTest(check="collection sale"):
+            self.assertFalse(any(i["area"] == "/collections/all" and "划线原价" in i["reason"]
+                                 for i in report["issues"]))
+        product = report["products"][0]
+        with self.subTest(check="product sale"):
+            self.assertFalse(product["has_compare_at_price"])
+        with self.subTest(check="grouped product"):
+            self.assertEqual(product["json_ld_product"], {
+                "hasName": True, "hasImage": True, "brand": "Maison Lumiere", "sku": "LINEN-S",
+                "price": 29.99, "currency": "USD", "availability": "https://schema.org/InStock",
+            })
+
     def test_fr_fr_redirect_to_default_market_is_marked_unverified(self):
         redirects = {
             "/fr-fr/policies/refund-policy": "/policies/refund-policy",

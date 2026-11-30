@@ -303,7 +303,12 @@ def compare(store, capture, previous=None):
                 observed = (bool(row.get("collection_handle")) and row.get("opened_product") is True
                             and row.get("result_variant_id") in capture.get("catalog", {}).get(market, {}).get("variants", []))
             elif name == "checkout" and run["mode"] == "live":
-                observed = row.get("payment_step_reached") is True and row.get("blocking_errors") == []
+                observed = (
+                    row.get("payment_step_reached") is True
+                    and row.get("blocking_errors") == []
+                    and row.get("checkout_logo_ok") is not False
+                    and row.get("checkout_policies_verified") is not False
+                )
             record(f"{market}/{name}", "P0" if name in {"identity", "checkout", "payment"} else "P2" if name == "seo" else "P1",
                    row, verified(row) and observed and row.get("passed") is True,
                    f"{label}未通过或缺少证据", row.get("desired") or f"打开真实页面并验证{label}")

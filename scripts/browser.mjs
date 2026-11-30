@@ -1,5 +1,5 @@
 import { mkdir, writeFile } from 'node:fs/promises';
-import { lookup } from 'node:dns/promises';
+import { lookup, Resolver } from 'node:dns/promises';
 import { pathToFileURL } from 'node:url';
 import path from 'node:path';
 
@@ -8,19 +8,43 @@ const viewports = [[1440, 1000], [768, 1024], [390, 844]];
 export async function chromium(dnsPin) {
   const module = process.env.FACTORY_PLAYWRIGHT;
   const playwright = await import(module ? pathToFileURL(module).href : 'playwright');
-  const args = dnsPin ? [`--host-resolver-rules=MAP ${dnsPin.hostname} ${dnsPin.address}, MAP * ~NOTFOUND`,
-    '--no-proxy-server'] : [];
+  const args = dnsPin && !dnsPin.viaProxy
+    ? [`--host-resolver-rules=MAP ${dnsPin.hostname} ${dnsPin.address}, MAP * ~NOTFOUND`, '--no-proxy-server']
+    : [];
   return playwright.chromium.launch({ channel: process.env.FACTORY_CHROME_CHANNEL || undefined, args });
 }
 
-async function referencePin(url) {
+export function isFakeIpProxyAddress(address) {
+  const octets = String(address || '').split('.').map(Number);
+  return octets.length === 4 && octets[0] === 198 && (octets[1] === 18 || octets[1] === 19);
+}
+
+async function resolvePublicViaPublicDns(hostname) {
+  const resolver = new Resolver();
+  resolver.setServers(['1.1.1.1', '8.8.8.8', '223.5.5.5']);
+  const addresses = await resolver.resolve4(hostname);
+  return addresses.filter((addr) => publicAddress(addr));
+}
+
+export async function referencePin(url, { lookupFn = lookup, publicResolveFn = resolvePublicViaPublicDns } = {}) {
   if (url.protocol !== 'https:' || url.username || url.password || url.port
       || !/^[a-z0-9.-]+$/.test(url.hostname)) throw Error('参考网址须为公开 HTTPS 地址。');
-  const addresses = await lookup(url.hostname, { all: true, family: 4 });
-  if (!addresses.length || addresses.some(({ address }) => !publicAddress(address))) {
-    throw Error('参考网址不能指向本地地址。');
+  const addresses = await lookupFn(url.hostname, { all: true, family: 4 });
+  if (!addresses.length) throw Error('参考网址不能指向本地地址。');
+  if (addresses.every(({ address }) => publicAddress(address))) {
+    return { hostname: url.hostname, address: addresses[0].address, viaProxy: false };
   }
-  return { hostname: url.hostname, address: addresses[0].address };
+  if (addresses.every(({ address }) => isFakeIpProxyAddress(address))) {
+    try {
+      const publicAddrs = await publicResolveFn(url.hostname);
+      if (publicAddrs.length && publicAddrs.every((addr) => publicAddress(addr))) {
+        return { hostname: url.hostname, address: publicAddrs[0], viaProxy: true };
+      }
+    } catch {
+      // Fall through to standard rejection when public DNS cannot confirm a public IPv4.
+    }
+  }
+  throw Error('参考网址不能指向本地地址。');
 }
 function getGeometry() {
   const main = document.querySelector('main, [role=main]') || document.body;
@@ -653,7 +677,7 @@ export async function auditStorefront(browser, baseUrl, output, { pages = DEFAUL
         if (isCollection) await settleImages(page);
         const body = await page.evaluate(() => {
           const mainEl = document.querySelector('main') || document.body;
-          const text = (mainEl.innerText || '').trim().slice(0, 12000);
+          const text = (mainEl.innerText || '').trim();
           const parseBg = (el) => {
             if (!el) return null;
             const raw = getComputedStyle(el).backgroundColor || '';
@@ -684,8 +708,12 @@ export async function auditStorefront(browser, baseUrl, output, { pages = DEFAUL
             }
           }).filter(Boolean);
           const emails = [...new Set((text.match(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g) || []).map((e) => e.toLowerCase()))];
-          const cardEls = [...mainEl.querySelectorAll('.card-wrapper, .grid__item .card, .product-card-wrapper')];
-          const onSaleCards = cardEls.filter((el) => Boolean(el.querySelector('.price--on-sale, s.price-item--regular, del'))).length;
+          const cardSelector = '.card-wrapper, .grid__item .card, .product-card-wrapper';
+          const visible = (el) => el.checkVisibility({ opacityProperty: true, visibilityProperty: true });
+          const cardEls = [...mainEl.querySelectorAll(cardSelector)].filter((el) =>
+            !el.parentElement?.closest(cardSelector) && visible(el) && el.querySelector('a[href*="/products/"]'));
+          const onSaleCards = cardEls.filter((el) =>
+            [...el.querySelectorAll('.price--on-sale, s.price-item--regular, del')].some(visible)).length;
           return {
             title: document.title,
             htmlLang: (document.documentElement.getAttribute('lang') || '').trim(),
@@ -935,7 +963,8 @@ export async function auditStorefront(browser, baseUrl, output, { pages = DEFAUL
           const text = (mainEl.innerText || '').trim();
           const brokenImgs = [...mainEl.querySelectorAll('img')].filter((i) => i.complete && i.naturalWidth === 0).map((i) => i.src);
           const hasTabs = Boolean(mainEl.querySelector('.sf-pdp-tabs, [role="tablist"]'));
-          const hasCompareAt = Boolean(mainEl.querySelector('.price__sale s.price-item--regular, .price--on-sale'));
+          const hasCompareAt = [...mainEl.querySelectorAll('.price__sale s.price-item--regular, .price--on-sale')]
+            .some((el) => el.checkVisibility({ opacityProperty: true, visibilityProperty: true }));
           const addBtn = mainEl.querySelector('button[name="add"], .product-form__submit');
           const variantLabels = [...mainEl.querySelectorAll('.product-form__input label, .product-form__input legend')].map((el) => (el.innerText || '').trim());
           const variantHasCjk = variantLabels.some((lbl) => /[\u4e00-\u9fff\u3400-\u4dbf]/.test(lbl));
@@ -949,18 +978,20 @@ export async function auditStorefront(browser, baseUrl, output, { pages = DEFAUL
             try {
               const parsed = JSON.parse(script.textContent || '');
               const nodes = Array.isArray(parsed) ? parsed : (parsed?.['@graph'] || [parsed]);
-              const prod = nodes.find((n) => n && (n['@type'] === 'Product' || (Array.isArray(n['@type']) && n['@type'].includes('Product'))));
+              const isType = (node, type) => [].concat(node?.['@type'] ?? []).includes(type);
+              const group = nodes.find((node) => isType(node, 'ProductGroup'));
+              const prod = nodes.find((node) => isType(node, 'Product'))
+                || [].concat(group?.hasVariant ?? []).find((node) => isType(node, 'Product'));
               if (prod) {
                 const offersRaw = Array.isArray(prod.offers) ? prod.offers : (prod.offers ? [prod.offers] : []);
                 const firstOffer = offersRaw[0] || {};
                 const priceNum = Number(firstOffer.price ?? firstOffer.lowPrice ?? NaN);
-                const brandVal = typeof prod.brand === 'string'
-                  ? prod.brand
-                  : String(prod.brand?.name || '');
+                const brand = prod.brand || group?.brand;
+                const brandVal = typeof brand === 'string' ? brand : String(brand?.name || '');
                 const skuVal = String(prod.sku || firstOffer.sku || '');
                 ldProduct = {
-                  hasName: Boolean(prod.name),
-                  hasImage: Boolean(prod.image),
+                  hasName: Boolean(prod.name || group?.name),
+                  hasImage: Boolean(prod.image || group?.image),
                   brand: brandVal.trim(),
                   sku: skuVal.trim(),
                   price: Number.isFinite(priceNum) ? priceNum : null,
