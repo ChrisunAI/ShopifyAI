@@ -357,9 +357,16 @@ export async function auditStorefront(browser, baseUrl, output, { pages = DEFAUL
           href: a.href,
         })).filter((item) => item.href && !item.href.startsWith('javascript:'));
         const deadHashLinks = nav.filter((item) => item.rawHref === '#' || item.rawHref === '').map((item) => `${item.area}:${item.label || '#'}`);
+        const placeholderSocialLinks = nav
+          .filter((item) => /(?:facebook\.com|instagram\.com|twitter\.com|x\.com|tiktok\.com|pinterest\.com|youtube\.com)\/(?:shopify|yourstore|example|username)?\/?$/i.test(item.href))
+          .map((item) => item.href);
+        const fakeUrgencyMatch = text.match(/(?:only\s+\d+\s+left\s+in\s+stock\s*!?\s*order\s+now|someone\s+in\s+[A-Za-z\s]+\s+just\s+bought|flash\s+sale\s+ends\s+in\s+\d+:\d+|hurry!?\s+sale\s+ends\s+soon|people\s+are\s+viewing\s+this\s+right\s+now)/i);
         const hasFavicon = Boolean(document.querySelector('link[rel*="icon"][href]'));
         const hasHeaderLogo = [...document.querySelectorAll('header img[src]')].some((img) => img.complete && img.naturalWidth > 0);
         const footerEl = document.querySelector('footer');
+        const footerEmails = footerEl
+          ? [...new Set((footerEl.innerText || '').match(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g) || [])].map((e) => e.toLowerCase())
+          : [];
         const footerBlocks = footerEl ? [...footerEl.querySelectorAll('.footer-block')] : [];
         const footerHasContactInBlocks = footerBlocks.some((blk) => /mailto:|tel:/.test(blk.innerHTML) || /@/.test(blk.innerText || ''));
         const contactOutsideFooter = Boolean(document.querySelector('.sf-footer-contact') && !document.querySelector('footer .sf-footer-contact'));
@@ -453,9 +460,11 @@ export async function auditStorefront(browser, baseUrl, output, { pages = DEFAUL
             return Number.isFinite(fs) && fs < 15.5;
           }).length;
         return {
-          overflow, scrollHeight, smallMobileInputs, hasCjk, text, brokenImgs, deadHashLinks, hasFavicon, hasHeaderLogo,
+          overflow, scrollHeight, smallMobileInputs, hasCjk, text, brokenImgs, deadHashLinks, placeholderSocialLinks,
+          fakeUrgency: fakeUrgencyMatch ? fakeUrgencyMatch[0] : '',
+          hasFavicon, hasHeaderLogo,
           robotsMeta, canonicalHref,
-          footerHasContactInBlocks, contactOutsideFooter, footerPoweredBy, paymentIcons, footerFontMismatch,
+          footerHasContactInBlocks, footerEmails, contactOutsideFooter, footerPoweredBy, paymentIcons, footerFontMismatch,
           fontVarBroken, lookbookTopOverlay, lookbookHasHole, singularPluralBug, duplicateSectionImages,
           productLinks, mainCollectionLinks, alternateMarkets, htmlLang: (document.documentElement.getAttribute('lang') || '').trim(),
           title: document.title, h1: document.querySelector('h1')?.innerText?.trim() || '', nav,
@@ -491,6 +500,7 @@ export async function auditStorefront(browser, baseUrl, output, { pages = DEFAUL
         has_cjk: metrics.hasCjk,
         has_favicon: metrics.hasFavicon,
         footer_contact_in_grid: metrics.footerHasContactInBlocks,
+        footer_emails: metrics.footerEmails || [],
         contact_outside_footer: metrics.contactOutsideFooter,
         footer_powered_by: metrics.footerPoweredBy,
         payment_icons: metrics.paymentIcons,
@@ -564,6 +574,12 @@ export async function auditStorefront(browser, baseUrl, output, { pages = DEFAUL
       if (!allowCjk && metrics.hasCjk) results.issues.push({ severity: 'P1', area: `home-${width}`, reason: '非中文站点首页检测到中文残留字符' });
       if (placeholderMatch) results.issues.push({ severity: 'P1', area: `home-${width}`, reason: `发现模板占位词或默认残留：${placeholderMatch[0]}` });
       if (width === 1440 && metrics.deadHashLinks.length) results.issues.push({ severity: 'P1', area: 'navigation', reason: `页眉/页脚存在无效空链接 (#)：${metrics.deadHashLinks.slice(0, 5).join(', ')}` });
+      if (width === 1440 && metrics.placeholderSocialLinks && metrics.placeholderSocialLinks.length) {
+        results.issues.push({ severity: 'P1', area: 'footer-social', reason: `页脚/页眉社媒图标指向默认占位页或空主页：${metrics.placeholderSocialLinks.slice(0, 3).join(', ')}` });
+      }
+      if (width === 1440 && metrics.fakeUrgency) {
+        results.issues.push({ severity: 'P1', area: 'conversion-widget', reason: `检测到易触发 GMC 虚假陈述的虚假紧迫感/倒计时/假购买弹窗文案：${metrics.fakeUrgency}` });
+      }
       if (width === 1440 && metrics.contactOutsideFooter) results.issues.push({ severity: 'P1', area: 'footer', reason: '页脚经营主体与联系方式落在版权栏外部，应与页脚导航栏并列同排展示' });
       if (width === 1440 && !metrics.footerHasContactInBlocks) results.issues.push({ severity: 'P1', area: 'footer', reason: '页脚导航列区域未检测到公开联系方式（邮箱/电话/地址）' });
       if (width === 1440 && metrics.footerFontMismatch) results.issues.push({ severity: 'P1', area: 'footer', reason: '页脚各列标题或链接字体大小不一致，请使用原生 footer_columns 并统一页脚样式' });
@@ -667,6 +683,9 @@ export async function auditStorefront(browser, baseUrl, output, { pages = DEFAUL
               return '';
             }
           }).filter(Boolean);
+          const emails = [...new Set((text.match(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g) || []).map((e) => e.toLowerCase()))];
+          const cardEls = [...mainEl.querySelectorAll('.card-wrapper, .grid__item .card, .product-card-wrapper')];
+          const onSaleCards = cardEls.filter((el) => Boolean(el.querySelector('.price--on-sale, s.price-item--regular, del'))).length;
           return {
             title: document.title,
             htmlLang: (document.documentElement.getAttribute('lang') || '').trim(),
@@ -676,7 +695,10 @@ export async function auditStorefront(browser, baseUrl, output, { pages = DEFAUL
             detailsCount: mainEl.querySelectorAll('details').length,
             hasContactForm: Boolean(mainEl.querySelector('form[action*="/contact"]')),
             hasEntityBox: Boolean(mainEl.querySelector('.sf-entity-box')),
-            hasEmail: /[^\s@]+@[^\s@]+\.[^\s@]+/.test(text),
+            hasEmail: emails.length > 0,
+            emails,
+            cardCount: cardEls.length,
+            onSaleCards,
             hasFreeWebmail: /[^\s@]+@(?:gmail|yahoo|hotmail|outlook|live|qq|163|126|icloud)\.com\b/i.test(text),
             hasPoBox: /\bP\.?\s*O\.?\s*Box\b/i.test(text),
             hasPhone: /(?:\+?\d[\d\s().-]{6,}\d)/.test(text),
@@ -722,6 +744,10 @@ export async function auditStorefront(browser, baseUrl, output, { pages = DEFAUL
           if (/^products$/i.test(body.h1)) {
             results.issues.push({ severity: 'P2', area: rel, reason: '全部分类页仍显示默认通用标题 "Products"，建议设置 collection_hero.heading_override' });
           }
+          if (body.cardCount >= 4 && body.onSaleCards / body.cardCount >= 0.7) {
+            const pct = Math.round((body.onSaleCards / body.cardCount) * 100);
+            results.issues.push({ severity: 'P1', area: rel, reason: `全部分类页高达 ${pct}% 的商品（${body.onSaleCards}/${body.cardCount}）挂划线原价，易触发 GMC 虚假促销/虚假陈述拒审` });
+          }
         } else if (marketEval.market_verified && isCollection && body.h1) {
           collectionHeadings.push({ path: rel, h1: body.h1 });
         }
@@ -745,6 +771,7 @@ export async function auditStorefront(browser, baseUrl, output, { pages = DEFAUL
           has_contact_form: body.hasContactForm,
           has_entity_box: body.hasEntityBox,
           has_email: body.hasEmail,
+          emails: body.emails || [],
           has_phone: body.hasPhone,
           bg_rgb: body.bgRgb,
           bg_luminance: body.bgLuminance,

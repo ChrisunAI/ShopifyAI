@@ -8,7 +8,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from shared import actions, audit, delivery, design, facts, goods, pages, qa, rules, state
+from shared import actions, appeal, audit, delivery, design, facts, goods, pages, qa, rules, state
 from shared.storage import Store, dump, now, read_json
 
 PRIVATE = ROOT / "stores-private"
@@ -17,7 +17,8 @@ MENU = """欢迎使用 ShopifyAI建站助手。
 2. 继续未完成的店铺（查看 7 步进度地图并从断点续做）
 3. 检查或整改现有网站
 4. 生成或更新 GMC 注册资料
-回复数字 1–4 或选项名称即可。如仅需单独排雷查公司/域名，直接发公司资料和域名说「资料审核」即可。"""
+5. GMC 拒审排查与申诉整改（账号/商品触发 GMC 违规审核时，自动排查定位网站问题、确认后自动修站复验，并给出申诉说明与提交时间建议）
+回复数字 1–5 或选项名称即可。如仅需单独排雷查公司/域名，直接发公司资料和域名说「资料审核」即可；遇 GMC 拒审也可直接回复「申诉」。"""
 
 
 def parser():
@@ -43,6 +44,9 @@ def parser():
         "prepare": ["shop", "input"], "verify": ["shop", "input"],
         "audit-plan": ["shop"], "audit": ["shop"],
         "qa": ["shop", "input"], "gmc": ["shop"],
+        "appeal-init": ["shop", "input"],
+        "appeal-diagnose": ["shop", "case_id"],
+        "appeal-export": ["shop", "case_id", "input"],
     }
     for job, fields in definitions.items():
         cmd = sub.add_parser(job)
@@ -76,6 +80,8 @@ def parser():
             cmd.add_argument("--market", default="US")
             cmd.add_argument("--sequence", type=int, default=1)
             cmd.add_argument("--variant", default="")
+        if job == "appeal-diagnose":
+            cmd.add_argument("--input", default="")
     return top
 
 
@@ -162,7 +168,18 @@ def run(args):
             market=args.market, password=args.password, forbidden_terms=terms,
             use_myshopify=args.use_myshopify,
         )
+    if args.job == "appeal-diagnose":
+        extra = store.read(args.input) if args.input else {}
+        return appeal.diagnose(
+            store, args.case_id,
+            extra_signals=extra.get("extra_signals") if isinstance(extra, dict) else None,
+            gmc_snapshot=extra.get("gmc_snapshot") if isinstance(extra, dict) else None,
+        )
     data = store.read(args.input)
+    if args.job == "appeal-init":
+        return appeal.create_case(store, data)
+    if args.job == "appeal-export":
+        return appeal.export_pack(store, args.case_id, data)
     if args.job == "bind":
         return state.bind(store, data)
     if args.job == "sync":

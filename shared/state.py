@@ -8,14 +8,16 @@ PHASES = (
     ("setup", "店铺设置"), ("sample", "商品原创套图与文案样板"), ("design", "网站视觉方案与装修"),
     ("build", "全量商品、必备页面与导航"), ("qa", "GMC 全站预审与修复"),
     ("publish", "授权发布"), ("public", "公开后复查"), ("gmc", "生成 GMC 资料"),
+    ("appeal", "GMC 拒审排查与申诉整改"),
 )
 GATES = {"facts": "A", "design": "B", "sample": "C", "publish": "D"}
 STATUS = {"not_started", "running", "needs_input", "needs_approval", "done_verified",
           "done_with_warning", "blocked", "failed"}
 DONE = {"done_verified", "done_with_warning"}
 MENUS = {
-    "1": [key for key, _ in PHASES], "2": ["check"], "3": [],
+    "1": [key for key, _ in PHASES if key != "appeal"], "2": ["check"], "3": [],
     "4": ["connect", "qa"], "5": ["connect", "public", "gmc"],
+    "6": ["connect", "appeal"],
 }
 
 
@@ -176,12 +178,14 @@ def check_admin(store, run, binding_id, observation=None, *, not_before=None, re
     return dict(shop_domain=shown, checked_at=checked_at, evidence=evidence)
 
 
-# Public 1–4 menu -> persisted workflow ID ("1"=build, "3"=resume, "4"=audit, "5"=gmc; "2"=standalone check via text).
-MENU_CHOICES = {"1": "1", "2": "3", "3": "4", "4": "5"}
-PUBLIC_MENU = {"1": "1", "3": "2", "4": "3", "5": "4", "2": "check"}
+# Public 1–5 menu -> persisted workflow ID ("1"=build, "3"=resume, "4"=audit, "5"=gmc, "6"=appeal; "2"=standalone check via text).
+MENU_CHOICES = {"1": "1", "2": "3", "3": "4", "4": "5", "5": "6"}
+PUBLIC_MENU = {"1": "1", "3": "2", "4": "3", "5": "4", "6": "5", "2": "check"}
 MENU_NAMES = {"企业与域名审核": "2", "开始建站": "1", "创建新店": "1", "资料审核": "2", "企业与域名核验": "2",
               "继续任务": "3", "继续未完成的店铺": "3", "检查现有网站": "4", "检查或整改现有网站": "4",
-              "整改网站": "4", "生成 GMC 注册资料": "5", "生成或更新 GMC 注册资料": "5"}
+              "整改网站": "4", "生成 GMC 注册资料": "5", "生成或更新 GMC 注册资料": "5",
+              "申诉": "6", "GMC 申诉": "6", "GMC申诉": "6", "GMC 拒审": "6", "GMC拒审": "6",
+              "GMC 拒审排查与申诉整改": "6", "虚假陈述": "6", "GMC 被封": "6"}
 NEXT_STEP = {
     "connect": "连接店铺专用浏览器会话，核对完整域名与主域，并检测是否已安装 Dawn 主题（未安装时自动建 Dawn 草稿或指引员工添加）。",
     "check": "核验目标经营主体、同主体其他在线网站及重合风险、目标域名安全与历史索引、品牌商标初筛。",
@@ -193,7 +197,8 @@ NEXT_STEP = {
     "qa": "运行全站自动化巡检与 GMC 政策预审（防后台注册主体泄露、无中文图、死链、政策双端一致与购买前流程），修复并复验。",
     "publish": "展示最终桌面/手机效果与预审通过报告，员工确认 D 后正式发布主题。",
     "public": "以未登录访客身份复查已上线公开站点、全部导航页与结账前流程。",
-    "gmc": "重读最新公开站点与后台信息，输出中文逐字段 GMC 注册指引与资料包，员工注册后自行用 Google Shopping Feed 插件同步商品。"
+    "gmc": "重读最新公开站点与后台信息，输出中文逐字段 GMC 注册指引与资料包，员工注册后自行用 Google Shopping Feed 插件同步商品。",
+    "appeal": "接收 GMC 违规/拒审截图，定向全市场深度排查网站问题，员工一键确认后自动修站并公开复验清零，输出申诉说明与 1–2 个工作日复审提交建议。"
 }
 
 
@@ -340,8 +345,8 @@ def route(store, menu=None, command=None, binding_id=None):
     with store.locked():
         run = store.read("run-state.json")
         if menu and menu not in MENUS:
-            raise ValueError("回复 1–4 选择任务")
-        starting = menu in {"1", "3", "4", "5"} or command == "继续"
+            raise ValueError("回复 1–5 选择任务")
+        starting = menu in {"1", "3", "4", "5", "6"} or command == "继续"
         if run["mode"] == "live" and (binding_id is not None or starting or command not in {None, "查看进度"}):
             binding = require_binding(store, run, binding_id)
             if starting:
@@ -350,9 +355,9 @@ def route(store, menu=None, command=None, binding_id=None):
                 binding["route_pending"] = False
         if menu and menu != "3":
             run["menu"] = menu
-            if menu in {"4", "5"}:
+            if menu in {"4", "5", "6"}:
                 run["audit_requested_at"] = now()
-                # Each explicit audit/handoff opens a fresh session and capture.
+                # Each explicit audit/handoff/appeal opens a fresh session and capture.
                 for key in MENUS[menu]:
                     if key in run["phases"]:
                         run["phases"][key]["status"] = "not_started"
