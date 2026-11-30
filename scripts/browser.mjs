@@ -336,6 +336,7 @@ export async function auditStorefront(browser, baseUrl, output, { pages = DEFAUL
     }
     const placeholderRegex = /lorem ipsum|talk about your brand|example product title|share information about your brand|your store name|pair text with an image to focus on your chosen|describe a product|multimedia collage|example@example\.com|123 main st|555-555-5555|as seen on (?:forbes|vogue)|only 1 left in stock|\{\{[^}]{1,60}\}\}|\{%[^%]{1,60}%\}/i;
     const bannedClaimRegex = /\b(?:miracle cure|100%\s+guaranteed\s+cure|clinically proven to cure)\b/i;
+    const aiClicheRegex = /\b(?:in today'?s fast-paced world|unlock the power of|look no further|delve into|game-changer|elevate your .{1,24} experience)\b/i;
     const discoveredProductPaths = new Set();
     const discoveredNavPaths = new Set();
     let footerPaymentIcons = [];
@@ -795,11 +796,17 @@ export async function auditStorefront(browser, baseUrl, output, { pages = DEFAUL
           }
           if (isFaq && body.detailsCount === 0) results.issues.push({ severity: 'P2', area: rel, reason: 'FAQ 页面未使用折叠手风琴样式（<details>），建议改为折叠式排版' });
           if (isContact && !body.hasContactForm) results.issues.push({ severity: 'P1', area: rel, reason: '联系页面未检测到原生联系表单（请确认页面模板已设为 contact）' });
-          if (canonicalPath.startsWith('/blogs/') && canonicalPath.split('/').filter(Boolean).length === 2) {
-            if (body.articleCount === 0) {
-              results.issues.push({ severity: 'P1', area: rel, reason: '检测到空博客列表页（0 篇文章），系统应自动发布 3–5 篇目标市场语言高质量博文' });
-            } else if (body.articleCount < 3) {
-              results.issues.push({ severity: 'P2', area: rel, reason: `博客列表页当前仅 ${body.articleCount} 篇文章，建议自动补足至 3–5 篇目标市场语言实用指南博文` });
+          if (canonicalPath.startsWith('/blogs/')) {
+            if (canonicalPath.split('/').filter(Boolean).length === 2) {
+              if (body.articleCount === 0) {
+                results.issues.push({ severity: 'P1', area: rel, reason: '检测到空博客列表页（0 篇文章），系统应自动发布 3–5 篇目标市场语言高质量博文' });
+              } else if (body.articleCount < 3) {
+                results.issues.push({ severity: 'P2', area: rel, reason: `博客列表页当前仅 ${body.articleCount} 篇文章，建议自动补足至 3–5 篇目标市场语言实用指南博文` });
+              }
+            }
+            const clicheMatch = body.text.match(aiClicheRegex);
+            if (clicheMatch) {
+              results.issues.push({ severity: 'P2', area: rel, reason: `博客内容检测到典型 AI 八股套话（"${clicheMatch[0]}"），建议润色为结合真实商品规格的编辑级实用文案` });
             }
           }
           if (canonicalPath === '/cart' && !localFixture && !body.hasHeaderLogo) {

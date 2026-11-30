@@ -256,6 +256,7 @@ class V9FullWorkflowAndProductEnrichmentTest(unittest.TestCase):
         self.assertIn("hasHeaderLogo", browser_js)
         self.assertIn("as seen on (?:forbes|vogue)", browser_js)
         self.assertIn("商品页发现模板占位词", browser_js)
+        self.assertIn("aiClicheRegex", browser_js)
 
     def test_localized_product_attrs_blog_nav_and_audit_forbidden_brand_sync(self):
         fr_attrs = goods.recommend_product_attributes(

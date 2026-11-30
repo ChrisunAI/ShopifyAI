@@ -27,10 +27,14 @@ description: 建站助手内部的 GMC 必备政策、独立页面（About/Conta
 
 - **A. Shopify 内置政策（`Settings → Policies`，用于结账页 `/policies/*`）**：关闭自动模板覆盖，逐项写入 `Shipping Policy`、`Refund & Return Policy`、`Privacy Policy`、`Terms of Service`、**`Contact Information`（`/policies/contact-information`，必写且绝不能留空或泄露后台注册主体！）**，欧洲站同步写入 `Legal Notice`（`/policies/legal-notice`）。
 - **B. Online Store 独立页面（`Online Store → Pages`，全部设为 Visible）**：以 HTML 源码模式（Code View）写入 `body_html`（完整保留 `<details>` 折叠标签与 `.sf-summary-grid` 摘要卡片样式！），逐一发布 `About Us`、`Contact Us`（用 `contact` 模板）、`Payment Policy`、`FAQ` 以及与内置政策正文同步的 4 个独立政策页（欧洲站加法定页）。
-- **C. 品牌博客自动交付（`Online Store → Blog posts`，系统全自动完成，无需员工写稿！）**：
-  - 按本店真实商品品类、已核实规格与**对应市场的目标语言**（如 EN / FR / DE / PL / ES / IT / NL 等），**自动撰写并发布 3–5 篇高质量原创实用博文**（主题覆盖：选购指南、尺寸/测量/搭配指南、安装或使用教程、清洁保养方法、典型场景解决方案）；
-  - 每篇博文配 1 张 **ImageGen 原创无字/无水印场景封面图**，正文自然内链到本店真实在售商品或系列，严禁虚假医疗/绝对承诺、严禁伪造评价、严禁残留中文或第三方品牌名；
-  - 将博客名称本地化（如英文 `Journal` / 法语 `Guides & Conseils` / 德语 `Ratgeber` / 波兰语 `Poradnik` / 西语 `Guías` / 意语 `Guide` / 荷语 `Gids`），并挂载到页脚 `Company & Legal` 或顶部导航，绝不留下 0 篇空博客。
+- **C. 品牌博客自动交付（`Online Store → Blog posts`，系统全自动完成，无需员工写稿，且严禁“AI 味八股文”！）**：
+  - 按本店真实商品品类、已核实规格与**对应市场的目标语言**（如 EN / FR / DE / PL / ES / IT / NL 等），**自动撰写并发布 3–5 篇真正对买家有实用价值的编辑级原创博文**；
+  - **去 AI 味写作铁律（达到欧美头部 DTC 杂志专栏水准）**：
+    1. **严禁 AI 八股套话与翻译腔**：禁止使用 `In today's fast-paced world`、`Unlock the power of`、`Elevate your ...`、`Look no further`、`Delve into`、`Game-changer`、`Revolutionize`、`In conclusion` 等空洞套话（非英语市场同样禁止对应翻译腔）；开篇直接切入买家真实痛点或具体场景；
+    2. **每篇必须有真实数据与实操干货**：结合本店真实在售商品的具体尺寸、材质、安装/使用步骤，用清晰短段落、要点清单或对比表格解决买家真实决策犹豫（例如：具体怎么量尺寸、租房免打孔怎么装、不同材质如何清洗保养）；
+    3. **3–5 篇视角严格互异**：按「尺寸/选型指南」「具体痛点场景方案」「上手安装/使用教程」「清洁与长期养护」「款式对比与搭配」5 个不同切入点展开，绝不套同一结构复读；
+    4. **完整发布要素**：每篇配 1 张 **ImageGen 原创无字/无水印场景封面图**，正文自然内链 1–2 个本店真实在售商品/系列，同步填齐干净的 **Excerpt 摘要** 与 **SEO Title / Meta Description**，严禁虚假医疗/绝对承诺、严禁伪造评价、严禁残留中文或第三方品牌名；
+  - 将博客名称本地化（如英文 `Journal` / 法语 `Guides & Conseils` / 德语 `Ratgeber` / 波兰语 `Poradnik` / 西语 `Guías` / 意语 `Guide` / 荷语 `Gids`），并挂载到页脚 `Company & Legal`（`build_navigation_plan` 已自动纳入），绝不留下 0 篇空博客。
 
 ## 3. 配置网站主导航与 4 列原生合规页脚（`Online Store → Navigation` + `footer_columns`）
 
