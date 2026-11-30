@@ -52,6 +52,22 @@ def _auto_forbidden_terms(store, entity_name, extra_terms=None):
             val = str(report.get(key) or "").strip()
             if val and val.lower() != str(entity_name or "").lower():
                 terms.append(val)
+    if store.file("goods-plan.json").exists():
+        try:
+            plan = store.read("goods-plan.json")
+            confirmed_brand = ""
+            if store.file("store-facts.json").exists():
+                confirmed_brand = str(facts.confirmed(store.read("store-facts.json")).get("brand.display_name") or "").strip().lower()
+            for prod in plan.get("products", []):
+                for fb in prod.get("forbidden_brands", []) or []:
+                    val = str(fb or "").strip()
+                    if val and val.lower() != confirmed_brand:
+                        terms.append(val)
+                sv = str(prod.get("source_vendor") or "").strip()
+                if sv and confirmed_brand and sv.lower() != confirmed_brand:
+                    terms.append(sv)
+        except (ValueError, KeyError, OSError):
+            pass
     seen = set()
     unique = []
     for t in terms:

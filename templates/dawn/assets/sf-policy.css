@@ -414,4 +414,13 @@ main[data-template="page.contact"],
     white-space: nowrap;
     min-height: 4.4rem;
   }
+  .sf-policy-doc table,
+  .shopify-policy__body table,
+  .rte table {
+    display: block;
+    width: 100%;
+    max-width: 100%;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+  }
 }

@@ -8,7 +8,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from shared import design, facts, goods, state
+from shared import audit, design, facts, goods, pages, state
 from shared.storage import Store, dump
 
 
@@ -246,7 +246,48 @@ class V9FullWorkflowAndProductEnrichmentTest(unittest.TestCase):
         self.assertIn("grid-template-columns: repeat(2, minmax(0, 1fr))", sections_css)
         self.assertIn("grid-template-columns: repeat(2, minmax(0, 1fr))", policy_css)
         self.assertIn("flex-wrap: nowrap", policy_css)
+        self.assertIn("overflow-x: auto", policy_css)
+        self.assertIn("font-size: 16px", sections_css)
+        self.assertIn("max-height: 20rem", sections_css)
         self.assertIn("metrics.scrollHeight > 7600", browser_js)
+        self.assertIn("smallMobileInputs", browser_js)
+
+    def test_localized_product_attrs_blog_nav_and_audit_forbidden_brand_sync(self):
+        fr_attrs = goods.recommend_product_attributes(
+            "window-coverings", title="Rideau occultant", brand="MaisonClair", market="FR"
+        )
+        self.assertEqual(fr_attrs["product_type"], "Stores et rideaux")
+        self.assertIn("Stores et rideaux", fr_attrs["tags"])
+        self.assertNotIn("Window Shades", fr_attrs["tags"])
+
+        nav = pages.build_navigation_plan(
+            {"about": {"title": "À propos", "path": "/fr-fr/pages/about-us", "handle": "about-us"}},
+            ["about"], "/fr-fr", language="fr",
+        )
+        legal_urls = [item["url"] for item in nav["footer_menus"]["company_and_legal"]]
+        legal_titles = [item["title"] for item in nav["footer_menus"]["company_and_legal"]]
+        self.assertIn("/fr-fr/blogs/news", legal_urls)
+        self.assertIn("Guides & Conseils", legal_titles)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            store = self._make_store(tmp)
+            goods.catalog(store, {
+                "shop_domain": store.shop,
+                "facts_version": 1,
+                "products": [{
+                    "product_id": "gid://shopify/Product/9002",
+                    "sku": "DOZ-WND-002",
+                    "title": "Blackout Shade",
+                    "category": "window-coverings",
+                    "source_vendor": "Sun Zero",
+                    "forbidden_brands": ["OldShopBrand"],
+                    "variant_ids": ["v1"],
+                    "source_images": [],
+                }],
+            })
+            terms = audit._auto_forbidden_terms(store, "Dozeveil LLC")
+            self.assertIn("Sun Zero", terms)
+            self.assertIn("OldShopBrand", terms)
 
 
 if __name__ == "__main__":

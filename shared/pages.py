@@ -566,11 +566,20 @@ def build_navigation_plan(output, required, market_path, language="en"):
         if key in output:
             footer_support.append({"title": output[key]["title"], "url": output[key]["path"],
                                    "standalone_page": output[key].get("standalone_path")})
+    blog_label = {
+        "fr": "Guides & Conseils",
+        "de": "Ratgeber",
+        "pl": "Poradnik",
+        "es": "Guías",
+        "it": "Guide",
+        "nl": "Gids",
+    }.get(lang, "Journal")
     footer_legal = []
     for key in ("about", "privacy", "terms", "legal", "withdrawal"):
         if key in output:
             footer_legal.append({"title": output[key]["title"], "url": output[key]["path"],
                                  "standalone_page": output[key].get("standalone_path")})
+    footer_legal.append({"title": blog_label, "url": f"{market_path}/blogs/news", "standalone_page": None})
     online_store_pages = []
     shopify_policies = []
     for key, item in output.items():

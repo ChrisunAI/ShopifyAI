@@ -442,8 +442,15 @@ export async function auditStorefront(browser, baseUrl, output, { pages = DEFAUL
         const robotsMeta = (document.querySelector('meta[name="robots"]')?.getAttribute('content') || '').trim();
         const canonicalHref = (document.querySelector('link[rel="canonical"]')?.getAttribute('href') || '').trim();
         const scrollHeight = Math.round(document.documentElement.scrollHeight || 0);
+        const smallMobileInputs = [...document.querySelectorAll('input[type="text"], input[type="email"], input[type="search"], textarea, select')]
+          .filter((el) => {
+            const rect = el.getBoundingClientRect();
+            if (rect.width < 10 || rect.height < 10) return false;
+            const fs = parseFloat(getComputedStyle(el).fontSize || '16');
+            return Number.isFinite(fs) && fs < 15.5;
+          }).length;
         return {
-          overflow, scrollHeight, hasCjk, text, brokenImgs, deadHashLinks, hasFavicon,
+          overflow, scrollHeight, smallMobileInputs, hasCjk, text, brokenImgs, deadHashLinks, hasFavicon,
           robotsMeta, canonicalHref,
           footerHasContactInBlocks, contactOutsideFooter, footerPoweredBy, paymentIcons, footerFontMismatch,
           fontVarBroken, lookbookTopOverlay, lookbookHasHole, singularPluralBug, duplicateSectionImages,
@@ -541,6 +548,13 @@ export async function auditStorefront(browser, baseUrl, output, { pages = DEFAUL
           severity: 'P2',
           area: 'home-390',
           reason: `手机端首页纵向过长（${metrics.scrollHeight}px，超 9 屏），请确认品类/卖点/对比/Lookbook 已启用移动端 2 列或横向滑动布局`,
+        });
+      }
+      if (width === 390 && !isPasswordGate && metrics.smallMobileInputs > 0) {
+        results.issues.push({
+          severity: 'P2',
+          area: 'home-390',
+          reason: `手机端检测到 ${metrics.smallMobileInputs} 个输入框字号小于 16px，易触发 iOS Safari 自动放大，请设为 font-size: 16px`,
         });
       }
       if (metrics.brokenImgs.length) results.issues.push({ severity: 'P1', area: `home-${width}`, reason: `存在破图 (${metrics.brokenImgs.length})` });
@@ -668,18 +682,19 @@ export async function auditStorefront(browser, baseUrl, output, { pages = DEFAUL
           };
         });
         let mobileOverflow = false;
-        if (isCollection && marketEval.market_verified && !checkedMobileCollection) {
-          checkedMobileCollection = true;
-          await page.setViewportSize({ width: 390, height: 844 });
-          mobileOverflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 2);
-          if (mobileOverflow) results.issues.push({ severity: 'P1', area: `${rel}-390`, reason: '分类页手机端存在横向溢出' });
-        }
         const isAbout = aboutPageMatcher.test(canonicalPath);
         const isCorePolicy = corePolicyMatcher.test(canonicalPath);
         const isContact = contactPageMatcher.test(canonicalPath);
         const isFaq = faqPageMatcher.test(canonicalPath);
         const isPayment = paymentPageMatcher.test(canonicalPath);
         const isTrustPage = isAbout || isCorePolicy || isContact || isFaq || legalExtraMatcher.test(canonicalPath);
+        if (marketEval.market_verified && ((isCollection && !checkedMobileCollection) || (isTrustPage && !savedAboutShot && isAbout) || isContact || isFaq)) {
+          if (isCollection) checkedMobileCollection = true;
+          await page.setViewportSize({ width: 390, height: 844 });
+          mobileOverflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 2);
+          if (mobileOverflow) results.issues.push({ severity: 'P1', area: `${rel}-390`, reason: '该页面手机端（390px）存在横向溢出' });
+          await page.setViewportSize({ width: 1440, height: 1000 });
+        }
         if (marketEval.market_verified && isAbout && !savedAboutShot) {
           savedAboutShot = true;
           await page.screenshot({ path: path.join(output, 'about-1440.png'), fullPage: true, timeout: 20000 }).catch(() => null);

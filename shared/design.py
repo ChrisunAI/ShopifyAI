@@ -2208,11 +2208,25 @@ footer.footer .copyright__content a {{
     display: inline-flex;
     align-items: center;
   }}
-  /* 移动端阅读舒适度与防长词撑破 */
+  /* 移动端阅读舒适度、表格防撑破与 iOS 输入框 >=16px 防自动放大 */
   .rte, .shopify-policy__body {{
     font-size: 1.52rem;
     line-height: 1.68;
     overflow-wrap: anywhere;
+  }}
+  .rte table, .shopify-policy__body table {{
+    display: block;
+    max-width: 100%;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+  }}
+  input[type="text"],
+  input[type="email"],
+  input[type="search"],
+  input[type="tel"],
+  textarea,
+  select {{
+    font-size: 16px !important;
   }}
 }}
 """

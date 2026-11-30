@@ -22,6 +22,33 @@ TEMP_FILENAME = re.compile(r"(?:^|[-_])test(?:[-_.]|$)", re.I)
 TITLE_NOISE = re.compile(r"(?:【|】|\||1688|跨境专供|包邮|爆款|新品首发|\bSKU\s*:)", re.I)
 DIRTY_SKU = re.compile(r"(?:1688|taobao|tmall|test|demo|sku\s*:|[\u4e00-\u9fff])", re.I)
 IMPERIAL_MARKETS = {"US"}
+MARKET_DEFAULT_LANG = {
+    "US": "en", "GB": "en", "UK": "en", "CA": "en", "AU": "en", "NZ": "en", "IE": "en",
+    "FR": "fr", "BE": "fr", "DE": "de", "AT": "de", "CH": "de",
+    "PL": "pl", "ES": "es", "IT": "it", "NL": "nl",
+}
+LOCALIZED_PRODUCT_TYPES = {
+    "window-coverings": {"fr": "Stores et rideaux", "de": "Vorhänge & Rollos", "pl": "Zasłony i rolety", "es": "Estores y cortinas", "it": "Tende e oscuranti", "nl": "Gordijnen & rolgordijnen"},
+    "home": {"fr": "Décoration intérieure", "de": "Wohnaccessoires", "pl": "Dekoracje domu", "es": "Decoración del hogar", "it": "Arredo casa", "nl": "Woonaccessoires"},
+    "apparel": {"fr": "Vêtements", "de": "Bekleidung", "pl": "Odzież", "es": "Ropa", "it": "Abbigliamento", "nl": "Kleding"},
+    "beauty": {"fr": "Soins de la peau", "de": "Hautpflege", "pl": "Pielęgnacja skóry", "es": "Cuidado de la piel", "it": "Cura della pelle", "nl": "Huidverzorging"},
+    "electronics": {"fr": "Accessoires électroniques", "de": "Elektronikzubehör", "pl": "Akcesoria elektroniczne", "es": "Accesorios electrónicos", "it": "Accessori elettronici", "nl": "Elektronica-accessoires"},
+    "kitchen": {"fr": "Cuisine et salle à manger", "de": "Küche & Essen", "pl": "Kuchnia i jadalnia", "es": "Cocina y comedor", "it": "Cucina e tavola", "nl": "Keuken & tafelen"},
+    "pet": {"fr": "Accessoires pour animaux", "de": "Haustierbedarf", "pl": "Akcesoria dla zwierząt", "es": "Accesorios para mascotas", "it": "Accessori per animali", "nl": "Dierenbenodigdheden"},
+    "outdoor": {"fr": "Équipement plein air", "de": "Outdoor-Ausrüstung", "pl": "Sprzęt outdoorowy", "es": "Equipamiento exterior", "it": "Attrezzatura outdoor", "nl": "Outdoor uitrusting"},
+    "jewelry": {"fr": "Bijoux", "de": "Schmuck", "pl": "Biżuteria", "es": "Joyería", "it": "Gioielli", "nl": "Sieraden"},
+    "accessories": {"fr": "Accessoires", "de": "Accessoires", "pl": "Akcesoria", "es": "Accesorios", "it": "Accessori", "nl": "Accessoires"},
+    "baby": {"fr": "Essentiels bébé", "de": "Babyausstattung", "pl": "Artykuły dla niemowląt", "es": "Esenciales de bebé", "it": "Essenziali neonato", "nl": "Babybenodigdheden"},
+    "fitness": {"fr": "Équipement fitness", "de": "Fitnessgeräte", "pl": "Sprzęt fitness", "es": "Equipamiento fitness", "it": "Attrezzatura fitness", "nl": "Fitnessapparatuur"},
+}
+LOCALIZED_DEFAULT_TAGS = {
+    "fr": ["Nouveauté", "Essentiel", "Qualité"],
+    "de": ["Neuheit", "Alltag", "Qualität"],
+    "pl": ["Nowość", "Codzienność", "Jakość"],
+    "es": ["Novedad", "Esencial", "Calidad"],
+    "it": ["Novità", "Essenziale", "Qualità"],
+    "nl": ["Nieuw", "Dagelijks", "Kwaliteit"],
+}
 
 # 基于跨境主流品类的同类商品打包重量与尺寸合理调研参考区间（单位：lb / in，公制市场自动换算 kg / cm）
 CATEGORY_PRODUCT_DEFAULTS = {
@@ -249,9 +276,11 @@ def recommend_product_attributes(category, title="", brand="", market="US", exis
         estimated_fields.append("sku")
 
     vendor = str(brand or "").strip() or str(existing.get("vendor") or "").strip()
+    lang_code = MARKET_DEFAULT_LANG.get(market_code, "en")
+    localized_type = LOCALIZED_PRODUCT_TYPES.get(cat_key, {}).get(lang_code) or profile["product_type"]
     product_type = str(existing.get("product_type") or "").strip()
     if not product_type or CJK_PATTERN.search(product_type):
-        product_type = profile["product_type"]
+        product_type = localized_type
         estimated_fields.append("product_type")
 
     raw_tags = existing.get("tags") or []
@@ -259,7 +288,7 @@ def recommend_product_attributes(category, title="", brand="", market="US", exis
         raw_tags = [t.strip() for t in raw_tags.split(",") if t.strip()]
     clean_tags = [t for t in raw_tags if isinstance(t, str) and t.strip() and not CJK_PATTERN.search(t)]
     if not clean_tags:
-        clean_tags = list(profile["default_tags"])
+        clean_tags = [localized_type, *LOCALIZED_DEFAULT_TAGS[lang_code]] if lang_code in LOCALIZED_DEFAULT_TAGS else list(profile["default_tags"])
         estimated_fields.append("tags")
 
     product_category = str(existing.get("product_category") or "").strip() or profile["taxonomy"]
