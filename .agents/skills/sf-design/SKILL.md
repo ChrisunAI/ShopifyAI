@@ -44,10 +44,10 @@ description: 建站助手内部的首页 ImageGen 素材定制、Dawn 2.0 组件
   5. **100% 字体统一、完整支付图标且零 `Powered by Shopify` 的原生 4 列旗舰页脚**：
      - **严禁手写自定义 `<nav>` 破坏 Dawn 原生网格！** 在蓝图配置 `footer_columns` 绑定 3 个原生页脚菜单（`Shop` / `Customer Care` / `Company & Legal`），`factory.py dawn` 会自动完成三件事：① 注入第 1 列经营主体与联系方式并统一 4 列字号/字重；② 自动生成 `sections/footer.liquid` 标准补丁移除 `Powered by Shopify`；③ 自动依据 `store-facts.json` 已确认的支付方式补全真实支付图标（解决 PayPal 承接信用卡时 `shop.enabled_payment_types` 只吐单个 PayPal 图标的 Shopify 限制）。**打包推送时必须包含清单中生成的 `sections/footer.liquid`，切勿用官方未补丁版本覆盖它！**
 - **同步配齐 Dawn `settings_data.json`、浏览器 Favicon、辅助原生模板与结账页品牌化（全部由系统自动完成）**：
-  - 将生成的 **512×512 方形品牌 Favicon** 与 **Logo** 上传至 Shopify Files 并在蓝图传入 `favicon` / `logo`，`factory.py dawn` 会**自动写入 `config/settings_data.json`**，并同步自动开启 **侧滑抽屉购物车（`cart_type: "drawer"`）**、**关闭滚动隐藏动画（`animations_reveal_on_scroll: false`）**与网格间距（`28 / 36`），绝不遗漏浏览器 Favicon！
+  - 将生成的 **512×512 方形品牌 Favicon** 与 **Logo** 上传至 Shopify Files 并在蓝图传入 `favicon` / `logo`，`factory.py dawn` 会**自动写入 `config/settings_data.json`（含 `logo_width: 130`，自动统一 PC 页眉、移动端页眉、独立购物车页 `/cart` 与密码页 Logo）**，并同步自动开启 **侧滑抽屉购物车（`cart_type: "drawer"`）**、**关闭滚动隐藏动画（`animations_reveal_on_scroll: false`）**与网格间距（`28 / 36`），绝不遗漏浏览器 Favicon 与购物车页 Logo！
   - 同时配置顶部 Announcement Bar、Header 菜单绑定、支付图标开启与 `Preferences` 社交分享预览图（`1200×630`），清理所有默认占位残留；
   - `factory.py dawn` 会同步打磨 **`templates/search.json`（开启筛选与排序）、`templates/cart.json`、`templates/404.json`、`templates/blog.json`、`templates/article.json`** 的纯白底与舒展排版，确保非核心页面同样无裸奔感；
-  - 同步核对 **Shopify Admin → Settings → Checkout → Customize** 已上传品牌 Logo 与品牌主强调色按钮，保证从加购到结账 100% 视觉连贯。
+  - **全站 Logo 统一必查**：同步核对 **Shopify Admin → Settings → Checkout → Customize** 已上传与前台完全一致的品牌 Logo 与主强调色按钮（结账页 Logo 独立于主题设置，绝不可遗漏！），保证从首页 → 购物车 → 结账页 100% 品牌一致。
 
 ## 4. 推送草稿、全维双端实拍质检与记录确认 B
 

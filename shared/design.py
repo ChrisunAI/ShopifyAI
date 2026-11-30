@@ -1519,6 +1519,8 @@ def build(store, base, blueprint):
                 changed_settings = True
             if logo_ref:
                 current["logo"] = logo_ref
+                if not current.get("logo_width") or int(current.get("logo_width", 0) or 0) < 100:
+                    current["logo_width"] = 130
                 changed_settings = True
             if storefront:
                 current["cart_type"] = "drawer"

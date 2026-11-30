@@ -235,6 +235,7 @@ class V9FullWorkflowAndProductEnrichmentTest(unittest.TestCase):
             patched = json.loads(store.file("dawn-patch/config/settings_data.json").read_text(encoding="utf-8"))
             self.assertEqual(patched["current"]["favicon"], "shopify://shop_images/dozeveil-favicon.png")
             self.assertEqual(patched["current"]["logo"], "shopify://shop_images/dozeveil-logo.png")
+            self.assertEqual(patched["current"]["logo_width"], 130)
             self.assertEqual(patched["current"]["cart_type"], "page")  # storefront not enabled in minimal blueprint
 
     def test_mobile_first_responsive_css_and_scroll_height_guard(self):
@@ -251,6 +252,10 @@ class V9FullWorkflowAndProductEnrichmentTest(unittest.TestCase):
         self.assertIn("max-height: 20rem", sections_css)
         self.assertIn("metrics.scrollHeight > 7600", browser_js)
         self.assertIn("smallMobileInputs", browser_js)
+        self.assertIn("policySyncPairs", browser_js)
+        self.assertIn("hasHeaderLogo", browser_js)
+        self.assertIn("as seen on (?:forbes|vogue)", browser_js)
+        self.assertIn("商品页发现模板占位词", browser_js)
 
     def test_localized_product_attrs_blog_nav_and_audit_forbidden_brand_sync(self):
         fr_attrs = goods.recommend_product_attributes(

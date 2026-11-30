@@ -334,7 +334,8 @@ export async function auditStorefront(browser, baseUrl, output, { pages = DEFAUL
         results.password_unlocked = !new URL(page.url()).pathname.includes('/password');
       }
     }
-    const placeholderRegex = /lorem ipsum|talk about your brand|example product title|share information about your brand|your store name|pair text with an image to focus on your chosen/i;
+    const placeholderRegex = /lorem ipsum|talk about your brand|example product title|share information about your brand|your store name|pair text with an image to focus on your chosen|describe a product|multimedia collage|example@example\.com|123 main st|555-555-5555|as seen on (?:forbes|vogue)|only 1 left in stock|\{\{[^}]{1,60}\}\}|\{%[^%]{1,60}%\}/i;
+    const bannedClaimRegex = /\b(?:miracle cure|100%\s+guaranteed\s+cure|clinically proven to cure)\b/i;
     const discoveredProductPaths = new Set();
     const discoveredNavPaths = new Set();
     let footerPaymentIcons = [];
@@ -356,6 +357,7 @@ export async function auditStorefront(browser, baseUrl, output, { pages = DEFAUL
         })).filter((item) => item.href && !item.href.startsWith('javascript:'));
         const deadHashLinks = nav.filter((item) => item.rawHref === '#' || item.rawHref === '').map((item) => `${item.area}:${item.label || '#'}`);
         const hasFavicon = Boolean(document.querySelector('link[rel*="icon"][href]'));
+        const hasHeaderLogo = [...document.querySelectorAll('header img[src]')].some((img) => img.complete && img.naturalWidth > 0);
         const footerEl = document.querySelector('footer');
         const footerBlocks = footerEl ? [...footerEl.querySelectorAll('.footer-block')] : [];
         const footerHasContactInBlocks = footerBlocks.some((blk) => /mailto:|tel:/.test(blk.innerHTML) || /@/.test(blk.innerText || ''));
@@ -450,7 +452,7 @@ export async function auditStorefront(browser, baseUrl, output, { pages = DEFAUL
             return Number.isFinite(fs) && fs < 15.5;
           }).length;
         return {
-          overflow, scrollHeight, smallMobileInputs, hasCjk, text, brokenImgs, deadHashLinks, hasFavicon,
+          overflow, scrollHeight, smallMobileInputs, hasCjk, text, brokenImgs, deadHashLinks, hasFavicon, hasHeaderLogo,
           robotsMeta, canonicalHref,
           footerHasContactInBlocks, contactOutsideFooter, footerPoweredBy, paymentIcons, footerFontMismatch,
           fontVarBroken, lookbookTopOverlay, lookbookHasHole, singularPluralBug, duplicateSectionImages,
@@ -578,6 +580,13 @@ export async function auditStorefront(browser, baseUrl, output, { pages = DEFAUL
           reason: '未检测到浏览器 Favicon 图标（请在 config/settings_data.json 或主题设置中写入已生成的 512×512 品牌 Favicon）',
         });
       }
+      if (width === 1440 && !isPasswordGate && !localFixture && !metrics.hasHeaderLogo) {
+        results.issues.push({
+          severity: 'P1',
+          area: 'brand-logo',
+          reason: '页眉未检测到有效品牌 Logo 图片（或图片加载失败），请确认 config/settings_data.json 已统一写入品牌 Logo',
+        });
+      }
       if (width === 1440 && !isPasswordGate && /\bnoindex\b/i.test(metrics.robotsMeta || '')) {
         results.issues.push({ severity: 'P0', area: 'seo-robots', reason: `首页检测到 meta robots="${metrics.robotsMeta}"（含 noindex），将阻断 Google 与 GMC 抓取` });
       }
@@ -678,6 +687,7 @@ export async function auditStorefront(browser, baseUrl, output, { pages = DEFAUL
             bgSpread,
             bgRosyPink,
             articleCount: mainEl.querySelectorAll('article, .article-card, a[href*="/blogs/"]').length,
+            hasHeaderLogo: [...document.querySelectorAll('header img[src]')].some((img) => img.complete && img.naturalWidth > 0),
             productLinks,
           };
         });
@@ -792,6 +802,9 @@ export async function auditStorefront(browser, baseUrl, output, { pages = DEFAUL
               results.issues.push({ severity: 'P2', area: rel, reason: `博客列表页当前仅 ${body.articleCount} 篇文章，建议自动补足至 3–5 篇目标市场语言实用指南博文` });
             }
           }
+          if (canonicalPath === '/cart' && !localFixture && !body.hasHeaderLogo) {
+            results.issues.push({ severity: 'P1', area: rel, reason: '购物车页页眉缺失品牌 Logo 图片，请核对全站 Logo 统一配置' });
+          }
           if (isPayment && /\b(?:credit|debit|visa|mastercard|card|carte|kreditkarte|tarjeta|carta|creditcard)\b|信用卡|借记卡/i.test(body.text)) {
             paymentPolicyMentionsCards = true;
           }
@@ -811,6 +824,31 @@ export async function auditStorefront(browser, baseUrl, output, { pages = DEFAUL
           error: String(err.message || err),
         });
         results.issues.push({ severity: 'P1', area: rel, reason: '页面加载失败' });
+      }
+    }
+
+    // 跨页一致性硬校验：核对 Online Store 独立政策页 (/pages/*) 与购物车/结账页引用的 Shopify 原生政策页 (/policies/*) 是否同步
+    const verifiedPageLen = new Map();
+    for (const p of results.pages) {
+      if (p.market_verified && p.status === 200) {
+        verifiedPageLen.set(stripMarketPrefix(p.path), Number(p.text_length || 0));
+      }
+    }
+    const policySyncPairs = [
+      ['/pages/shipping-policy', '/policies/shipping-policy', 'Shipping Policy'],
+      ['/pages/return-refund-policy', '/policies/refund-policy', 'Return & Refund Policy'],
+      ['/pages/privacy-policy', '/policies/privacy-policy', 'Privacy Policy'],
+      ['/pages/terms-of-service', '/policies/terms-of-service', 'Terms of Service'],
+    ];
+    for (const [standalonePath, nativePath, label] of policySyncPairs) {
+      const standaloneLen = verifiedPageLen.get(standalonePath);
+      const nativeLen = verifiedPageLen.get(nativePath);
+      if (standaloneLen >= 400 && (nativeLen === undefined || nativeLen < Math.max(200, Math.round(standaloneLen * 0.4)))) {
+        results.issues.push({
+          severity: 'P1',
+          area: nativePath,
+          reason: `独立页 ${standalonePath}（${standaloneLen} 字符）与 Shopify 原生结账/购物车政策页 ${nativePath}（${nativeLen ?? 0} 字符）内容不同步，请立即同步至 Settings → Policies（${label}）`,
+        });
       }
     }
 
@@ -977,6 +1015,9 @@ export async function auditStorefront(browser, baseUrl, output, { pages = DEFAUL
           if (!info.hasTabs) results.issues.push({ severity: 'P2', area: prodPath, reason: '商品页下方未使用品牌级多 Tab 详情区（sf-product-tabs）' });
           if (info.h1Lines > 2 || (!allowCjk && info.h1Text.length > 58)) results.issues.push({ severity: 'P2', area: prodPath, reason: `站内商品标题偏长或桌面端折行超过 2 行（${info.h1Lines} 行 / ${info.h1Text.length} 字符），建议精简站内 title 并将关键词放入 seo_title` });
           if (info.hasCompareAt) results.issues.push({ severity: 'P2', area: prodPath, reason: '商品页存在划线原价，请核实是否具有真实历史销售依据以免触发 GMC 虚假促销' });
+          const prodPlaceholder = info.text.match(placeholderRegex);
+          if (prodPlaceholder) results.issues.push({ severity: 'P1', area: prodPath, reason: `商品页发现模板占位词或未解析标签残留：${prodPlaceholder[0]}` });
+          if (bannedClaimRegex.test(info.text)) results.issues.push({ severity: 'P1', area: prodPath, reason: '商品页存在易触发 GMC 拒审的夸大医疗或绝对承诺话术' });
         }
         if (leaked.length) results.issues.push({ severity: 'P0', area: prodPath, reason: `商品页泄露后台注册主体：${leaked.join(', ')}` });
       } catch (err) {
