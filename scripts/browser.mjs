@@ -153,7 +153,7 @@ function stripQuery(rawUrl) {
 }
 
 const MARKET_PREFIX_RE = /^\/([a-z]{2}(?:-[a-z]{2,4})?)(?=\/|$)/i;
-const LOCALIZED_AUDIT_PATH_RE = /^\/(?:[a-z]{2}(?:-[a-z]{2,4})?\/)?(pages|policies|collections)\//i;
+const LOCALIZED_AUDIT_PATH_RE = /^\/(?:[a-z]{2}(?:-[a-z]{2,4})?\/)?(pages|policies|collections|blogs)\//i;
 
 export function normalizePathname(pathname) {
   const clean = String(pathname || '/').replace(/\/{2,}/g, '/');
@@ -271,6 +271,14 @@ function renderAuditMarkdown(results) {
     }
     lines.push('');
   }
+  if (results.articles?.length) {
+    lines.push('## 博文深度检查明细', '', '| 博文路径 | HTTP | 状态 | 词/字数 | H2 数 | 列表/表 | 商品内链 | 标题 |', '| --- | --- | --- | --- | --- | --- | --- | --- |');
+    for (const a of results.articles) {
+      const h1 = String(a.h1 || a.title || '').replace(/\|/g, '\\|').slice(0, 50);
+      lines.push(`| \`${a.path}\` | ${a.status} | ${a.verification_label || a.verification_status || ''} | ${a.word_count ?? 0} ${a.length_unit || 'words'} | ${a.h2_count ?? 0} | ${a.list_items ?? 0}/${a.table_count ?? 0} | ${a.internal_shop_links ?? 0} | ${h1} |`);
+    }
+    lines.push('');
+  }
   if (results.issues.length) {
     lines.push('## 问题列表', '');
     for (const iss of results.issues) {
@@ -325,6 +333,7 @@ export async function auditStorefront(browser, baseUrl, output, { pages = DEFAUL
     market_summary: {},
     viewports: {},
     pages: [],
+    articles: [],
     products: [],
     nav_links: [],
     issues: [],
@@ -360,9 +369,10 @@ export async function auditStorefront(browser, baseUrl, output, { pages = DEFAUL
     }
     const placeholderRegex = /lorem ipsum|talk about your brand|example product title|share information about your brand|your store name|pair text with an image to focus on your chosen|describe a product|multimedia collage|example@example\.com|123 main st|555-555-5555|as seen on (?:forbes|vogue)|only 1 left in stock|\{\{[^}]{1,60}\}\}|\{%[^%]{1,60}%\}/i;
     const bannedClaimRegex = /\b(?:miracle cure|100%\s+guaranteed\s+cure|clinically proven to cure)\b/i;
-    const aiClicheRegex = /\b(?:in today'?s fast-paced world|unlock the power of|look no further|delve into|game-changer|elevate your .{1,24} experience)\b/i;
+    const aiClicheRegex = /\b(?:in today'?s fast-paced world|in today'?s busy world|in a world where|unlock the power of|look no further|delve into|game-?changer|revolutionize your|elevate your [a-z0-9 -]{1,28} (?:experience|space|routine|lifestyle|home|style)|in conclusion,|to sum up,|ultimately,\s+choosing the right|seamlessly blends?|testament to|tapestry of|navigate the world of|let'?s dive (?:right )?in|without further ado|it is important to note that|it'?s worth noting that|stands out as a|whether you'?re a [a-z0-9 -]{2,32} or a [a-z0-9 -]{2,32}|dans le monde (?:d'aujourd'hui|effr[ée]n[ée])|ne cherchez plus|en conclusion,|plongeons dans|in der heutigen schnelllebigen welt|suchen sie nicht weiter|zusammenfassend l[äa]sst sich sagen|tauchen wir ein|w dzisiejszym szybkim [śs]wiecie|nie szukaj dalej|podsumowuj[ąa]c,|en el mundo acelerado de hoy|no busques m[áa]s|en conclusi[óo]n,|nel mondo frenetico di oggi|non cercare oltre|in conclusione,|in de snelle wereld van vandaag|zoek niet verder|concluderend,)\b/i;
     const discoveredProductPaths = new Set();
     const discoveredNavPaths = new Set();
+    const discoveredArticlePaths = new Set();
     let footerPaymentIcons = [];
     for (const [width, height] of [[1440, 1000], [390, 844]]) {
       await page.setViewportSize({ width, height });
@@ -714,6 +724,19 @@ export async function auditStorefront(browser, baseUrl, output, { pages = DEFAUL
             !el.parentElement?.closest(cardSelector) && visible(el) && el.querySelector('a[href*="/products/"]'));
           const onSaleCards = cardEls.filter((el) =>
             [...el.querySelectorAll('.price--on-sale, s.price-item--regular, del')].some(visible)).length;
+          const articleLinkSet = new Set();
+          for (const a of mainEl.querySelectorAll('a[href*="/blogs/"]')) {
+            try {
+              const u = new URL(a.href);
+              if (u.origin !== location.origin) continue;
+              const segs = u.pathname.replace(/\/{2,}/g, '/').replace(/\/$/, '').split('/').filter(Boolean);
+              const blogIdx = segs.findIndex((s) => s.toLowerCase() === 'blogs');
+              if (blogIdx >= 0 && segs.length === blogIdx + 3 && segs[blogIdx + 2].toLowerCase() !== 'tagged') {
+                articleLinkSet.add(u.pathname.replace(/\/{2,}/g, '/').replace(/\/$/, ''));
+              }
+            } catch { /* ignore invalid blog link */ }
+          }
+          const articleLinks = [...articleLinkSet];
           return {
             title: document.title,
             htmlLang: (document.documentElement.getAttribute('lang') || '').trim(),
@@ -737,7 +760,8 @@ export async function auditStorefront(browser, baseUrl, output, { pages = DEFAUL
             bgLuminance: Number(bgLuminance.toFixed(3)),
             bgSpread,
             bgRosyPink,
-            articleCount: mainEl.querySelectorAll('article, .article-card, a[href*="/blogs/"]').length,
+            articleLinks,
+            articleCount: articleLinks.length || mainEl.querySelectorAll('article, .article-card').length,
             hasHeaderLogo: [...document.querySelectorAll('header img[src]')].some((img) => img.complete && img.naturalWidth > 0),
             productLinks,
           };
@@ -840,6 +864,12 @@ export async function auditStorefront(browser, baseUrl, output, { pages = DEFAUL
             if (/\bthe published policy (?:lists|does not list|states)\b/i.test(body.text)) {
               results.issues.push({ severity: 'P1', area: rel, reason: '政策页残留内部核对元描述（如 "The published policy lists..."），请替换为面向买家的正式条款' });
             }
+            if (/^\/(?:pages\/shipping-policy|policies\/shipping-policy)$/i.test(canonicalPath)) {
+              const hasDeliveryDays = /\b\d+\s*(?:[-–]\s*\d+\s*)?(?:business\s+|working\s+|calendar\s+)?(?:days?|jours?(?:\s+ouvr[ée]s)?|werktage[n]?|tage[n]?|dni(?:\s+roboczych)?|d[íi]as?(?:\s+laborables)?|giorni(?:\s+lavorativi)?|werkdagen|dagen)\b/i.test(body.text);
+              if (!hasDeliveryDays) {
+                results.issues.push({ severity: 'P1', area: rel, reason: '配送政策未写明具体的处理与运输工作日数字区间（如 1–2 / 4–7 business days），易触发 GMC 配送信息不符拒审' });
+              }
+            }
             if (/^\/(?:pages\/(?:return-refund-policy|refund-policy)|policies\/refund-policy)$/i.test(canonicalPath)) {
               const hasRefundDays = /(?:refund|remboursement|erstattung|zwrot|reembolso|rimborso|terugbetaling)[\s\S]{0,160}\b\d+\s*(?:[-–]\s*\d+\s*)?(?:business\s+|working\s+|calendar\s+)?(?:days?|jours?(?:\s+ouvr[ée]s)?|werktage[n]?|tage[n]?|dni(?:\s+roboczych)?|d[íi]as?(?:\s+laborables)?|giorni(?:\s+lavorativi)?|werkdagen|dagen)\b/i.test(body.text)
                 || /\b\d+\s*(?:[-–]\s*\d+\s*)?(?:business\s+|working\s+|calendar\s+)?(?:days?|jours?(?:\s+ouvr[ée]s)?|werktage[n]?|tage[n]?|dni(?:\s+roboczych)?|d[íi]as?(?:\s+laborables)?|giorni(?:\s+lavorativi)?|werkdagen|dagen)\b[\s\S]{0,80}(?:refund|remboursement|erstattung|zwrot|reembolso|rimborso|terugbetaling)/i.test(body.text);
@@ -866,7 +896,26 @@ export async function auditStorefront(browser, baseUrl, output, { pages = DEFAUL
           if (isFaq && body.detailsCount === 0) results.issues.push({ severity: 'P2', area: rel, reason: 'FAQ 页面未使用折叠手风琴样式（<details>），建议改为折叠式排版' });
           if (isContact && !body.hasContactForm) results.issues.push({ severity: 'P1', area: rel, reason: '联系页面未检测到原生联系表单（请确认页面模板已设为 contact）' });
           if (canonicalPath.startsWith('/blogs/')) {
-            if (canonicalPath.split('/').filter(Boolean).length === 2) {
+            const blogParts = canonicalPath.split('/').filter(Boolean);
+            const blogHandle = (blogParts[1] || '').toLowerCase();
+            if (blogHandle === 'news' || blogHandle === 'journal') {
+              results.issues.push({
+                severity: 'P1',
+                area: rel,
+                reason: `博客 URL 仍使用旧路径 "${canonicalPath}"（handle="${blogHandle}"），请将 Shopify 博客 URL handle 修改为 "blog"（/blogs/blog）并同步顶部与页脚导航链接`,
+              });
+            }
+            if (blogParts.length === 2) {
+              if (/^(?:news|journal)$/i.test((body.h1 || '').trim())) {
+                results.issues.push({
+                  severity: 'P1',
+                  area: rel,
+                  reason: `博客列表页标题仍为旧名称 "${body.h1}"，英文站应设为 "Blog"（小语种使用对应本地化标题）`,
+                });
+              }
+              for (const artLink of body.articleLinks || []) {
+                discoveredArticlePaths.add(normalizePathname(artLink));
+              }
               if (body.articleCount === 0) {
                 results.issues.push({ severity: 'P1', area: rel, reason: '检测到空博客列表页（0 篇文章），系统应自动发布 3–5 篇目标市场语言高质量博文' });
               } else if (body.articleCount < 3) {
@@ -875,7 +924,7 @@ export async function auditStorefront(browser, baseUrl, output, { pages = DEFAUL
             }
             const clicheMatch = body.text.match(aiClicheRegex);
             if (clicheMatch) {
-              results.issues.push({ severity: 'P2', area: rel, reason: `博客内容检测到典型 AI 八股套话（"${clicheMatch[0]}"），建议润色为结合真实商品规格的编辑级实用文案` });
+              results.issues.push({ severity: 'P1', area: rel, reason: `博客内容检测到典型 AI 八股套话（"${clicheMatch[0]}"），请改写为结合真实商品规格的高价值实用指南` });
             }
           }
           if (canonicalPath === '/cart' && !localFixture && !body.hasHeaderLogo) {
@@ -947,6 +996,178 @@ export async function auditStorefront(browser, baseUrl, output, { pages = DEFAUL
         area: 'footer',
         reason: `付款政策或配置包含信用卡/借记卡收款，但页脚仅显示 [${footerPaymentIcons.join(', ')}]，缺失 Visa/Mastercard 等信用卡图标`,
       });
+    }
+
+    // 深度抽查博客文章页（最多 5 篇：词数 ≥ 1,000、H2 结构、列表/表格、本店商品内链、去 AI 八股词、封面图、白底与 390px 溢出）
+    const sampleArticles = [...discoveredArticlePaths].slice(0, 5);
+    let savedArticleShot = false;
+    for (let aIdx = 0; aIdx < sampleArticles.length; aIdx++) {
+      const artPath = sampleArticles[aIdx];
+      const target = withPreview(artPath);
+      const requestedUrl = stripQuery(target);
+      try {
+        await page.setViewportSize({ width: 1440, height: 1000 });
+        const res = await page.goto(target, { waitUntil: 'domcontentloaded', timeout: 20000 });
+        await page.locator('body').waitFor();
+        await settleImages(page);
+        const status = res?.status() || 0;
+        const actualUrlObj = new URL(page.url());
+        const actualUrl = stripQuery(page.url());
+        const isPasswordPage = actualUrlObj.pathname.includes('/password');
+        const marketEval = evaluateMarketStatus({
+          expectedOrigin: originUrl.origin,
+          actualOrigin: actualUrlObj.origin,
+          expectedPrefix: expectedMarketPrefix,
+          actualPathname: actualUrlObj.pathname,
+          status,
+          passwordGate: isPasswordPage,
+        });
+        const info = await page.evaluate(() => {
+          const mainEl = document.querySelector('main') || document.body;
+          const contentEl = mainEl.querySelector('.article-template__content, article .rte, .article__content, article') || mainEl;
+          const fullText = (mainEl.innerText || '').trim();
+          const bodyText = (contentEl.innerText || '').trim();
+          const h1 = (mainEl.querySelector('h1')?.innerText || '').trim();
+          const h2Count = contentEl.querySelectorAll('h2').length;
+          const listItems = contentEl.querySelectorAll('li').length;
+          const tableCount = contentEl.querySelectorAll('table').length;
+          const internalShopLinks = contentEl.querySelectorAll('a[href*="/products/"], a[href*="/collections/"]').length;
+          const imgs = [...mainEl.querySelectorAll('img')];
+          const brokenImgs = imgs.filter((i) => i.complete && i.naturalWidth === 0).map((i) => i.src);
+          const hasImage = imgs.some((i) => i.complete && i.naturalWidth > 0);
+          const parseBg = (el) => {
+            if (!el) return null;
+            const raw = getComputedStyle(el).backgroundColor || '';
+            const m = raw.match(/rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)(?:\s*,\s*([\d.]+))?\s*\)/i);
+            if (!m) return null;
+            const alpha = m[4] === undefined ? 1 : parseFloat(m[4]);
+            if (alpha < 0.1) return null;
+            return [Number(m[1]), Number(m[2]), Number(m[3])];
+          };
+          const bgRgb = parseBg(mainEl) || parseBg(document.body) || [255, 255, 255];
+          const [r, g, b] = bgRgb;
+          const lin = (v) => {
+            const s = v / 255;
+            return s <= 0.04045 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
+          };
+          const bgLuminance = 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b);
+          const bgSpread = Math.max(r, g, b) - Math.min(r, g, b);
+          const bgRosyPink = (r - g > 10) && (r - b > 15);
+          return {
+            title: document.title,
+            htmlLang: (document.documentElement.getAttribute('lang') || '').trim(),
+            h1,
+            fullText,
+            bodyText,
+            h2Count,
+            listItems,
+            tableCount,
+            internalShopLinks,
+            brokenImgs,
+            hasImage,
+            hasCjk: /[\u4e00-\u9fff\u3400-\u4dbf]/.test(fullText),
+            hasBoilerplateBracket: /\[(?:insert|your|add|company|store|email|address|phone)[^\]]*\]/i.test(fullText),
+            hasBannedClaim: /\b(?:miracle cure|100%\s+guaranteed\s+cure|clinically proven to cure)\b/i.test(fullText),
+            bgRgb,
+            bgLuminance: Number(bgLuminance.toFixed(3)),
+            bgSpread,
+            bgRosyPink,
+          };
+        });
+        let mobileOverflow = false;
+        if (marketEval.market_verified && !savedArticleShot) {
+          savedArticleShot = true;
+          await page.screenshot({ path: path.join(output, 'article-1440.png'), fullPage: true, timeout: 20000 }).catch(() => null);
+          await page.setViewportSize({ width: 390, height: 844 });
+          mobileOverflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 2);
+          if (mobileOverflow) results.issues.push({ severity: 'P1', area: `${artPath}-390`, reason: '博文页手机端（390px）存在横向溢出' });
+          await page.setViewportSize({ width: 1440, height: 1000 });
+        }
+        const wordCount = allowCjk
+          ? info.bodyText.replace(/\s+/g, '').length
+          : (info.bodyText.match(/[A-Za-z0-9\u00C0-\u024F\u1E00-\u1EFF]+(?:['’-][A-Za-z0-9\u00C0-\u024F\u1E00-\u1EFF]+)*/g) || []).length;
+        const lengthUnit = allowCjk ? 'chars' : 'words';
+        const minLen = allowCjk ? 1500 : 1000;
+        const leaked = checkForbidden(info.fullText);
+        const placeholderMatch = info.fullText.match(placeholderRegex);
+        const clicheMatch = info.fullText.match(aiClicheRegex);
+        results.articles.push({
+          path: artPath,
+          requested_url: requestedUrl,
+          url: actualUrl,
+          expected_market: marketEval.expected_market,
+          actual_market: marketEval.actual_market,
+          market_verified: marketEval.market_verified,
+          verification_status: marketEval.verification_status,
+          verification_label: marketEval.verification_label,
+          status,
+          title: info.title,
+          h1: info.h1,
+          word_count: wordCount,
+          length_unit: lengthUnit,
+          h2_count: info.h2Count,
+          list_items: info.listItems,
+          table_count: info.tableCount,
+          internal_shop_links: info.internalShopLinks,
+          has_image: info.hasImage,
+          broken_images: info.brokenImgs,
+          ai_cliche: clicheMatch ? clicheMatch[0] : '',
+          mobile_overflow: mobileOverflow,
+        });
+        if (status !== 200 || isPasswordPage) {
+          results.issues.push({ severity: 'P1', area: artPath, reason: `博文页不可访问 HTTP ${status}` });
+        } else if (!marketEval.market_verified) {
+          results.issues.push({ severity: 'P1', area: artPath, reason: `博文页${marketEval.market_mismatch_reason}（实际打开：${actualUrl}），已标为「未验证」` });
+        }
+        if (marketEval.market_verified) {
+          if (info.brokenImgs.length) results.issues.push({ severity: 'P1', area: artPath, reason: `博文页存在破图 (${info.brokenImgs.length})` });
+          if (!allowCjk && info.hasCjk) results.issues.push({ severity: 'P1', area: artPath, reason: '非中文站点博文页检测到中文残留字符' });
+          if (placeholderMatch) results.issues.push({ severity: 'P1', area: artPath, reason: `博文页残留模板占位词：${placeholderMatch[0]}` });
+          if (info.hasBoilerplateBracket) results.issues.push({ severity: 'P1', area: artPath, reason: '博文页残留方括号模板占位符' });
+          if (info.hasBannedClaim) results.issues.push({ severity: 'P1', area: artPath, reason: '博文页存在易触发 GMC 拒审的夸大医疗或绝对承诺话术' });
+          if (info.bgRosyPink || info.bgSpread > 22 || info.bgLuminance < 0.85) {
+            results.issues.push({ severity: 'P1', area: artPath, reason: `博文页阅读底色偏粉、偏暗或饱和度过高（rgb(${info.bgRgb.join(',')})），应保持纯白/极浅中性阅读底` });
+          }
+          if (wordCount < minLen) {
+            const unitZh = allowCjk ? '字' : '词';
+            results.issues.push({
+              severity: 'P1',
+              area: artPath,
+              reason: `博文正文过短（仅 ${wordCount} ${unitZh}），未达到高价值长文最低标准（至少 ${minLen} ${unitZh}，推荐 1,000–2,000 词），请按 sf-pages 深度实操指南重写`,
+            });
+          }
+          if (info.h2Count < 4) {
+            results.issues.push({ severity: 'P1', area: artPath, reason: `博文仅含 ${info.h2Count} 个 <h2> 章节标题，高质量长文至少需要 4 个清晰章节` });
+          }
+          if (clicheMatch) {
+            results.issues.push({ severity: 'P1', area: artPath, reason: `博文正文检测到典型 AI 八股套话（"${clicheMatch[0]}"），请改写为解决真实痛点的编辑级实用长文` });
+          }
+          if (info.listItems < 3 && info.tableCount === 0) {
+            results.issues.push({ severity: 'P2', area: artPath, reason: '博文缺少实操要点列表或选购/规格对比表，建议补充清单与表格提升读者价值' });
+          }
+          if (info.internalShopLinks === 0) {
+            results.issues.push({ severity: 'P2', area: artPath, reason: '博文正文未自然内链本店真实在售商品或系列（/products/ 或 /collections/）' });
+          }
+          if (!info.hasImage) {
+            results.issues.push({ severity: 'P2', area: artPath, reason: '博文页未检测到可见封面图或配图，建议配 1 张 ImageGen 无字场景图' });
+          }
+        }
+        if (leaked.length) results.issues.push({ severity: 'P0', area: artPath, reason: `博文页泄露后台注册主体或禁用词：${leaked.join(', ')}` });
+      } catch (err) {
+        results.articles.push({
+          path: artPath,
+          requested_url: requestedUrl,
+          url: requestedUrl,
+          expected_market: expectedMarket,
+          actual_market: 'unknown',
+          market_verified: false,
+          verification_status: 'unverified',
+          verification_label: '未验证（加载失败）',
+          status: 0,
+          error: String(err.message || err),
+        });
+        results.issues.push({ severity: 'P1', area: artPath, reason: '博文页加载失败' });
+      }
     }
 
     // 抽查 1–2 个商品页（破图、中文残留、变体按钮中文、划线原价、Tab 详情结构、JSON-LD、市场一致性与 390px 手机端溢出）

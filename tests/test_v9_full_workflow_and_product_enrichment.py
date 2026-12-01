@@ -272,7 +272,7 @@ class V9FullWorkflowAndProductEnrichmentTest(unittest.TestCase):
         )
         legal_urls = [item["url"] for item in nav["footer_menus"]["company_and_legal"]]
         legal_titles = [item["title"] for item in nav["footer_menus"]["company_and_legal"]]
-        self.assertIn("/fr-fr/blogs/news", legal_urls)
+        self.assertIn("/fr-fr/blogs/blog", legal_urls)
         self.assertIn("Guides & Conseils", legal_titles)
 
         with tempfile.TemporaryDirectory() as tmp:

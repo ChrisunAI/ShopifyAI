@@ -548,7 +548,7 @@ def related_html(key, page, output, required):
     return '<div class="sf-related-links"><ul>' + "".join(items) + "</ul></div>"
 
 
-def build_navigation_plan(output, required, market_path, language="en"):
+def build_navigation_plan(output, required, market_path, language="en", blog_handle="blog"):
     """Build concrete Shopify Online Store -> Navigation header & footer menu blueprint +
     Online Store -> Pages list so Codex never stops at Settings -> Policies alone."""
     lang = str(language or "en").lower().split("-", 1)[0]
@@ -568,7 +568,10 @@ def build_navigation_plan(output, required, market_path, language="en"):
         "it": "Guide",
         "nl": "Gids",
     }.get(lang, "Blog")
-    blog_url = f"{market_path}/blogs/news"
+    clean_blog_handle = str(blog_handle or "blog").strip().lower()
+    if not valid_handle(clean_blog_handle):
+        clean_blog_handle = "blog"
+    blog_url = f"{market_path}/blogs/{clean_blog_handle}"
     header = [
         {"title": home_label, "url": market_path or "/"},
         {"title": shop_label, "url": f"{market_path}/collections/all"},
@@ -606,6 +609,7 @@ def build_navigation_plan(output, required, market_path, language="en"):
     return dict(
         header_menu=header,
         footer_menus=dict(customer_care=footer_support, company_and_legal=footer_legal),
+        blog=dict(title=blog_label, handle=clean_blog_handle, url=blog_url),
         online_store_pages=online_store_pages,
         shopify_policies=shopify_policies,
     )

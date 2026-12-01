@@ -197,7 +197,7 @@ NEXT_STEP = {
     "qa": "运行全站自动化巡检与 GMC 政策预审（防后台注册主体泄露、无中文图、死链、政策双端一致与购买前流程），修复并复验。",
     "publish": "展示最终桌面/手机效果与预审通过报告，员工确认 D 后正式发布主题。",
     "public": "以未登录访客身份复查已上线公开站点、全部导航页与结账前流程。",
-    "gmc": "重读最新公开站点与后台信息，输出中文逐字段 GMC 注册指引与资料包，员工注册后自行用 Google Shopping Feed 插件同步商品。",
+    "gmc": "重读最新公开站点与后台信息，生成 4 步极简中文《GMC 一键复制填写卡》与资料包，并提醒员工注册完成后将 Shopify 店铺与 GMC 关联并同步产品。",
     "appeal": "接收 GMC 违规/拒审截图，定向全市场深度排查网站问题，员工一键确认后自动修站并公开复验清零，输出申诉说明与 1–2 个工作日复审提交建议。"
 }
 
@@ -299,7 +299,7 @@ def progress_map(store, run=None, data=None):
         ("2", "经营资料确认与后台基础设置", {"facts", "setup"} <= done_set and "A" in approvals, "facts"),
         ("3", "商品 ImageGen 原创套图与亚马逊标准详情", "sample" in done_set and "C" in approvals and has_media, "sample"),
         ("4", "网站 2–3 套视觉方案选型与 ImageGen 首页装修", "design" in done_set and "B" in approvals and has_proposals and has_selection, "design"),
-        ("5", "必备政策/独立页面与顶部/页脚导航配置", "build" in done_set and has_pages, "build"),
+        ("5", "必备政策/独立页面、3–5 篇高价值博文与顶部/页脚导航配置", "build" in done_set and has_pages, "build"),
         ("6", "GMC 全站自动预审与修复", "qa" in done_set and qa_passed, "qa"),
         ("7", "最终发布、公开复查与 GMC 注册资料交付", {"publish", "public", "gmc"} <= done_set, "publish"),
     ]
@@ -460,7 +460,7 @@ def phase(store, key, status, actor, evidence=(), actions=(), issues=(), next_ac
                            and item.get("verified_facts_version") == revision for item in writes):
                     raise ValueError("需要此主题的实际发布回读")
             if key == "gmc":
-                for name in ("GMC_商家资料.json", "GMC_填写指引.md", "GMC_预审报告.md"):
+                for name in ("GMC_一键复制填写卡.html", "GMC_商家资料.json", "GMC_填写指引.md", "GMC_预审报告.md"):
                     store.evidence(f"delivery/v{revision}/{name}")
             if key in {"public", "qa"}:
                 from .qa import fresh

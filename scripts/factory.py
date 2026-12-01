@@ -8,7 +8,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from shared import actions, appeal, audit, delivery, design, facts, goods, pages, qa, rules, state
+from shared import actions, appeal, audit, blog, delivery, design, facts, goods, pages, qa, rules, state
 from shared.storage import Store, dump, now, read_json
 
 PRIVATE = ROOT / "stores-private"
@@ -41,6 +41,7 @@ def parser():
         "design-proposals": ["shop", "input"], "reference": ["shop", "input", "mode"],
         "dawn": ["shop", "base", "input"], "pages": ["shop", "country", "input"],
         "pages-draft": ["shop", "country"],
+        "blog-check": ["shop", "input"],
         "prepare": ["shop", "input"], "verify": ["shop", "input"],
         "audit-plan": ["shop"], "audit": ["shop"],
         "qa": ["shop", "input"], "gmc": ["shop"],
@@ -82,6 +83,8 @@ def parser():
             cmd.add_argument("--variant", default="")
         if job == "appeal-diagnose":
             cmd.add_argument("--input", default="")
+        if job == "blog-check":
+            cmd.add_argument("--allow-single", action="store_true")
     return top
 
 
@@ -214,6 +217,8 @@ def run(args):
         return design.build(store, args.base, data)
     if args.job == "pages":
         return pages.render(store, data, args.country)
+    if args.job == "blog-check":
+        return blog.validate_blog_pack(store, data, allow_single=args.allow_single)
     if args.job == "prepare":
         return actions.prepare(store, **data)
     if args.job == "verify":

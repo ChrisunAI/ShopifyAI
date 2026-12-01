@@ -55,6 +55,9 @@
    ========================================================= */
 .sf-hero {
   position: relative;
+  width: 100%;
+  max-width: none;
+  margin-inline: 0;
   background: var(--sf-bg, var(--sf-dark));
   color: var(--sf-fg, var(--sf-on-dark));
   overflow: hidden;
@@ -193,11 +196,17 @@
 .sf-hero__copy p { margin: 0; }
 
 .sf-hero__actions {
-  margin-top: 3.4rem;
+  margin-top: 3.2rem;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 1.4rem 1.6rem;
+  gap: 1.2rem 1.4rem;
+}
+
+@media screen and (min-width: 990px) {
+  .sf-hero__actions .sf-btn {
+    white-space: nowrap;
+  }
 }
 
 .sf-btn {

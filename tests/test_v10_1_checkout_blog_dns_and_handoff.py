@@ -25,13 +25,13 @@ class V101CheckoutBlogDnsAndHandoffTest(unittest.TestCase):
         self.assertNotIn("Journal", header_titles)
         self.assertIn("Blog", footer_titles)
         self.assertNotIn("Journal", footer_titles)
-        self.assertEqual(en_nav["header_menu"][2]["url"], "/blogs/news")
+        self.assertEqual(en_nav["header_menu"][2]["url"], "/blogs/blog")
 
         fr_nav = pages_mod.build_navigation_plan(sample_output, set(sample_output), "/fr-fr", language="fr")
         fr_header_titles = [item["title"] for item in fr_nav["header_menu"]]
         fr_footer_titles = [item["title"] for item in fr_nav["footer_menus"]["company_and_legal"]]
         self.assertEqual(fr_header_titles[:3], ["Accueil", "Tous les produits", "Guides & Conseils"])
-        self.assertEqual(fr_nav["header_menu"][2]["url"], "/fr-fr/blogs/news")
+        self.assertEqual(fr_nav["header_menu"][2]["url"], "/fr-fr/blogs/blog")
         self.assertIn("Guides & Conseils", fr_footer_titles)
 
     def test_browser_reference_pin_allows_fake_ip_proxy_with_public_dns_and_blocks_private_ip(self):

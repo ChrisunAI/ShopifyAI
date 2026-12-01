@@ -1537,6 +1537,7 @@ def build(store, base, blueprint):
                     current["logo_width"] = 130
                 changed_settings = True
             if storefront:
+                current["page_width"] = resolve_page_width(system)
                 current["cart_type"] = "drawer"
                 current["animations_reveal_on_scroll"] = False
                 current["spacing_grid_horizontal"] = 28
@@ -1573,9 +1574,27 @@ FONT_STACKS = {
 }
 
 
+ALLOWED_PAGE_WIDTHS = (1200, 1300, 1400, 1500, 1600)
+DEFAULT_PAGE_WIDTH = 1400
+
+
+def resolve_page_width(system=None):
+    """Resolve flagship container width in px (Dawn steps 1200..1600, default 1400 modern DTC widescreen)."""
+    if not isinstance(system, dict) or system.get("page_width") in (None, ""):
+        return DEFAULT_PAGE_WIDTH
+    raw = system.get("page_width")
+    if isinstance(raw, bool) or not isinstance(raw, (int, float)):
+        raise ValueError("visual_system.page_width 需为整数 1200 / 1300 / 1400 / 1500 / 1600（默认推荐 1400）")
+    width = int(raw)
+    if width not in ALLOWED_PAGE_WIDTHS:
+        raise ValueError("visual_system.page_width 需为 1200 / 1300 / 1400 / 1500 / 1600（默认推荐 1400）")
+    return width
+
+
 def brand_styles(system, *, strict_canvas=False):
     if not isinstance(system, dict):
         raise ValueError("蓝图需要视觉规范")
+    page_width = resolve_page_width(system)
     try:
         pal = resolve_palette(system, strict_canvas=strict_canvas)
         heading_key, body_key = system["heading_font"], system["body_font"]
@@ -1636,6 +1655,7 @@ def brand_styles(system, *, strict_canvas=False):
     input_radius = "0.8rem" if radius == "999px" else radius
     return f"""/* Shopify Store Factory V4 — World-Class Multi-Tone Brand Design System */
 :root {{
+  --page-width: {page_width / 10:g}rem;
   --sf-brand-paper: {paper};
   --sf-brand-surface: {surface};
   --sf-brand-dark: {dark_surface};
@@ -2342,10 +2362,30 @@ def build_discovery(base, options, confirmed=None, visual_system=None, collectio
                     sec_settings["padding_top"] = max(int(sec_settings.get("padding_top", 36) or 36), 40)
                     sec_settings["padding_bottom"] = max(int(sec_settings.get("padding_bottom", 36) or 36), 52)
                     if sec_type == "main-blog":
+                        sec_settings["layout"] = "grid"
                         sec_settings["show_image"] = True
                         sec_settings["image_height"] = "medium"
                         sec_settings["show_date"] = True
                         sec_settings["show_author"] = False
+                    elif sec_type == "main-article":
+                        blocks = sec.get("blocks")
+                        if isinstance(blocks, dict):
+                            for blk in blocks.values():
+                                if not isinstance(blk, dict):
+                                    continue
+                                btype = blk.get("type", "")
+                                bset = blk.setdefault("settings", {})
+                                if btype == "featured_image":
+                                    bset["image_height"] = "medium"
+                                elif btype == "title":
+                                    bset["blog_show_date"] = True
+                                    bset["blog_show_author"] = False
+                            order = sec.get("block_order")
+                            if isinstance(order, list) and order:
+                                by_type = {blocks[k].get("type"): k for k in order if k in blocks and isinstance(blocks[k], dict)}
+                                preferred = [by_type[t] for t in ("title", "featured_image", "content", "share") if t in by_type]
+                                rest = [k for k in order if k not in preferred]
+                                sec["block_order"] = preferred + rest
                     changed = True
             if changed:
                 files[f"templates/{aux_name}.json"] = dump(aux_page)

@@ -22,7 +22,11 @@ description: 建站助手内部的自动化全站巡检、GMC 虚假陈述预审
   - **SEO 抓取、Favicon 与博客自动校验（系统自检自修，不给员工添麻烦）**：
     - Shopify 默认 `robots.txt` 已对 Google/GMC 友好，无需员工修改；巡检自动检测首页 `<meta name="robots">` 是否误带 `noindex`（P0 阻断——若源自主题 `theme.liquid` 残留，Codex 直接在草稿主题中自动删除修复）及主域名 `<link rel="canonical">` 是否错指 `.myshopify.com`（P1 阻断——优先由 Codex 在后台 `Domains` 切为主域名）；
     - 自动检测浏览器 **Favicon** 是否生效（真实站缺失报 P1，由 `factory.py dawn` 自动写入 `settings_data.json` 修复）；
-    - 自动检测博客页 `/blogs/*` 文章数量（0 篇空博客报 P1，少于 3 篇报 P2，由 Codex 自动补足 3–5 篇目标市场语言高质量博文）；
+    - 自动检测博客页 `/blogs/*` 与逐篇博文深度质检（自动从导航发现并点进最多 5 篇具体博文）：
+      - 拦截旧博客路径 `/blogs/news` / `/blogs/journal` 或旧标题 `News` / `Journal`（报 P1，须统一改为 `/blogs/blog`）；
+      - 检测文章数量（0 篇空博客报 P1，少于 3 篇报 P2，由 Codex 自动补足 3–5 篇目标市场语言高价值长文）；
+      - 逐篇硬校验正文字数（西语系 `< 1,000` 词 / 中文 `< 1,500` 字报 P1）、`<h2>` 结构数（`< 4` 报 P1）、多语种 AI 八股套话（报 P1）、实操列表/对比表、本店商品内链、封面图加载、纯白阅读底与 390px 移动端防溢出；
+    - 同步硬校验 Shipping Policy 含具体处理/运输工作日数字、Return & Refund Policy 含具体退款天数数字与重新上架费说明（缺失均报 P1）；
   - **商品页 Schema.org JSON-LD 与 GMC 着陆页规范**：自动核查 `<script type="application/ld+json">` 中的 `Product`/`Offer` 售价（拦截 `$0.00`）、币种、库存状态（`InStock`/`OutOfStock`）、**`brand`（拦截残留旧店铺/竞品品牌名）与 `sku`**，确保与 Google 官方着陆页要求（4752265）一致；
   - 全部导航/页脚链接、独立政策页（`/pages/*`）、全部内置政策页（含 **`/policies/contact-information`** 及欧洲站 `/policies/legal-notice`）、以及**功能页（`/search`、`/cart`、404 与博客页）**；
   - **Footer 合规、支付图标完整度、去 `Powered by Shopify` 与 4 列字体一致性**（DOM 核查 4 列字号偏差 ≤ 1.5px、已确认信用卡支付时不能只剩单个 PayPal 图标、无 `Powered by Shopify` 残留）；

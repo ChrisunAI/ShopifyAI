@@ -165,8 +165,8 @@ def _suggest_fix_action(area, reason, owner_skill):
         return "在 Shopify 后台 Checkout 设置开启免注册访客结账（Guest Checkout）"
     if "favicon" in low or "logo" in low:
         return "在主题与结账设置统一上传品牌 Logo 与 Favicon，保证首页/购物车/结账一致"
-    if "博客" in reason or "ai" in low:
-        return "按反 AI 套话规范重写或补齐 3–5 篇目标语种实用原创博文"
+    if "博客" in reason or "博文" in reason or "ai" in low:
+        return "将博客 URL 规范为 /blogs/blog，并按 sf-pages 高价值长文标准（1,000–2,000 词/篇、经 blog-check 校验）重写或补齐 3–5 篇目标语种深度实用博文"
     if "json-ld" in low or "$0.00" in low:
         return "核对商品售价、币种、库存状态与 Brand/SKU 字段，确保页面与 JSON-LD 一致"
     mapping = {
@@ -274,7 +274,7 @@ def _recommended_wait_window(attempt, has_account_risk):
         )
     return (
         "建议在全部站内修改生效后等待 1–2 个工作日（24–48 小时），"
-        "让 Google 爬虫重新抓取更新页面并完成 Google Shopping Feed 同步后再点击「申请复审」"
+        "让 Google 爬虫重新抓取更新页面并完成商品 Feed 同步后再点击「申请复审」"
     )
 
 
@@ -484,16 +484,16 @@ def diagnose(store, case_id, *, audit_summary=None, extra_signals=None, gmc_snap
         gmc_checks.append(
             {
                 "id": f"GMC-{len(gmc_checks) + 1:02d}",
-                "title": "开启 Automatic Item Updates 并重同步 Feed",
-                "detail": "在 GMC 开启自动商品更新（价格与库存），并在 Shopify Google Shopping Feed 插件手动触发一次商品同步。",
+                "title": "开启 Automatic Item Updates 并重同步商品 Feed",
+                "detail": "在 GMC 开启自动商品更新（价格与库存），并在店铺与 GMC 关联工具中手动触发一次商品同步。",
             }
         )
     if "image_policy" in v_types or "product_data_or_restricted" in v_types:
         gmc_checks.append(
             {
                 "id": f"GMC-{len(gmc_checks) + 1:02d}",
-                "title": "站内修改完成后触发 Feed 重新抓取",
-                "detail": "商品图与属性修复后，在 Shopify Google Shopping Feed 插件确认新图/新属性已推送到 GMC Needs attention。",
+                "title": "站内修改完成后触发商品 Feed 重新抓取",
+                "detail": "商品图与属性修复后，在店铺与 GMC 关联同步工具中确认新图/新属性已推送到 GMC Needs attention。",
             }
         )
 
