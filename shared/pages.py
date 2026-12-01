@@ -13,6 +13,7 @@ MARKET_PATH = re.compile(r"(?:/[a-z0-9]+(?:-[a-z0-9]+)*)?\Z")
 PLACEHOLDER = re.compile(r"(?:todo|tbd|n/?a|placeholder|coming soon|待补充|待确认|待定|占位|à compléter)[.!。]?\Z", re.I)
 BOILERPLATE_BRACKET = re.compile(r"\[(?:insert|your|add|company|store|email|address|phone)[^\]]*\]", re.I)
 DANGLING_LINK_PHRASE = re.compile(r"(?:\bsee our|\bview our|\bread our|\bvisit our)\s*\.?\Z", re.I)
+INTERNAL_META_NOTE = re.compile(r"\bthe published policy (?:lists|does not list|states)\b", re.I)
 APPLICATION_PAGES = {"legal", "withdrawal"}
 EU_STATUTORY_COUNTRIES = {
     "DE", "FR", "PL", "IT", "ES", "NL", "BE", "AT", "SE", "DK", "FI", "IE",
@@ -91,6 +92,8 @@ def text_value(value, label, *, tokens=False):
         raise ValueError(f"{label} 仍含模板占位内容")
     if DANGLING_LINK_PHRASE.search(value):
         raise ValueError(f"{label} 疑似包含截断的模板半句（如 See our），请补全完整句子")
+    if INTERNAL_META_NOTE.search(value):
+        raise ValueError(f"{label} 包含内部核对元描述（如 'The published policy lists...'），请改写为面向买家的正式条款")
     if not tokens and ("{{" in value or "}}" in value):
         raise ValueError(f"{label} 的事实引用只可放在正文段落")
     return value
@@ -251,43 +254,43 @@ def summary_card_html(key, values, language):
     labels = {
         "fr": {
             "brand": "Boutique", "origin": "Expédié depuis", "handling": "Préparation", "transit": "Livraison estimée", "fee": "Frais de port",
-            "window": "Délai de retour", "ret_method": "Mode de retour", "refund": "Remboursement", "payer": "Frais de retour",
+            "window": "Délai de retour", "refund_time": "Délai de remboursement", "restocking": "Frais de restockage", "no_restocking": "0 € (Aucun)", "ret_method": "Mode de retour", "refund": "Remboursement", "payer": "Frais de retour",
             "methods": "Moyens acceptés", "currency": "Devise",
             "entity": "Exploitant", "email": "E-mail", "phone": "Téléphone", "days_unit": "jours ouvrés", "cal_days": "jours",
         },
         "de": {
             "brand": "Shop / Marke", "origin": "Versand aus", "handling": "Bearbeitung", "transit": "Lieferzeit", "fee": "Versandkosten",
-            "window": "Rückgabefrist", "ret_method": "Rückgabeweg", "refund": "Erstattung", "payer": "Rücksendekosten",
+            "window": "Rückgabefrist", "refund_time": "Erstattungsdauer", "restocking": "Wiedereinlagerungsgebühr", "no_restocking": "0 € (Keine)", "ret_method": "Rückgabeweg", "refund": "Erstattung", "payer": "Rücksendekosten",
             "methods": "Zahlungsarten", "currency": "Währung",
             "entity": "Unternehmen", "email": "E-Mail", "phone": "Telefon", "days_unit": "Werktage", "cal_days": "Tage",
         },
         "pl": {
             "brand": "Sklep / Marka", "origin": "Wysyłka z", "handling": "Realizacja", "transit": "Czas dostawy", "fee": "Koszt dostawy",
-            "window": "Czas na zwrot", "ret_method": "Sposób zwrotu", "refund": "Zwrot środków", "payer": "Koszt zwrotu",
+            "window": "Czas na zwrot", "refund_time": "Czas zwrotu środków", "restocking": "Opłata manipulacyjna", "no_restocking": "0 (Brak)", "ret_method": "Sposób zwrotu", "refund": "Zwrot środków", "payer": "Koszt zwrotu",
             "methods": "Metody płatności", "currency": "Waluta",
             "entity": "Operator", "email": "E-mail", "phone": "Telefon", "days_unit": "dni roboczych", "cal_days": "dni",
         },
         "es": {
             "brand": "Tienda / Marca", "origin": "Envío desde", "handling": "Preparación", "transit": "Tránsito estimado", "fee": "Envío estándar",
-            "window": "Plazo de devolución", "ret_method": "Método de devolución", "refund": "Reembolso", "payer": "Gastos de devolución",
+            "window": "Plazo de devolución", "refund_time": "Plazo de reembolso", "restocking": "Tarifa de reposición", "no_restocking": "0 € (Sin coste)", "ret_method": "Método de devolución", "refund": "Reembolso", "payer": "Gastos de devolución",
             "methods": "Métodos aceptados", "currency": "Moneda",
             "entity": "Operador", "email": "Correo", "phone": "Teléfono", "days_unit": "días laborables", "cal_days": "días",
         },
         "it": {
             "brand": "Negozio / Brand", "origin": "Spedito da", "handling": "Elaborazione", "transit": "Consegna stimata", "fee": "Spedizione standard",
-            "window": "Finestra di reso", "ret_method": "Modalità di reso", "refund": "Rimborso", "payer": "Spese di reso",
+            "window": "Finestra di reso", "refund_time": "Tempi di rimborso", "restocking": "Riassortimento", "no_restocking": "0 € (Nessuna)", "ret_method": "Modalità di reso", "refund": "Rimborso", "payer": "Spese di reso",
             "methods": "Metodi accettati", "currency": "Valuta",
             "entity": "Operatore", "email": "E-mail", "phone": "Telefono", "days_unit": "giorni lavorativi", "cal_days": "giorni",
         },
         "nl": {
             "brand": "Winkel / Merk", "origin": "Verzonden vanuit", "handling": "Verwerkingstijd", "transit": "Geschatte levertijd", "fee": "Standaardverzending",
-            "window": "Retourtermijn", "ret_method": "Retourmethode", "refund": "Terugbetaling", "payer": "Retourkosten",
+            "window": "Retourtermijn", "refund_time": "Terugbetalingstermijn", "restocking": "Herbevoorradingskosten", "no_restocking": "€ 0 (Geen)", "ret_method": "Retourmethode", "refund": "Terugbetaling", "payer": "Retourkosten",
             "methods": "Betaalmethoden", "currency": "Valuta",
             "entity": "Exploitant", "email": "E-mail", "phone": "Telefoon", "days_unit": "werkdagen", "cal_days": "dagen",
         },
     }.get(lang, {
         "brand": "Store / Brand", "origin": "Dispatched From", "handling": "Processing Time", "transit": "Estimated Transit", "fee": "Standard Shipping",
-        "window": "Return Window", "ret_method": "Return Method", "refund": "Refund Method", "payer": "Return Shipping",
+        "window": "Return Window", "refund_time": "Refund Processing", "restocking": "Restocking Fee", "no_restocking": "$0 (None)", "ret_method": "Return Method", "refund": "Refund Method", "payer": "Return Shipping",
         "methods": "Accepted Methods", "currency": "Checkout Currency",
         "entity": "Store Operator", "email": "Support Email", "phone": "Support Phone", "days_unit": "business days", "cal_days": "days",
     })
@@ -313,10 +316,13 @@ def summary_card_html(key, values, language):
     elif key == "returns":
         if "market.returns.window_days" in values:
             cards.append((labels["window"], f"{values['market.returns.window_days']} {labels['cal_days']}"))
-        if "market.returns.method" in values:
-            cards.append((labels["ret_method"], _format_public_fact(values["market.returns.method"])))
-        if "market.returns.refund_method" in values:
-            cards.append((labels["refund"], _format_public_fact(values["market.returns.refund_method"])))
+        if "market.returns.refund_timeline" in values:
+            tl_raw = _format_public_fact(values["market.returns.refund_timeline"])
+            tl_nums = re.findall(r"\d+", tl_raw)
+            tl_short = f"{tl_nums[0]}–{tl_nums[1]} {labels['days_unit']}" if len(tl_nums) >= 2 else (f"{tl_nums[0]} {labels['days_unit']}" if tl_nums else tl_raw)
+            cards.append((labels["refund_time"], tl_short))
+        restock_val = _format_public_fact(values["market.returns.restocking_fee"]) if "market.returns.restocking_fee" in values else labels["no_restocking"]
+        cards.append((labels["restocking"], restock_val))
         if "company.support_email" in values:
             cards.append((labels["email"], _format_public_fact(values["company.support_email"])))
     elif key == "payment":
@@ -1307,14 +1313,14 @@ def auto_draft(store, country, *, market_path="", assortment="", category="", ev
                                    "Conditions applicables : {{market.returns.conditions}}. Exclusions : {{market.returns.exclusions}}. " + cat_copy["return_note"]),
                 "request": sec("Procédure de retour et frais d'expédition",
                                "Procédure : {{market.returns.method}}. Contactez {{company.support_email}} en indiquant votre numéro de commande, l'article concerné et le motif du retour.",
-                               "Prise en charge des frais de retour : {{market.returns.shipping_payer}}. " + ("Étiquette de retour : {{market.returns.label_source}}. " if has_label_source else "") + return_dest_line),
+                               "Prise en charge des frais de retour : {{market.returns.shipping_payer}}. " + ("Étiquette de retour : {{market.returns.label_source}}. " if has_label_source else "Étiquette de retour : à la charge du client en cas de changement d'avis ; étiquette prépayée fournie par e-mail pour tout article endommagé, défectueux ou non conforme. ") + return_dest_line),
                 "damaged": sec("Articles endommagés, défectueux ou non conformes",
                                "Si un article arrive cassé, défectueux ou différent de votre commande, contactez {{company.support_email}} avec votre numéro de commande et des photographies du problème afin que nous organisions un remplacement ou un remboursement intégral."),
                 "exchanges": sec("Échanges et annulations",
                                  "Pour obtenir une autre variante ou taille le plus rapidement possible, nous vous recommandons de retourner l'article éligible puis de passer une nouvelle commande. Les annulations sont possibles avant la remise du colis au transporteur en écrivant à {{company.support_email}}."),
                 "refund": sec("Inspection et traitement du remboursement",
                               "Dès réception et vérification de votre colis retourné, nous vous informons par e-mail de la validation du remboursement. Délai de traitement : {{market.returns.refund_timeline}}.",
-                              "Mode de remboursement : {{market.returns.refund_method}}." + (" Frais de restockage : {{market.returns.restocking_fee}}." if has_restocking_fee else "") + " Votre banque ou émetteur de carte peut nécessiter quelques jours ouvrés supplémentaires pour afficher le crédit."),
+                              "Mode de remboursement : {{market.returns.refund_method}}." + (" Frais de restockage : {{market.returns.restocking_fee}}." if has_restocking_fee else " Frais de restockage : aucuns frais (0 €).") + " Votre banque ou émetteur de carte peut nécessiter quelques jours ouvrés supplémentaires pour afficher le crédit."),
                 "company": sec("Garanties légales et coordonnées de l'exploitant",
                                legal["consumer_rights"],
                                "Exploitant : {{company.legal_name}}, {{company.public_contact_address}}. Contact : {{company.support_email}} · {{company.phone}}."),
@@ -1461,14 +1467,14 @@ def auto_draft(store, country, *, market_path="", assortment="", category="", ev
                                    "Bedingungen: {{market.returns.conditions}}. Ausnahmen: {{market.returns.exclusions}}. " + cat_copy["return_note"]),
                 "request": sec("Rückgabe anmelden und Rücksendekosten",
                                "Ablauf: {{market.returns.method}}. Schreiben Sie an {{company.support_email}} mit Ihrer Bestellnummer, dem betroffenen Artikel und dem Rückgabegrund.",
-                               "Rücksendekosten: {{market.returns.shipping_payer}}. " + ("Rücksendeetikett: {{market.returns.label_source}}. " if has_label_source else "") + return_dest_line),
+                               "Rücksendekosten: {{market.returns.shipping_payer}}. " + ("Rücksendeetikett: {{market.returns.label_source}}. " if has_label_source else "Rücksendeetikett: Bei Rückgaben wegen Meinungsänderung vom Kunden zu erstellen; bei defekten, beschädigten oder falschen Artikeln per E-Mail kostenlos bereitgestellt. ") + return_dest_line),
                 "damaged": sec("Beschädigte, defekte oder falsch gelieferte Artikel",
                                "Sollte ein Artikel beschädigt, mangelhaft oder abweichend von Ihrer Bestellung eintreffen, senden Sie bitte Ihre Bestellnummer und Fotos an {{company.support_email}}, damit wir rasch Ersatz oder eine volle Erstattung veranlassen."),
                 "exchanges": sec("Umtausch und Stornierung",
                                  "Für einen schnellen Umtausch empfehlen wir, den berechtigten Artikel zurückzusenden und eine neue Bestellung für die gewünschte Variante aufzugeben. Noch nicht versendete Bestellungen können über {{company.support_email}} storniert werden."),
                 "refund": sec("Prüfung und Erstattung",
                               "Nach Eingang und Prüfung Ihrer Rücksendung informieren wir Sie per E-Mail. Bearbeitungsdauer der Erstattung: {{market.returns.refund_timeline}}.",
-                              "Erstattungsweg: {{market.returns.refund_method}}." + (" Wiedereinlagerungsgebühr: {{market.returns.restocking_fee}}." if has_restocking_fee else "") + " Je nach Bank oder Kartenanbieter kann die Gutschrift einige zusätzliche Werktage dauern."),
+                              "Erstattungsweg: {{market.returns.refund_method}}." + (" Wiedereinlagerungsgebühr: {{market.returns.restocking_fee}}." if has_restocking_fee else " Wiedereinlagerungsgebühr: Keine Gebühr (0 €).") + " Je nach Bank oder Kartenanbieter kann die Gutschrift einige zusätzliche Werktage dauern."),
                 "company": sec("Gesetzliche Rechte und Betreiberkontakt",
                                legal["consumer_rights"],
                                "Betreiber: {{company.legal_name}}, {{company.public_contact_address}}. Kontakt: {{company.support_email}} · {{company.phone}}."),
@@ -1616,14 +1622,14 @@ def auto_draft(store, country, *, market_path="", assortment="", category="", ev
                                    "Warunki: {{market.returns.conditions}}. Wyłączenia: {{market.returns.exclusions}}. " + cat_copy["return_note"]),
                 "request": sec("Jak zgłosić zwrot i koszty odesłania",
                                "Sposób zgłoszenia: {{market.returns.method}}. Napisz na {{company.support_email}}, podając numer zamówienia oraz powód zwrotu.",
-                               "Koszt odesłania: {{market.returns.shipping_payer}}. " + ("Etykieta zwrotna: {{market.returns.label_source}}. " if has_label_source else "") + return_dest_line),
+                               "Koszt odesłania: {{market.returns.shipping_payer}}. " + ("Etykieta zwrotna: {{market.returns.label_source}}. " if has_label_source else "Etykieta zwrotna: przy zwrocie bez podania przyczyny po stronie klienta; przy towarze wadliwym lub uszkodzonym zapewniamy etykietę e-mailem. ") + return_dest_line),
                 "damaged": sec("Towar uszkodzony, wadliwy lub niezgodny z zamówieniem",
                                "Jeżeli otrzymany produkt jest uszkodzony lub niezgodny z zamówieniem, napisz na {{company.support_email}} z numerem zamówienia i zdjęciami – zorganizujemy wymianę lub pełny zwrot środków."),
                 "exchanges": sec("Wymiany i anulowanie",
                                  "Najszybszym sposobem na wymianę na inny wariant jest zwrot pierwotnego produktu i złożenie nowego zamówienia. Anulowanie przed wysyłką możliwe jest poprzez {{company.support_email}}."),
                 "refund": sec("Weryfikacja i zwrot środków",
                               "Po otrzymaniu i sprawdzeniu zwrotu powiadomimy Cię e-mailem. Termin realizacji zwrotu: {{market.returns.refund_timeline}}.",
-                              "Forma zwrotu: {{market.returns.refund_method}}." + (" Opłata manipulacyjna: {{market.returns.restocking_fee}}." if has_restocking_fee else "")),
+                              "Forma zwrotu: {{market.returns.refund_method}}." + (" Opłata manipulacyjna: {{market.returns.restocking_fee}}." if has_restocking_fee else " Opłata manipulacyjna: brak (0).")),
                 "company": sec("Prawa konsumenta i dane firmy",
                                legal["consumer_rights"],
                                "Operator: {{company.legal_name}}, {{company.public_contact_address}}. Kontakt: {{company.support_email}} · {{company.phone}}."),
@@ -1766,14 +1772,14 @@ def auto_draft(store, country, *, market_path="", assortment="", category="", ev
                                    "Condiciones del producto: {{market.returns.conditions}}. Exclusiones: {{market.returns.exclusions}}. " + cat_copy["return_note"]),
                 "request": sec("Cómo iniciar una devolución y costes de envío",
                                "Método de devolución: {{market.returns.method}}. Escriba a {{company.support_email}} indicando su número de pedido y el motivo.",
-                               "Responsabilidad de gastos de devolución: {{market.returns.shipping_payer}}. " + ("Etiqueta de devolución: {{market.returns.label_source}}. " if has_label_source else "") + return_dest_line),
+                               "Responsabilidad de gastos de devolución: {{market.returns.shipping_payer}}. " + ("Etiqueta de devolución: {{market.returns.label_source}}. " if has_label_source else "Etiqueta de devolución: a cargo del cliente por cambio de opinión; etiqueta prepagada por correo en artículos defectuosos o incorrectos. ") + return_dest_line),
                 "damaged": sec("Artículos dañados, defectuosos o incorrectos",
                                "Si un artículo llega dañado, defectuoso o distinto al pedido, envíe su número de pedido y fotografías a {{company.support_email}} para gestionar un reemplazo o reembolso íntegro."),
                 "exchanges": sec("Cambios y cancelaciones",
                                  "La forma más rápida de cambiar de variante es devolver el artículo elegible y realizar un nuevo pedido. Los pedidos no despachados pueden cancelarse escribiendo a {{company.support_email}}."),
                 "refund": sec("Inspección y reembolso",
                               "Al recibir e inspeccionar la devolución le avisaremos por correo. Plazo de reembolso: {{market.returns.refund_timeline}}.",
-                              "Método de reembolso: {{market.returns.refund_method}}." + (" Tarifa de reposición: {{market.returns.restocking_fee}}." if has_restocking_fee else "")),
+                              "Método de reembolso: {{market.returns.refund_method}}." + (" Tarifa de reposición: {{market.returns.restocking_fee}}." if has_restocking_fee else " Tarifa de reposición: sin coste (0 €).")),
                 "company": sec("Derechos legales y contacto del operador",
                                legal["consumer_rights"],
                                "Operador: {{company.legal_name}}, {{company.public_contact_address}}. Contacto: {{company.support_email}} · {{company.phone}}."),
@@ -1918,14 +1924,14 @@ def auto_draft(store, country, *, market_path="", assortment="", category="", ev
                                    "Condizioni richieste: {{market.returns.conditions}}. Esclusioni: {{market.returns.exclusions}}. " + cat_copy["return_note"]),
                 "request": sec("Come richiedere un reso e costi di spedizione",
                                "Modalità di reso: {{market.returns.method}}. Scrivi a {{company.support_email}} indicando numero d'ordine, articolo e motivazione.",
-                               "Spese di reso: {{market.returns.shipping_payer}}. " + ("Etichetta di reso: {{market.returns.label_source}}. " if has_label_source else "") + return_dest_line),
+                               "Spese di reso: {{market.returns.shipping_payer}}. " + ("Etichetta di reso: {{market.returns.label_source}}. " if has_label_source else "Etichetta di reso: a carico del cliente per ripensamento; etichetta prepagata via e-mail per articoli danneggiati o difettosi. ") + return_dest_line),
                 "damaged": sec("Articoli danneggiati, difettosi o non conformi",
                                "Se un articolo arriva danneggiato, difettoso o diverso dall'ordine, scrivi a {{company.support_email}} con numero d'ordine e fotografie per una sostituzione o un rimborso integrale."),
                 "exchanges": sec("Cambi e annullamenti",
                                  "Per cambiare variante nel modo più rapido consigliamo di rendere l'articolo idoneo ed effettuare un nuovo ordine. Gli ordini non spediti possono essere annullati scrivendo a {{company.support_email}}."),
                 "refund": sec("Verifica e rimborso",
                               "Al ricevimento e controllo del reso ti avvisiamo via e-mail. Tempi di rimborso: {{market.returns.refund_timeline}}.",
-                              "Metodo di rimborso: {{market.returns.refund_method}}." + (" Commissioni di riassortimento: {{market.returns.restocking_fee}}." if has_restocking_fee else "")),
+                              "Metodo di rimborso: {{market.returns.refund_method}}." + (" Commissioni di riassortimento: {{market.returns.restocking_fee}}." if has_restocking_fee else " Commissioni di riassortimento: nessuna (0 €).")),
                 "company": sec("Diritti legali e contatti dell'operatore",
                                legal["consumer_rights"],
                                "Operatore: {{company.legal_name}}, {{company.public_contact_address}}. Contatti: {{company.support_email}} · {{company.phone}}."),
@@ -2070,14 +2076,14 @@ def auto_draft(store, country, *, market_path="", assortment="", category="", ev
                                    "Voorwaarden: {{market.returns.conditions}}. Uitzonderingen: {{market.returns.exclusions}}. " + cat_copy["return_note"]),
                 "request": sec("Retour aanmelden en retourkosten",
                                "Retourmethode: {{market.returns.method}}. Mail naar {{company.support_email}} met uw bestelnummer en reden van retour.",
-                               "Verdeling retourkosten: {{market.returns.shipping_payer}}. " + ("Retourlabel: {{market.returns.label_source}}. " if has_label_source else "") + return_dest_line),
+                               "Verdeling retourkosten: {{market.returns.shipping_payer}}. " + ("Retourlabel: {{market.returns.label_source}}. " if has_label_source else "Retourlabel: voor rekening van de klant bij bedenktijd; gratis retourlabel per e-mail bij beschadigde of defecte artikelen. ") + return_dest_line),
                 "damaged": sec("Beschadigde, defecte of verkeerd geleverde artikelen",
                                "Is een artikel beschadigd, defect of onjuist geleverd? Mail uw bestelnummer en foto's naar {{company.support_email}} zodat wij direct vervanging of volledige terugbetaling regelen."),
                 "exchanges": sec("Ruilen en annuleren",
                                  "Wilt u een andere maat of variant? De snelste manier is het geschikte artikel te retourneren en een nieuwe bestelling te plaatsen. Niet-verzonden bestellingen kunnen via {{company.support_email}} worden geannuleerd."),
                 "refund": sec("Controle en terugbetaling",
                               "Na ontvangst en controle van uw retour sturen wij een bevestiging per e-mail. Terugbetalingstermijn: {{market.returns.refund_timeline}}.",
-                              "Terugbetalingsmethode: {{market.returns.refund_method}}." + (" Herbevoorradingskosten: {{market.returns.restocking_fee}}." if has_restocking_fee else "")),
+                              "Terugbetalingsmethode: {{market.returns.refund_method}}." + (" Herbevoorradingskosten: {{market.returns.restocking_fee}}." if has_restocking_fee else " Herbevoorradingskosten: geen kosten (€ 0).")),
                 "company": sec("Wettelijke rechten en contactgegevens",
                                legal["consumer_rights"],
                                "Exploitant: {{company.legal_name}}, {{company.public_contact_address}}. Contact: {{company.support_email}} · {{company.phone}}."),
@@ -2222,14 +2228,14 @@ def auto_draft(store, country, *, market_path="", assortment="", category="", ev
                                    "Condition requirements: {{market.returns.conditions}}. Exclusions: {{market.returns.exclusions}}. " + cat_copy["return_note"]),
                 "request": sec("How to Start a Return & Return Shipping",
                                "Return method: {{market.returns.method}}. Email {{company.support_email}} with your order number, the item(s) you wish to return, and the reason for return.",
-                               "Return shipping responsibility: {{market.returns.shipping_payer}}. " + ("Return shipping label: {{market.returns.label_source}}. " if has_label_source else "") + return_dest_line),
+                               "Return shipping responsibility: {{market.returns.shipping_payer}}. " + ("Return shipping label: {{market.returns.label_source}}. " if has_label_source else "Return shipping label: Customers arrange return shipping labels for change-of-mind returns; we provide prepaid return instructions by email for defective, damaged, or incorrect items. ") + return_dest_line),
                 "damaged": sec("Damaged, Defective, or Incorrect Items",
                                "Please inspect your order upon arrival. If an item arrives damaged, defective, or different from what you ordered, email {{company.support_email}} with your order number and photos of the issue so our team can arrange a prompt replacement or full refund."),
                 "exchanges": sec("Exchanges & Order Cancellations",
                                  "The fastest way to exchange an item for a different size, color, or style is to complete a return for the eligible item and place a separate order for the new option. Unshipped orders may be cancelled prior to dispatch by emailing {{company.support_email}}."),
                 "refund": sec("Inspection & Refund Processing",
-                              "Once we receive and inspect your returned item, we notify you by email regarding approval. Refund timeline: {{market.returns.refund_timeline}}.",
-                              "Refund method: {{market.returns.refund_method}}." + (" Restocking fee: {{market.returns.restocking_fee}}." if has_restocking_fee else "") + " Please allow your bank or card issuer additional processing time to post the approved credit to your statement."),
+                              "Once we receive and inspect your returned item, we will email you to confirm whether your refund has been approved. If approved, your refund is processed within {{market.returns.refund_timeline}}.",
+                              "Refund method: {{market.returns.refund_method}}." + (" Restocking fee: {{market.returns.restocking_fee}}." if has_restocking_fee else " Restocking fee: No restocking fee ($0).") + " Please allow your bank or card issuer additional processing time to post the approved credit to your statement."),
                 "company": sec("Statutory Rights & Store Operator Contact",
                                legal["consumer_rights"],
                                "Store operator: {{company.legal_name}}, business address: {{company.public_contact_address}}. Contact {{company.support_email}} or call {{company.phone}}."),

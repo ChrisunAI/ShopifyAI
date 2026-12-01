@@ -1,8 +1,42 @@
+import html
 import re
 
 from . import facts, qa
-from .rules import GOOGLE, require_identity_clear
+from .rules import require_identity_clear
 from .storage import now, instant
+
+COUNTRY_ZH = {
+    "US": "美国", "GB": "英国", "UK": "英国", "CA": "加拿大", "AU": "澳大利亚",
+    "DE": "德国", "FR": "法国", "PL": "波兰", "ES": "西班牙", "IT": "意大利",
+    "NL": "荷兰", "BE": "比利时", "AT": "奥地利", "SE": "瑞典", "IE": "爱尔兰",
+    "NZ": "新西兰", "CN": "中国", "JP": "日本", "CH": "瑞士", "DK": "丹麦",
+    "NO": "挪威", "FI": "芬兰", "PT": "葡萄牙", "CZ": "捷克",
+}
+
+COUNTRY_EN = {
+    "US": "United States", "GB": "United Kingdom", "UK": "United Kingdom",
+    "CA": "Canada", "AU": "Australia", "DE": "Germany", "FR": "France",
+    "PL": "Poland", "ES": "Spain", "IT": "Italy", "NL": "Netherlands",
+    "BE": "Belgium", "AT": "Austria", "SE": "Sweden", "IE": "Ireland",
+    "NZ": "New Zealand", "CN": "China",
+}
+
+TIMEZONE_ZH = {
+    "America/New_York": "(GMT-05:00) 北美东部标准时间 (纽约)",
+    "America/Chicago": "(GMT-06:00) 北美中部标准时间 (芝加哥)",
+    "America/Denver": "(GMT-07:00) 北美山区标准时间 (丹佛)",
+    "America/Los_Angeles": "(GMT-08:00) 北美太平洋标准时间 (洛杉矶)",
+    "America/Toronto": "(GMT-05:00) 北美东部标准时间 (多伦多)",
+    "Europe/London": "(GMT+00:00) 格林尼治标准时间 (伦敦)",
+    "Europe/Berlin": "(GMT+01:00) 中欧标准时间 (柏林)",
+    "Europe/Paris": "(GMT+01:00) 中欧标准时间 (巴黎)",
+    "Europe/Warsaw": "(GMT+01:00) 中欧标准时间 (华沙)",
+    "Europe/Madrid": "(GMT+01:00) 中欧标准时间 (马德里)",
+    "Europe/Rome": "(GMT+01:00) 中欧标准时间 (罗马)",
+    "Europe/Amsterdam": "(GMT+01:00) 中欧标准时间 (阿姆斯特丹)",
+    "Australia/Sydney": "(GMT+10:00) 澳大利亚东部标准时间 (悉尼)",
+    "Asia/Shanghai": "(GMT+08:00) 中国标准时间 (上海)",
+}
 
 
 def format_value(value):
@@ -19,27 +53,57 @@ def format_value(value):
     return str(value)
 
 
+def _country_zh(code):
+    key = str(code or "").strip().upper()
+    return COUNTRY_ZH.get(key, str(code or "").strip())
+
+
+def _country_en(code):
+    key = str(code or "").strip().upper()
+    return COUNTRY_EN.get(key, str(code or "").strip())
+
+
+def _timezone_label(tz):
+    raw = str(tz or "").strip()
+    return TIMEZONE_ZH.get(raw, raw)
+
+
+def _weekdays_zh(days):
+    norm = [str(d).strip().lower()[:3] for d in (days or [])]
+    if norm == ["mon", "tue", "wed", "thu", "fri"]:
+        return "周一至周五"
+    if norm == ["mon", "tue", "wed", "thu", "fri", "sat"]:
+        return "周一至周六"
+    if len(norm) == 7:
+        return "周一至周日"
+    return "、".join(str(d) for d in (days or [])) or "周一至周五"
+
+
+def _policy_name(country):
+    code = str(country or "").strip().upper()
+    prefix = "USA" if code == "US" else code
+    return f"{prefix} Shipping Policy"
+
+
 def _split_address_hint(address):
     """Best-effort structured breakdown of a postal address (US/CA/AU/UK/EU) to help employees fill GMC address form inputs."""
     raw = " ".join(str(address or "").strip().splitlines())
     parts = [p.strip() for p in raw.split(",") if p.strip()]
     if len(parts) >= 4:
-        # e.g. "1901 Mallard Dr, London, KY 40741, United States" or "10 Queen St, Toronto, ON M5H 2N2, Canada"
         state_zip = parts[2].split()
         state = state_zip[0] if state_zip else parts[2]
         postal = " ".join(state_zip[1:]) if len(state_zip) > 1 else ""
-        return dict(full=raw, street=parts[0], city=parts[1], state=state, postal_code=postal, country=parts[-1])
+        return dict(full=raw, street=parts[0], street2="", city=parts[1], state=state, postal_code=postal, country=parts[-1])
     if len(parts) == 3:
-        # e.g. "10 Downing St, London SW1A 2AA, United Kingdom" or "Friedrichstr. 10, 10117 Berlin, Germany"
         mid = parts[1]
         eu_match = re.match(r"^(\d{4,5})\s+(.+)$", mid)
         uk_match = re.match(r"^(.+?)\s+([A-Z]{1,2}\d[A-Z\d]?\s*\d[A-Z]{2})$", mid, re.I)
         if eu_match:
-            return dict(full=raw, street=parts[0], city=eu_match.group(2), state="", postal_code=eu_match.group(1), country=parts[2])
+            return dict(full=raw, street=parts[0], street2="", city=eu_match.group(2), state="", postal_code=eu_match.group(1), country=parts[2])
         if uk_match:
-            return dict(full=raw, street=parts[0], city=uk_match.group(1), state="", postal_code=uk_match.group(2).upper(), country=parts[2])
-        return dict(full=raw, street=parts[0], city=mid, state="", postal_code="", country=parts[2])
-    return dict(full=raw)
+            return dict(full=raw, street=parts[0], street2="", city=uk_match.group(1), state="", postal_code=uk_match.group(2).upper(), country=parts[2])
+        return dict(full=raw, street=parts[0], street2="", city=mid, state="", postal_code="", country=parts[2])
+    return dict(full=raw, street=raw, street2="", city="", state="", postal_code="", country="")
 
 
 def _days_range(value):
@@ -53,17 +117,40 @@ def _days_range(value):
     return None, None
 
 
-def _fee_description(fee_val):
+def _refund_days_number(timeline):
+    nums = [int(n) for n in re.findall(r"\d+", str(timeline or ""))]
+    if not nums:
+        return ""
+    return str(max(nums))
+
+
+def _shipping_fee_choice(fee_val):
     if isinstance(fee_val, dict) and {"amount", "currency"} <= fee_val.keys():
         amt = str(fee_val["amount"]).strip().replace(",", ".")
         cur = str(fee_val["currency"]).upper()
         try:
             if float(amt) == 0.0:
-                return f"0 {cur}（在 GMC 选择「Free shipping / 免运费（所有订单免费）」）"
+                return dict(is_free=True, option="免运费（所有订单均免运费）", amount="0", currency=cur)
         except ValueError:
             pass
-        return f"{amt} {cur}（在 GMC 选择「Flat rate / 固定运费」填入 {amt} {cur}）"
-    return format_value(fee_val)
+        return dict(is_free=False, option=f"固定费率（填入 {amt} {cur}）", amount=amt, currency=cur)
+    return dict(is_free=False, option=format_value(fee_val), amount="", currency="")
+
+
+def _restocking_choice(restocking_fee):
+    text = str(restocking_fee or "").strip().lower()
+    if not text or text.startswith("0") or "no restocking" in text or "none" in text or "free" in text or "没有费用" in text:
+        return "没有费用"
+    return str(restocking_fee).strip()
+
+
+def _return_label_choice(label_source, shipping_payer):
+    combined = f"{label_source or ''} {shipping_payer or ''}".lower()
+    if any(tok in combined for tok in ("customer", "buyer", "顾客", "客户")):
+        return "由客户负责"
+    if any(tok in combined for tok in ("prepaid", "free", "merchant", "免费", "商家")):
+        return "免费提供退货标签（由商家负责）"
+    return "由客户负责"
 
 
 def report_markdown(report):
@@ -80,6 +167,245 @@ def report_markdown(report):
                   f"- 事实来源：{item['fact_source']}", f"- 目标：{format_value(item['desired'])}",
                   f"- 已执行：{format_value(item['actions'])}", f"- 复查：{item['rechecked_at'] or '待复查'} · {item['evidence'] or '待采集'}", ""]
     return "\n".join(lines) + "\n"
+
+
+def _render_copy_row(label, value, *, hint="", warn=False):
+    val = str(value or "").strip()
+    esc_label = html.escape(label)
+    esc_val = html.escape(val)
+    hint_html = f'<div class="hint{" warn-text" if warn else ""}">{html.escape(hint)}</div>' if hint else ""
+    if val:
+        btn = f'<button type="button" class="copy-btn" data-copy="{esc_val}">复制</button>'
+        val_html = f'<code class="val-code">{esc_val}</code>'
+    else:
+        btn = '<span class="skip-pill">留空 / 跳过</span>'
+        val_html = '<span class="empty-val">（留空）</span>'
+    return f'<div class="field-row"><div class="field-label">{esc_label}</div><div class="field-main"><div class="field-val">{val_html}{btn}</div>{hint_html}</div></div>'
+
+
+def _render_choice_row(label, choice, *, hint=""):
+    esc_label = html.escape(label)
+    esc_choice = html.escape(str(choice))
+    hint_html = f'<div class="hint">{html.escape(hint)}</div>' if hint else ""
+    return f'<div class="field-row"><div class="field-label">{esc_label}</div><div class="field-main"><div class="field-val"><span class="choice-pill">✓ {esc_choice}</span></div>{hint_html}</div></div>'
+
+
+def render_gmc_card_html(output):
+    """Render a zero-dependency, one-click-copy HTML registration guide aligned 1:1 with the 4-step GMC UI."""
+    brand = output["brand"]
+    company = output["company"]
+    addr = output["business_address_parsed"]
+    cs = output["customer_service"]
+    reg_country_code = company.get("registration_country") or next(iter(output["markets"]), "US")
+    reg_country_display = f"{_country_en(reg_country_code)}（{_country_zh(reg_country_code)}）"
+    warnings = output.get("policy_consistency_warnings") or []
+
+    warn_banner = ""
+    if warnings:
+        items = "".join(f"<li>{html.escape(w)}</li>" for w in warnings)
+        warn_banner = f'<div class="alert-box"><strong>⚠️ 网站政策一致性提醒（填写 GMC 前请先核对）</strong><ul>{items}</ul></div>'
+
+    ship_cards = []
+    for country, ship in output["gmc_shipping_setup"].items():
+        fee = _shipping_fee_choice(ship["shipping_fee"])
+        total = ship["total_estimated_days"]
+        total_str = f"{total[0]}–{total[1]} 个工作日" if total else "按最短/最长自动合计"
+        ship_cards.append(f"""
+        <div class="sub-block">
+          <div class="sub-title">目标国家：{_country_zh(country)}（{html.escape(country)} · 币种 {html.escape(str(ship['currency']))}）</div>
+          <div class="mini-step">① 国家/地区</div>
+          {_render_copy_row("政策名称", ship["policy_name"], hint="仅在 GMC 后台内部识别用，不会展示给顾客")}
+          {_render_choice_row("国家/地区", f"勾选「{_country_zh(country)}」")}
+          <div class="mini-step">② 商品</div>
+          {_render_choice_row("适用商品", "所有商品（默认直接点继续）")}
+          <div class="mini-step">③ 送货时长</div>
+          {_render_choice_row("如何确定送货时长?", "手动输入具体送货时长")}
+          {_render_copy_row("订单截止时间", ship["order_cutoff_time"], hint=f"时区选择：{_timezone_label(ship['order_cutoff_timezone'])}")}
+          {_render_copy_row("订单处理时间 — 最短（天）", ship["min_handling_days"], hint=f"最长填 {ship['max_handling_days']}，履单时间选「{_weekdays_zh(ship['handling_business_days'])}」")}
+          {_render_copy_row("订单处理时间 — 最长（天）", ship["max_handling_days"])}
+          {_render_copy_row("运送时间 — 最短（天）", ship["min_transit_days"], hint=f"运送时间选「所有目的地」，送货时间选「{_weekdays_zh(ship['transit_business_days'])}」，最长填 {ship['max_transit_days']}")}
+          {_render_copy_row("运送时间 — 最长（天）", ship["max_transit_days"], hint=f"GMC 自动计算总送货时长应显示：{total_str}（与网站配送政策一致）")}
+          <div class="mini-step">④ 运费</div>
+          {_render_choice_row("货币", ship["currency"])}
+          {_render_choice_row("订单金额条件", "默认都不勾选" if fee["is_free"] else "按实际满额条件勾选")}
+          {_render_choice_row("运费类型", fee["option"], hint="与网站结账页实测运费完全一致")}
+        </div>""")
+
+    ret_cards = []
+    for country, ret in output["gmc_return_setup"].items():
+        refund_days = ret.get("refund_processing_days") or ""
+        refund_hint = (
+            f"网站政策原文：{ret['refund_processing_time']}"
+            if refund_days
+            else "⚠️ 网站退货政策未写明具体退款天数！请先在网站退货政策补写具体天数（如 5 business days）后再填 GMC"
+        )
+        ret_cards.append(f"""
+        <div class="sub-block">
+          <div class="sub-title">目标国家：{_country_zh(country)}（{html.escape(country)}）</div>
+          <div class="mini-step">① 国家/地区和政策</div>
+          {_render_copy_row("退货政策的网址*", ret["return_policy_url"], hint="Google 会自动抓取此网址核对一致性")}
+          {_render_choice_row("国家/地区", _country_zh(country))}
+          {_render_choice_row("退货", "是，我接受有缺陷和无缺陷商品的退货")}
+          {_render_choice_row("换货", "是，我接受换货")}
+          <div class="mini-step">② 商品使用情况和退货期限</div>
+          {_render_choice_row("商品状况", "仅限新商品")}
+          {_render_copy_row("退货期限 — 在特定天数内", ret["return_window_days"], hint="延长退货期限留空跳过")}
+          <div class="mini-step">③ 退货方式和费用</div>
+          {_render_choice_row("退货方式", "勾选「邮寄」")}
+          {_render_choice_row("适用于此政策的币种*", output["gmc_shipping_setup"][country]["currency"])}
+          {_render_choice_row("退货单（标签）", _return_label_choice(ret.get("return_label_source"), ret.get("return_shipping_cost")))}
+          {_render_choice_row("重新上架费", _restocking_choice(ret.get("restocking_fee")))}
+          {_render_copy_row("退款处理时间（天数）", refund_days, hint=refund_hint, warn=not refund_days)}
+        </div>""")
+
+    phone_country = _country_zh(reg_country_code)
+    return f"""<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>{html.escape(brand)} — GMC 注册一键复制填写卡</title>
+<style>
+  :root {{ --bg:#f8f9fa; --card:#ffffff; --ink:#202124; --muted:#5f6368; --line:#dadce0; --blue:#1a73e8; --blue-bg:#e8f0fe; --green:#137333; --green-bg:#e6f4ea; --warn:#b06000; --warn-bg:#fef7e0; }}
+  * {{ box-sizing:border-box; }}
+  body {{ margin:0; background:var(--bg); color:var(--ink); font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Segoe UI",sans-serif; line-height:1.55; }}
+  .wrap {{ max-width:920px; margin:0 auto; padding:28px 18px 64px; }}
+  .hero {{ background:var(--card); border:1px solid var(--line); border-radius:14px; padding:22px 24px; margin-bottom:18px; }}
+  .hero h1 {{ margin:0 0 6px; font-size:22px; }}
+  .hero p {{ margin:0; color:var(--muted); font-size:14px; }}
+  .progress-bar {{ display:flex; gap:10px; margin-top:16px; flex-wrap:wrap; }}
+  .p-chip {{ font-size:13px; padding:6px 12px; border-radius:999px; background:#f1f3f4; color:var(--muted); border:1px solid var(--line); }}
+  .p-chip.done {{ background:var(--green-bg); color:var(--green); border-color:#ceead6; font-weight:600; }}
+  .alert-box {{ background:var(--warn-bg); border:1px solid #fbbc04; color:#5c3400; border-radius:12px; padding:14px 18px; margin-bottom:18px; font-size:14px; }}
+  .alert-box ul {{ margin:6px 0 0; padding-left:20px; }}
+  .step-card {{ background:var(--card); border:1px solid var(--line); border-radius:14px; margin-bottom:18px; overflow:hidden; }}
+  .step-head {{ display:flex; justify-content:space-between; align-items:center; gap:12px; padding:16px 22px; background:#f8fafd; border-bottom:1px solid var(--line); flex-wrap:wrap; }}
+  .step-title {{ font-size:17px; font-weight:700; display:flex; align-items:center; gap:10px; }}
+  .step-num {{ width:26px; height:26px; border-radius:50%; background:var(--blue); color:#fff; display:inline-flex; align-items:center; justify-content:center; font-size:13px; flex-shrink:0; }}
+  .step-path {{ font-size:12px; color:var(--muted); margin-top:2px; font-weight:400; }}
+  .done-toggle {{ display:inline-flex; align-items:center; gap:6px; font-size:13px; color:var(--muted); cursor:pointer; user-select:none; }}
+  .step-body {{ padding:14px 22px 20px; }}
+  .sub-block {{ border:1px solid #eceff1; border-radius:10px; padding:12px 16px; margin-top:12px; background:#fcfdff; }}
+  .sub-title {{ font-weight:700; font-size:15px; margin-bottom:8px; color:var(--blue); }}
+  .mini-step {{ font-size:13px; font-weight:700; color:var(--ink); margin:12px 0 6px; padding-top:8px; border-top:1px dashed var(--line); }}
+  .mini-step:first-of-type {{ border-top:none; padding-top:0; margin-top:4px; }}
+  .field-row {{ display:grid; grid-template-columns:210px 1fr; gap:12px; align-items:start; padding:8px 0; border-bottom:1px solid #f1f3f4; }}
+  .field-row:last-child {{ border-bottom:none; }}
+  .field-label {{ font-size:13px; color:var(--muted); padding-top:4px; font-weight:500; }}
+  .field-val {{ display:flex; align-items:center; gap:10px; flex-wrap:wrap; }}
+  .val-code {{ background:#f1f3f4; padding:5px 10px; border-radius:6px; font-size:14px; font-family:ui-monospace,SFMono-Regular,Menlo,monospace; color:var(--ink); word-break:break-all; }}
+  .copy-btn {{ border:none; background:var(--blue); color:#fff; padding:5px 12px; border-radius:6px; font-size:12px; font-weight:600; cursor:pointer; }}
+  .copy-btn:hover {{ filter:brightness(0.95); }}
+  .copy-btn.copied {{ background:var(--green); }}
+  .choice-pill {{ display:inline-block; background:var(--blue-bg); color:var(--blue); padding:4px 11px; border-radius:999px; font-size:13px; font-weight:600; }}
+  .skip-pill {{ display:inline-block; background:#f1f3f4; color:var(--muted); padding:3px 9px; border-radius:999px; font-size:12px; }}
+  .empty-val {{ color:var(--muted); font-size:13px; }}
+  .hint {{ font-size:12px; color:var(--muted); margin-top:4px; }}
+  .warn-text {{ color:var(--warn); font-weight:600; }}
+  .note-skip {{ margin-top:10px; font-size:13px; color:var(--muted); background:#f8f9fa; padding:8px 12px; border-radius:8px; }}
+  .final-remind {{ background:#e8f0fe; border:2px solid var(--blue); border-radius:14px; padding:18px 22px; margin-top:22px; }}
+  .final-remind h2 {{ margin:0 0 6px; font-size:17px; color:#174ea6; }}
+  .final-remind p {{ margin:0; font-size:15px; font-weight:600; color:var(--ink); }}
+  @media (max-width:680px) {{ .field-row {{ grid-template-columns:1fr; gap:4px; }} }}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="hero">
+    <h1>{html.escape(brand)} — GMC 注册一键复制填写卡</h1>
+    <p>所有信息均与网站当前公开政策 100% 一致。按下面 4 步直接点「复制」粘贴到 Google Merchant Center 即可，切勿填写 Shopify 后台的国内/私人注册主体。</p>
+    <div class="progress-bar" id="progressBar">
+      <span class="p-chip" data-step="1">1. 注册开户</span>
+      <span class="p-chip" data-step="2">2. 商家信息</span>
+      <span class="p-chip" data-step="3">3. 配送政策</span>
+      <span class="p-chip" data-step="4">4. 退货政策</span>
+    </div>
+  </div>
+  {warn_banner}
+
+  <section class="step-card" data-step="1">
+    <div class="step-head">
+      <div><div class="step-title"><span class="step-num">1</span>注册开户（前 2 屏）</div><div class="step-path">打开 merchants.google.com 注册，填完后跳过引导直接进入 GMC 后台</div></div>
+      <label class="done-toggle"><input type="checkbox" class="step-check" data-step="1"> 本步已完成</label>
+    </div>
+    <div class="step-body">
+      {_render_choice_row("Do you sell products online?", "Yes")}
+      {_render_copy_row("Your store's website", output["website"])}
+      {_render_choice_row("Do you have a physical store?", "No")}
+      {_render_copy_row("Business name*", brand)}
+      {_render_choice_row("Registered country", reg_country_display, hint="点 Continue to Merchant Center，然后跳过初始化引导直接进 GMC 后台")}
+    </div>
+  </section>
+
+  <section class="step-card" data-step="2">
+    <div class="step-head">
+      <div><div class="step-title"><span class="step-num">2</span>完善商家信息</div><div class="step-path">GMC 后台 → 设置 → 商家信息 → 您的商家详细信息</div></div>
+      <label class="done-toggle"><input type="checkbox" class="step-check" data-step="2"> 本步已完成</label>
+    </div>
+    <div class="step-body">
+      {_render_copy_row("商家名称", brand, hint=f"对外法定经营主体：{company['legal_name']}（备查）")}
+      {_render_copy_row("地址（第 1 行）*", addr.get("street") or company.get("public_contact_address"))}
+      {_render_copy_row("地址（第 2 行）", addr.get("street2", ""))}
+      {_render_copy_row("城市*", addr.get("city", ""))}
+      {_render_copy_row("州/省/自治区/直辖市", addr.get("state", ""))}
+      {_render_copy_row("邮编*", addr.get("postal_code", ""))}
+      {_render_choice_row("国家/地区", _country_zh(reg_country_code))}
+      {_render_copy_row("客户服务 — 网站网址", cs["url"])}
+      {_render_copy_row("客户服务 — 电子邮件", cs["email"])}
+      {_render_copy_row("客户服务 — 电话号码", cs["phone"], hint=f"国家/地区代码选「{phone_country}」，按提示完成短信或语音验证")}
+      {_render_choice_row("首选联系方式", "网站", hint="「实时聊天 / 聊天机器人」保持不勾选")}
+      <div class="note-skip">其余项（商家身份属性、社交媒体信息、韩国企业注册号、成人内容）全部保持默认不填，直接点保存。</div>
+    </div>
+  </section>
+
+  <section class="step-card" data-step="3">
+    <div class="step-head">
+      <div><div class="step-title"><span class="step-num">3</span>配置配送政策（4 步）</div><div class="step-path">GMC 后台 → 商品和商店 → 配送和退货 → 配送政策 → 添加配送信息</div></div>
+      <label class="done-toggle"><input type="checkbox" class="step-check" data-step="3"> 本步已完成</label>
+    </div>
+    <div class="step-body">
+      {"".join(ship_cards)}
+    </div>
+  </section>
+
+  <section class="step-card" data-step="4">
+    <div class="step-head">
+      <div><div class="step-title"><span class="step-num">4</span>配置退货政策（3 步）</div><div class="step-path">GMC 后台 → 商品和商店 → 配送和退货 → 退货政策 → 添加退货政策</div></div>
+      <label class="done-toggle"><input type="checkbox" class="step-check" data-step="4"> 本步已完成</label>
+    </div>
+    <div class="step-body">
+      {"".join(ret_cards)}
+    </div>
+  </section>
+
+  <div class="final-remind">
+    <h2>最后一步提醒（千万别忘）</h2>
+    <p>以上 GMC 注册与配送/退货政策全部设置完成后，请记得将 Shopify 店铺与 GMC 关联并同步产品。</p>
+  </div>
+</div>
+<script>
+document.querySelectorAll('.copy-btn').forEach((btn) => {{
+  btn.addEventListener('click', async () => {{
+    const text = btn.getAttribute('data-copy') || '';
+    try {{ await navigator.clipboard.writeText(text); }} catch {{
+      const ta = document.createElement('textarea');
+      ta.value = text; document.body.appendChild(ta); ta.select(); document.execCommand('copy'); ta.remove();
+    }}
+    btn.textContent = '✓ 已复制';
+    btn.classList.add('copied');
+    setTimeout(() => {{ btn.textContent = '复制'; btn.classList.remove('copied'); }}, 1600);
+  }});
+}});
+document.querySelectorAll('.step-check').forEach((cb) => {{
+  cb.addEventListener('change', () => {{
+    const chip = document.querySelector(`.p-chip[data-step="${{cb.dataset.step}}"]`);
+    if (chip) chip.classList.toggle('done', cb.checked);
+  }});
+}});
+</script>
+</body>
+</html>
+"""
 
 
 def export(store):
@@ -111,6 +437,7 @@ def export(store):
                              if key.startswith(f"market.{country}.")} for country in facts.market_countries(values)}
         gmc_shipping_setup = {}
         gmc_return_setup = {}
+        policy_consistency_warnings = []
         for country, fields in markets.items():
             fields.pop("shipping.warehouse_ref")
             fields.pop("returns.address_ref")
@@ -131,6 +458,7 @@ def export(store):
             )
             gmc_shipping_setup[country] = dict(
                 target_country=country,
+                policy_name=_policy_name(country),
                 currency=fields.get("currency"),
                 service_name="Standard Shipping",
                 fulfillment_mode=mode_label,
@@ -150,9 +478,15 @@ def export(store):
                 duties=fields.get("shipping.duties"),
                 shipping_policy_url=policy_map.get("shipping", ""),
             )
+            refund_days = _refund_days_number(fields.get("returns.refund_timeline"))
+            if not refund_days:
+                policy_consistency_warnings.append(
+                    f"{_country_zh(country)}（{country}）退货政策中的退款处理时间未包含具体数字天数，建议先在网站退货政策补写明确天数（如 5 business days）再提交 GMC。"
+                )
             gmc_return_setup[country] = dict(
                 target_country=country,
                 accept_returns=True,
+                accept_exchanges=True,
                 return_policy_url=policy_map.get("returns", ""),
                 return_window_days=fields.get("returns.window_days"),
                 return_window_starts_from=fields.get("returns.starts_from"),
@@ -166,6 +500,7 @@ def export(store):
                 return_address=return_addr_text,
                 return_address_parsed=_split_address_hint(return_addr_text),
                 refund_processing_time=fields.get("returns.refund_timeline"),
+                refund_processing_days=refund_days,
                 refund_method=fields.get("returns.refund_method"),
             )
 
@@ -174,6 +509,7 @@ def export(store):
         first_market = next(iter(markets), "")
         contact_url = report["policy_urls"].get(first_market, {}).get("contact", f"{website_url}/pages/contact")
         business_addr_parsed = _split_address_hint(company.get("public_contact_address") or company.get("registered_address", ""))
+        reg_country_code = company.get("registration_country") or first_market or "US"
 
         output = dict(
             mode=run["mode"],
@@ -193,179 +529,116 @@ def export(store):
             markets=markets,
             gmc_shipping_setup=gmc_shipping_setup,
             gmc_return_setup=gmc_return_setup,
+            policy_consistency_warnings=policy_consistency_warnings,
             policies=report["policy_urls"],
             sources={key: dict(source=entry["source"], verified_at=entry["verified_at"], evidence_ref=entry["evidence_ref"])
                      for key, entry in data["fields"].items() if entry["status"] == "confirmed"},
             evidence={"review": "qa-public.json", "capture": "capture-public.json"},
         )
 
-        # 生成员工可直接逐格照抄的 GMC Next 全流程注册 + 运输 + 退货操作手册
+        # 生成员工可直接 4 步照抄的极简 GMC 填写指引（与 GMC 真实界面 1:1 对齐）
         lines = [
-            f"# {output['brand']} — GMC 注册、运输与退货逐字段填写指引",
+            f"# {output['brand']} — GMC 4 步极简填写指引",
             "",
-            "> **提示**：" + ("仅供虚构演练。" if run["mode"] == "demo" else "本站已通过内部 GMC 虚假陈述预审与公开站复查（最终审核结果由 Google 官方决定）。请严格按以下 5 步逐字段录入 Google Merchant Center，**切勿填写 Shopify 后台的国内/私人注册主体**。"),
+            "> **推荐直接打开同目录下的 `GMC_一键复制填写卡.html`**（浏览器点一下即可复制每个字段）。以下所有信息均与网站公开政策 100% 一致，**切勿填写 Shopify 后台的国内/私人注册主体**。",
             "",
-            "---",
-            "",
-            "## 第一步：GMC 账号注册与商家基础信息（Settings → Business info）",
-            "",
-            "登录 [Google Merchant Center](https://merchants.google.com/)，进入 **Settings → Business info（商家信息）** 按下表逐格填写：",
-            "",
-            "| GMC 界面字段 | 请照抄填写的内容 | 填写说明 |",
-            "| --- | --- | --- |",
-            f"| **Business display name（商家显示名）** | `{output['brand']}` | 必须与网站顶部 Logo 及页脚品牌名完全一致 |",
-            f"| **Legal business name（法律经营主体）** | `{company['legal_name']}` | 注册法域：{company['jurisdiction']} · 登记号：{company['registration_id']} |",
-            f"| **Business address（商家地址）** | `{company['public_contact_address']}` | 与网站页脚和 Contact Us 完全一致 |",
         ]
-        if business_addr_parsed.get("street"):
-            lines += [
-                f"| ↳ 拆解参考（Street / City / State / ZIP / Country） | Street: `{business_addr_parsed['street']}` · City: `{business_addr_parsed['city']}` · State: `{business_addr_parsed['state']}` · Postal: `{business_addr_parsed['postal_code']}` · Country: `{business_addr_parsed['country']}` | 供按格录入 GMC 地址表单 |",
-            ]
+        if policy_consistency_warnings:
+            lines += ["## ⚠️ 网站政策一致性提醒", ""]
+            lines += [f"- {w}" for w in policy_consistency_warnings]
+            lines += [""]
+
         lines += [
-            f"| **Registered address（注册地址，KYC 备查）** | `{company['registered_address']}` | 如 Google 要求主体核验时核对 |",
-            f"| **Online store URL（商店网址）** | `{website_url}` | 录入后点击 **Verify & Claim（验证并认领）**，推荐用 Shopify Google 渠道或 `<meta>` HTML 标签验证 |",
-            f"| **Customer service URL（客服页链接）** | `{contact_url}` | 顾客联系入口 |",
-            f"| **Customer service email（客服邮箱）** | `{company['support_email']}` | 域名邮箱，勿填个人 Gmail/QQ 邮箱 |",
-            f"| **Phone number（电话验证）** | `{company['phone']}` | 在 GMC 选择短信（SMS）或语音（Voice call）接收验证码完成验证 |",
-            f"| **Accepted payment methods（结账支付方式）** | `{format_value(output['payment_methods'])}` | 需与结账页实际可选通道 100% 一致 |",
+            "## 第 1 步：GMC 注册开户（注册前 2 屏）",
             "",
-            "---",
+            "打开 [Google Merchant Center](https://merchants.google.com/)，填完下面 2 屏后跳过引导直接进入 GMC 后台：",
             "",
-            "## 第二步：设置各目标国家运输信息（Products & store → Shipping and returns → Shipping policies）",
+            "| 界面选项 | 填写 / 选择 |",
+            "| --- | --- |",
+            "| Do you sell products online? | 选 `Yes` |",
+            f"| Your store's website | `{website_url}` |",
+            "| Do you have a physical store? | 选 `No` |",
+            f"| Business name* | `{output['brand']}` |",
+            f"| Registered country | 选 `{_country_en(reg_country_code)}`（{_country_zh(reg_country_code)}） |",
             "",
-            "账号信息保存后，进入 **Products & store → Shipping and returns → Shipping policies → Add shipping policy**，按销售国家逐项录入：",
+            "## 第 2 步：完善商家信息（设置 → 商家信息 → 您的商家详细信息）",
+            "",
+            "| 界面字段 | 填写 / 选择 |",
+            "| --- | --- |",
+            f"| 商家名称 | `{output['brand']}` |",
+            f"| 地址（第 1 行）* | `{business_addr_parsed.get('street') or company['public_contact_address']}` |",
+            f"| 地址（第 2 行） | `{business_addr_parsed.get('street2') or '留空'}` |",
+            f"| 城市* | `{business_addr_parsed.get('city', '')}` |",
+            f"| 州/省/自治区/直辖市 | `{business_addr_parsed.get('state', '')}` |",
+            f"| 邮编* | `{business_addr_parsed.get('postal_code', '')}` |",
+            f"| 国家/地区 | 选 `{_country_zh(reg_country_code)}` |",
+            f"| 客户服务 — 网站网址 | `{contact_url}` |",
+            f"| 客户服务 — 电子邮件 | `{company['support_email']}` |",
+            f"| 客户服务 — 电话号码 | 国家代码选 `{_country_zh(reg_country_code)}`，填 `{company['phone']}` |",
+            "| 首选联系方式 | 选 `网站`（聊天支持保持不勾选） |",
+            "",
+            "> 其余选项（商家身份属性、社交媒体、韩国企业注册号、成人内容）保持默认不填，直接保存。",
+            "",
+            "## 第 3 步：配置配送政策（商品和商店 → 配送和退货 → 配送政策，共 4 步）",
             "",
         ]
 
         for country, ship in gmc_shipping_setup.items():
-            total_str = f"{ship['total_estimated_days'][0]}–{ship['total_estimated_days'][1]} 个工作日" if ship["total_estimated_days"] else "按处理 + 运输合计"
+            fee = _shipping_fee_choice(ship["shipping_fee"])
+            total_str = f"{ship['total_estimated_days'][0]}–{ship['total_estimated_days'][1]} 个工作日" if ship["total_estimated_days"] else "按最短/最长合计"
             lines += [
-                f"### 运输配置 — 目标国家：{country}（币种：{ship['currency']}）",
+                f"### 目标国家：{_country_zh(country)}（{country} · {ship['currency']}）",
                 "",
-                "| GMC Shipping 界面字段 | 请照抄填写的内容 | 说明 |",
-                "| --- | --- | --- |",
-                f"| **Country / Region（目标国家）** | `{country}` | 语言：`{markets[country].get('language', '')}` · 币种：`{ship['currency']}` |",
-                f"| **Delivery service name（配送服务名）** | `{ship['service_name']}` | 与 Shopify 结账页运费名称保持一致 |",
-                f"| **Fulfillment mode（履约模式）** | `{ship['fulfillment_mode']}` | 必须与网站 Shipping Policy & About Us 披露完全一致，切勿伪装本地仓 |",
-                f"| **Origin country / Dispatch（实际发货地）** | `{ship['origin_country']}` | 发货仓备注：{ship['origin_warehouse_note']} |",
-                f"| **Carriers（承运商）** | `{format_value(ship['carriers'])}` | 与网站 Shipping Policy 一致 |",
-                f"| **Order cutoff time（每日截单时间与时区）** | `{ship['order_cutoff_time']}` · 时区 `{ship['order_cutoff_timezone']}` | 截单前下单当天开始处理 |",
-                f"| **Handling time（处理时间 Min–Max）** | `{ship['min_handling_days']}` – `{ship['max_handling_days']}` 个工作日 | 拆填 Min=`{ship['min_handling_days']}`，Max=`{ship['max_handling_days']}` |",
-                f"| **Handling business days（处理工作日）** | `{', '.join(ship['handling_business_days'])}` | 仓库实际履行订单的工作日 |",
-                f"| **Transit time（运输时间 Min–Max）** | `{ship['min_transit_days']}` – `{ship['max_transit_days']}` 个工作日 | 拆填 Min=`{ship['min_transit_days']}`，Max=`{ship['max_transit_days']}` |",
-                f"| **Transit business days（承运工作日）** | `{', '.join(ship['transit_business_days'])}` | 承运商运输派送工作日 |",
-                f"| **Total estimated delivery（预计总时效核对）** | `{total_str}` | 必须与网站配送页和商品页一致 |",
-                f"| **Shipping cost（运费规则）** | {_fee_description(ship['shipping_fee'])} | 必须与 Shopify 结账页实测完全一致 |",
-                f"| **Taxes & duties（税费/关税说明）** | {ship['duties']} | 跨境/本土税费披露 |",
-                f"| **Shipping policy URL（配送政策链接）** | `{ship['shipping_policy_url']}` | 公开免登录 HTTP 200 |",
+                "| 步骤与字段 | 填写 / 选择 |",
+                "| --- | --- |",
+                f"| ① 政策名称 | `{ship['policy_name']}` |",
+                f"| ① 国家/地区 | 勾选 `{_country_zh(country)}` |",
+                "| ② 商品 | 默认 `所有商品` |",
+                "| ③ 如何确定送货时长? | 选 `手动输入具体送货时长` |",
+                f"| ③ 订单截止时间 | 时间 `{ship['order_cutoff_time']}` · 时区 `{_timezone_label(ship['order_cutoff_timezone'])}` |",
+                f"| ③ 订单处理时间（天） | 最短 `{ship['min_handling_days']}` · 最长 `{ship['max_handling_days']}` · 履单时间 `{_weekdays_zh(ship['handling_business_days'])}` |",
+                f"| ③ 运送时间（天） | 所有目的地 · 送货时间 `{_weekdays_zh(ship['transit_business_days'])}` · 最短 `{ship['min_transit_days']}` · 最长 `{ship['max_transit_days']}`（合计 `{total_str}`） |",
+                f"| ④ 货币 | `{ship['currency']}` |",
+                f"| ④ 运费类型 | 选 `{fee['option']}` |",
                 "",
             ]
 
         lines += [
-            "---",
-            "",
-            "## 第三步：设置各目标国家退货与退款政策（Products & store → Shipping and returns → Return policies）",
-            "",
-            "进入 **Products & store → Shipping and returns → Return policies → Add return policy**，按下表逐项填写（Google 会抓取你填写的退货政策 URL 并逐条核对一致性）：",
+            "## 第 4 步：配置退货政策（商品和商店 → 配送和退货 → 退货政策，共 3 步）",
             "",
         ]
-
         for country, ret in gmc_return_setup.items():
-            ret_parsed = ret["return_address_parsed"]
-            label_note = ret["return_label_source"] or "改变主意退货由顾客自行准备退货面单；商品质量/破损/错发由客服邮件提供预付退货面单"
+            refund_val = f"`{ret['refund_processing_days']}` 天" if ret.get("refund_processing_days") else "⚠️ 网站退货政策缺具体天数，请先补齐网站政策"
             lines += [
-                f"### 退货与退款配置 — 目标国家：{country}",
+                f"### 目标国家：{_country_zh(country)}（{country}）",
                 "",
-                "| GMC Return policy 界面字段 | 请照抄填写的内容 | 说明 |",
-                "| --- | --- | --- |",
-                f"| **Target country（适用国家）** | `{country}` | 可按国家单独建退货政策 |",
-                "| **Accept returns（是否接受退货）** | `Yes`（接受退货） | 与网站政策一致 |",
-                f"| **Return policy URL（网站退货政策链接）** | `{ret['return_policy_url']}` | **必填**，Google 自动抓取校验，须公开免登录访问 |",
-                f"| **Return window（退货天数与起算）** | `{ret['return_window_days']} days`（自 `{ret['return_window_starts_from']}` 起算） | 在 GMC 填 `{ret['return_window_days']}` 天 |",
-                f"| **Return method（退货方式）** | `By mail`（邮寄退回） | 完整说明：{ret['return_method']} |",
-                f"| **Product condition（接受的商品状态）** | `New / Unused` | 网站条件：{ret['accepted_condition']}（排除项：{ret['exclusions']}） |",
-                f"| **Return shipping cost（退货运费承担）** | {ret['return_shipping_cost']} | 改变主意选 Customer responsibility / 质量问题选 Free |",
-                f"| **Return shipping label（退货标签方式）** | {label_note} | GMC 勾选「Customer responsibility / 邮件指引」并保证与政策一致 |",
-                f"| **Restocking fee（补货费/手续费）** | `{ret['restocking_fee']}` | 若不收补货费，GMC 填 `0` |",
-                f"| **Return address（退货仓库地址）** | `{ret['return_address']}` | 退回国家：`{ret['return_destination_country']}` |",
-            ]
-            if ret_parsed.get("street"):
-                lines += [
-                    f"| ↳ 退货地址拆解（Street / City / State / ZIP / Country） | Street: `{ret_parsed['street']}` · City: `{ret_parsed['city']}` · State: `{ret_parsed['state']}` · Postal: `{ret_parsed['postal_code']}` · Country: `{ret_parsed['country']}` | 供逐格填入 GMC 退货地址表单 |",
-                ]
-            lines += [
-                f"| **Refund processing time（处理退款时间）** | {ret['refund_processing_time']} | 收到退货验货后的退款处理天数 |",
-                f"| **Refund method（退款方式）** | {ret['refund_method']} | 原支付方式原路退回 |",
+                "| 步骤与字段 | 填写 / 选择 |",
+                "| --- | --- |",
+                f"| ① 退货政策的网址* | `{ret['return_policy_url']}` |",
+                f"| ① 国家/地区 | `{_country_zh(country)}` |",
+                "| ① 退货 | 选 `是，我接受有缺陷和无缺陷商品的退货` |",
+                "| ① 换货 | 选 `是，我接受换货` |",
+                "| ② 商品状况 | 选 `仅限新商品` |",
+                f"| ② 退货期限 | 选 `在特定天数内`，填 `{ret['return_window_days']}`（延长退货期限跳过） |",
+                "| ③ 退货方式 | 勾选 `邮寄` |",
+                f"| ③ 适用于此政策的币种* | `{gmc_shipping_setup[country]['currency']}` |",
+                f"| ③ 退货单（标签） | 选 `{_return_label_choice(ret.get('return_label_source'), ret.get('return_shipping_cost'))}` |",
+                f"| ③ 重新上架费 | 选 `{_restocking_choice(ret.get('restocking_fee'))}` |",
+                f"| ③ 退款处理时间（天数） | {refund_val} |",
                 "",
             ]
 
         lines += [
             "---",
             "",
-            "## 第四步：税费提示与全站公开政策 URL 清单",
+            "## 最后一步提醒",
+            "",
+            "> **以上 GMC 注册与配送/退货政策全部设置完成后，请记得将 Shopify 店铺与 GMC 关联并同步产品。**",
             "",
         ]
-        if "US" in markets:
-            lines += [
-                "- **美国站 Sales tax 设置**：如目标市场包含美国，请在 GMC 的 **Settings → Sales tax** 中按公司实际注册州及经济关联（Economic Nexus）配置税率，确保与 Shopify 后台 **Settings → Taxes and duties** 一致。",
-                "",
-            ]
-        if any(c in markets for c in ("DE", "FR", "PL", "IT", "ES", "NL", "BE", "AT", "SE", "IE")):
-            lines += [
-                "- **欧盟站合规提示（DE/FR/PL 等）**：欧盟价格通常需含 VAT（或明确披露含税/清关方式）；确保页脚已露出法定 `Impressum / Mentions légales` 与 14 天 `Widerrufsbelehrung / Droit de rétractation` 页面链接，并与 GMC 退货政策一致。",
-                "",
-            ]
-        if "GB" in markets:
-            lines += [
-                "- **英国站（UK/GB）合规提示**：确保商品页与结账页英镑含税展示一致，并保留英国《消费者权益法 2015》及 14 天法定取消权披露。",
-                "",
-            ]
-        if "CA" in markets:
-            lines += [
-                "- **加拿大站（CA）合规提示**：确认 CAD 标价、GST/HST/PST 税费及跨境清关口径与 Shopify 结账页完全一致。",
-                "",
-            ]
-        if "AU" in markets:
-            lines += [
-                "- **澳大利亚站（AU）合规提示**：确认 AUD 含 GST 标价口径一致，且条款与退货页保留《澳大利亚消费者法（ACL）》法定保障声明。",
-                "",
-            ]
-        for country, urls in output["policies"].items():
-            lines += [f"### {country} 公开页面 URL 对照", ""]
-            lines += [f"- **{page}**：`{link}`" for page, link in urls.items()] + [""]
-
-        reg_country = qa.normalize("company.registration_country", company.get("registration_country", "")) if company.get("registration_country") else ""
-        if reg_country == "CN":
-            lines += [
-                "- **中国主体跨境直发 GMC 审核重点**：请确保 GMC **Business info** 中填写的法定公司英文名、注册地址及联系地址与营业执照和网站底部 `.sf-entity-box` **逐字一致**；运输设置如实按 **1–2 个工作日处理 + 7–14 个工作日运输（云途国际物流 YunExpress）** 录入，**严禁在 GMC 或网站上伪装美国/欧洲本地仓**；跨境退货地址与运费承担须与退货政策页 100% 一致。",
-                "",
-            ]
-        lines += [
-            "- **GMC Next 身份与合规核验材料备查**：如 Google 触发商家身份验证，请准备好对应对外经营主体的**营业执照/公司注册证明**、**账户代表身份证件**、**商业地址证明**（如水电/银行账单），并确认网站使用的客服邮箱为域名邮箱（非 `@gmail.com`/`@qq.com`）且地址非 P.O. Box。",
-            "",
-            "---",
-            "",
-            "## 第五步：连接 Shopify 同步商品与 GMC 诊断复查",
-            "",
-            "1. 完成以上 GMC 商家信息、网站认领、电话验证、运输政策和退货政策后，打开 Shopify 后台的 **Google Shopping Feed**（或官方 Google & YouTube）插件。",
-            "2. 连接刚才创建好的 GMC 账户，选择对应的目标国家、语言与币种，开启商品同步（欧盟/英国/澳大利亚站须确保商品标价已含 VAT/GST；美国/加拿大站按州/省在结账页显示税费）。",
-            "3. 建议在 GMC 中开启 **Automatic Item Updates（自动商品更新）**，借助店铺商品页原生 Schema.org JSON-LD 结构化数据防止价格/库存误报不匹配；如商品无品牌条码（GTIN/MPN），在 Feed 中如实设置 `identifier_exists = no`。",
-            "4. **商品 Feed 必检属性核对清单（对应 Shopify 商品编辑页）**：",
-            "   - **Brand / Vendor**：全店商品 Vendor 与 JSON-LD `brand` 必须 100% 为当前店铺品牌名，严禁残留供应商或其他店铺/竞品品牌名；",
-            "   - **SKU & 类目**：所有变体均已设置规范唯一 SKU，且已归类至正确的 Shopify Standard Product Category（自动映射 `google_product_category`）；",
-            "   - **Shipping Weight & Packed Dimensions**：所有实体商品已填写真实或同类调研合理区间内的非零重量与打包尺寸（严禁 `0.0 lb/kg` 或留空）；",
-            "   - **主图合规红线**：全套商品图 ≥ `1200×1200`、纯净实拍、无中文、无旧店铺品牌文字、**不叠加任何店铺 Logo、水印或促销贴片**，彻底规避 GMC `Promotional overlay on image` 拒审。",
-            "5. 同步完成后进入 GMC **Products → Needs attention（需要关注）**，逐项复查：",
-            "   - 所有在售商品及变体均已同步，价格、币种、库存状态与着陆页 JSON-LD 完全一致（无 `$0.00` 或缺货误标）；",
-            "   - GMC 运输时效（处理 + 运输）/运费与退货天数/面单/补货费/退货地址与网站公开政策页逐字一致；",
-            "   - 若店铺开通了多个国家/语言市场，请在 GMC 中分别为各目标国家配置对应语种与币种的 Feed，并核对着陆页 URL 前缀与币种匹配。",
-            "",
-            "## 官方参考文档",
-            "",
-        ]
-        lines += [f"- [{key}]({value})" for key, value in GOOGLE.items()]
 
         revision_dir = f"delivery/v{data['version']}"
+        store.text(f"{revision_dir}/GMC_一键复制填写卡.html", render_gmc_card_html(output))
         store.text(f"{revision_dir}/GMC_填写指引.md", "\n".join(lines) + "\n")
         store.write(f"{revision_dir}/GMC_商家资料.json", output)
         issues = {issue["issue_id"]: issue for issue in report["issues"]}

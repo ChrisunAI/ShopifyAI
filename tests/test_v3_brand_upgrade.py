@@ -224,25 +224,26 @@ class V3BrandUpgradeTest(unittest.TestCase):
         guide = (store.file("delivery/v1/GMC_填写指引.md")).read_text(encoding="utf-8")
         bundle = store.read("delivery/v1/GMC_商家资料.json")
 
-        # All 5 GMC Next steps present
+        # All 4 streamlined GMC UI steps + final sync reminder present (without plugin tutorial)
         for expected in (
-            "第一步：GMC 账号注册与商家基础信息",
-            "第二步：设置各目标国家运输信息",
-            "第三步：设置各目标国家退货与退款政策",
-            "第四步：税费提示与全站公开政策 URL 清单",
-            "第五步：连接 Shopify 同步商品与 GMC 诊断复查",
-            "Order cutoff time",
-            "Handling time",
-            "Handling business days",
-            "Transit time",
-            "Transit business days",
-            "Return policy URL",
-            "Return address",
-            "Restocking fee",
-            "Refund processing time",
-            "Google Shopping Feed",
+            "第 1 步：GMC 注册开户",
+            "第 2 步：完善商家信息",
+            "第 3 步：配置配送政策",
+            "第 4 步：配置退货政策",
+            "订单截止时间",
+            "订单处理时间（天）",
+            "运送时间（天）",
+            "退货政策的网址*",
+            "重新上架费",
+            "退款处理时间（天数）",
+            "将 Shopify 店铺与 GMC 关联并同步产品",
         ):
             self.assertIn(expected, guide, f"Missing GMC guide section/field: {expected}")
+        self.assertNotIn("Google Shopping Feed", guide)
+        card_html = (store.file("delivery/v1/GMC_一键复制填写卡.html")).read_text(encoding="utf-8")
+        self.assertIn("copy-btn", card_html)
+        self.assertIn("将 Shopify 店铺与 GMC 关联并同步产品", card_html)
+        self.assertNotIn("Google Shopping Feed", card_html)
 
         self.assertIn("gmc_shipping_setup", bundle)
         self.assertIn("gmc_return_setup", bundle)

@@ -74,6 +74,8 @@ def validate_value(key, value):
         raise ValueError(f"{key} 需要截单时间与时区")
     if kind in {"text", "country", "currency", "language", "market_path"} and not isinstance(value, str):
         raise ValueError(f"{key} 必须是文本")
+    if key.endswith(".returns.refund_timeline") and not re.search(r"\d+", str(value)):
+        raise ValueError(f"{key} 必须包含具体退款处理天数数字（如 5 business days），以便与 GMC 退货政策一致")
     normalize(key, value)
 
 

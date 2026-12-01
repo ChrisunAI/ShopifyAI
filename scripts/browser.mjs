@@ -837,6 +837,20 @@ export async function auditStorefront(browser, baseUrl, output, { pages = DEFAUL
             if (/contact details (?:provided|set out) below/i.test(body.text) && !body.hasEntityBox) {
               results.issues.push({ severity: 'P1', area: rel, reason: '政策页疑似残留 Shopify 默认模板悬空句（contact details provided below）且未附带经营主体联系信息块' });
             }
+            if (/\bthe published policy (?:lists|does not list|states)\b/i.test(body.text)) {
+              results.issues.push({ severity: 'P1', area: rel, reason: '政策页残留内部核对元描述（如 "The published policy lists..."），请替换为面向买家的正式条款' });
+            }
+            if (/^\/(?:pages\/(?:return-refund-policy|refund-policy)|policies\/refund-policy)$/i.test(canonicalPath)) {
+              const hasRefundDays = /(?:refund|remboursement|erstattung|zwrot|reembolso|rimborso|terugbetaling)[\s\S]{0,160}\b\d+\s*(?:[-–]\s*\d+\s*)?(?:business\s+|working\s+|calendar\s+)?(?:days?|jours?(?:\s+ouvr[ée]s)?|werktage[n]?|tage[n]?|dni(?:\s+roboczych)?|d[íi]as?(?:\s+laborables)?|giorni(?:\s+lavorativi)?|werkdagen|dagen)\b/i.test(body.text)
+                || /\b\d+\s*(?:[-–]\s*\d+\s*)?(?:business\s+|working\s+|calendar\s+)?(?:days?|jours?(?:\s+ouvr[ée]s)?|werktage[n]?|tage[n]?|dni(?:\s+roboczych)?|d[íi]as?(?:\s+laborables)?|giorni(?:\s+lavorativi)?|werkdagen|dagen)\b[\s\S]{0,80}(?:refund|remboursement|erstattung|zwrot|reembolso|rimborso|terugbetaling)/i.test(body.text);
+              if (!hasRefundDays) {
+                results.issues.push({ severity: 'P1', area: rel, reason: '退货退款政策未写明审核通过后具体多少天内完成退款（如 5 business days），易触发 GMC 退货政策拒审' });
+              }
+              const hasRestocking = /(?:restocking\s*fee|frais\s+de\s+restockage|wiedereinlagerungsgeb[üu]hr|op[łl]ata\s+manipulacyjna|tarifa\s+de\s+reposici[óo]n|commissioni\s+di\s+riassortimento|herbevoorradingskosten)/i.test(body.text);
+              if (!hasRestocking) {
+                results.issues.push({ severity: 'P1', area: rel, reason: '退货退款政策缺少重新上架费说明（如 No restocking fee / $0），请使用新版 pages-draft 补齐' });
+              }
+            }
           }
           if (entityName && (isAbout || isCorePolicy || isContact)) {
             if (!body.text.toLowerCase().includes(entityName.toLowerCase())) {

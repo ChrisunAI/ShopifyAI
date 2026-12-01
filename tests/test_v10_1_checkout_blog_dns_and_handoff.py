@@ -107,6 +107,64 @@ console.log(JSON.stringify(out));
         self.assertIn("sf-gmc", qa_skill)
         self.assertIn("精简骨架预览", brand_skill)
 
+    def test_gmc_card_warns_when_refund_days_missing_and_returns_policy_includes_restocking_and_label(self):
+        from shared import delivery
+
+        sample_output = {
+            "brand": "Dozeveil",
+            "website": "https://dozeveil.com",
+            "company": {
+                "legal_name": "Demo Corp Inc.",
+                "registration_country": "US",
+                "public_contact_address": "1901 Mallard Dr, London, KY 40741, United States",
+                "support_email": "service@dozeveil.com",
+                "phone": "+12532015854",
+            },
+            "business_address_parsed": delivery._split_address_hint("1901 Mallard Dr, London, KY 40741, United States"),
+            "customer_service": {"url": "https://dozeveil.com/pages/contact", "email": "service@dozeveil.com", "phone": "+12532015854"},
+            "markets": {"US": {}},
+            "gmc_shipping_setup": {
+                "US": {
+                    "target_country": "US", "policy_name": "USA Shipping Policy", "currency": "USD",
+                    "order_cutoff_time": "14:00", "order_cutoff_timezone": "America/New_York",
+                    "min_handling_days": 1, "max_handling_days": 2,
+                    "handling_business_days": ["Mon", "Tue", "Wed", "Thu", "Fri"],
+                    "min_transit_days": 4, "max_transit_days": 7,
+                    "transit_business_days": ["Mon", "Tue", "Wed", "Thu", "Fri"],
+                    "total_estimated_days": [5, 9],
+                    "shipping_fee": {"amount": "0", "currency": "USD"},
+                }
+            },
+            "gmc_return_setup": {
+                "US": {
+                    "target_country": "US", "return_policy_url": "https://dozeveil.com/pages/return-refund-policy",
+                    "return_window_days": 30, "return_label_source": "", "return_shipping_cost": "Customer covers change-of-mind",
+                    "restocking_fee": "0 (No restocking fee)",
+                    "refund_processing_time": "We will email you after inspection.",
+                    "refund_processing_days": "",
+                }
+            },
+            "policy_consistency_warnings": ["美国（US）退货政策中的退款处理时间未包含具体数字天数"],
+        }
+        card = delivery.render_gmc_card_html(sample_output)
+        self.assertIn("网站政策一致性提醒", card)
+        self.assertIn("USA Shipping Policy", card)
+        self.assertIn("手动输入具体送货时长", card)
+        self.assertIn("是，我接受有缺陷和无缺陷商品的退货", card)
+        self.assertIn("将 Shopify 店铺与 GMC 关联并同步产品", card)
+        self.assertNotIn("Google Shopping Feed", card)
+
+        pages_src = (ROOT / "shared/pages.py").read_text(encoding="utf-8")
+        self.assertIn("Restocking fee: No restocking fee ($0).", pages_src)
+        self.assertIn("Return shipping label: Customers arrange return shipping labels", pages_src)
+
+    def test_facts_rejects_refund_timeline_without_numeric_days(self):
+        from shared import facts
+
+        with self.assertRaisesRegex(ValueError, "具体退款处理天数"):
+            facts.validate_value("market.US.returns.refund_timeline", "We will email you after inspection.")
+        facts.validate_value("market.US.returns.refund_timeline", "5 business days after receipt and inspection")
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -121,8 +121,11 @@ class LiveReadinessTest(unittest.TestCase):
         state.phase(self.store, "public", "done_verified", "Codex", evidence=[self.proof], binding_id=self.binding_id)
         directory = delivery.export(self.store)
         state.phase(self.store, "gmc", "done_verified", "Codex", evidence=[self.proof], binding_id=self.binding_id)
-        self.assertEqual(len(list(directory.iterdir())), 3)
-        self.assertIn("Google Shopping Feed", (directory / "GMC_填写指引.md").read_text())
+        self.assertEqual(len(list(directory.iterdir())), 4)
+        self.assertTrue((directory / "GMC_一键复制填写卡.html").exists())
+        guide_text = (directory / "GMC_填写指引.md").read_text()
+        self.assertIn("将 Shopify 店铺与 GMC 关联并同步产品", guide_text)
+        self.assertNotIn("Google Shopping Feed", guide_text)
 
     def test_final_approval_and_publish_are_bound_to_same_revision(self):
         self.prepare_full_build()

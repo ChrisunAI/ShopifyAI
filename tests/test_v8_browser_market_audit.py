@@ -218,7 +218,7 @@ class MockMultiMarketStore:
                 lang="en",
                 title="Return & Refund Policy",
                 h1="US Return & Refund Policy",
-                body_html=f"<p>DEFAULT_US_RETURN_PAGE_MARKER: 30-day return policy.</p>{long_us_copy}{entity_us}",
+                body_html=f"<p>DEFAULT_US_RETURN_PAGE_MARKER: 30-day return policy. Approved refunds are processed within 5 business days with no restocking fee ($0).</p>{long_us_copy}{entity_us}",
                 header_links=us_header,
                 footer_links=us_footer,
             ),
@@ -226,7 +226,7 @@ class MockMultiMarketStore:
                 lang="en",
                 title="US Refund Policy",
                 h1="Default US English Refund Policy",
-                body_html=f"<p>DEFAULT_US_REFUND_MARKER: 30-day US domestic return policy.</p>{long_us_copy}{entity_us}",
+                body_html=f"<p>DEFAULT_US_REFUND_MARKER: 30-day US domestic return policy. Approved refunds are processed within 5 business days with no restocking fee ($0).</p>{long_us_copy}{entity_us}",
                 header_links=us_header,
                 footer_links=us_footer,
             ),
@@ -280,7 +280,7 @@ class MockMultiMarketStore:
                 title="Politique de remboursement France",
                 h1="Politique de remboursement France",
                 body_html=(
-                    "<p>FR_REFUND_MARKER: Retour sous 30 jours et droit de rétractation légal de 14 jours en France.</p>"
+                    "<p>FR_REFUND_MARKER: Retour sous 30 jours et droit de rétractation légal de 14 jours en France. Remboursement sous 5 jours ouvrés. Frais de restockage : 0 €.</p>"
                     f"{long_fr_copy}{entity_us}"
                 ),
                 header_links=fr_header,
@@ -291,7 +291,7 @@ class MockMultiMarketStore:
                 title="Politique de retour France",
                 h1="Politique de retour France",
                 body_html=(
-                    "<p>FR_RETURN_PAGE_MARKER: Retours sans motif et articles défectueux en France.</p>"
+                    "<p>FR_RETURN_PAGE_MARKER: Retours sans motif et articles défectueux en France. Remboursement sous 5 jours ouvrés. Frais de restockage : 0 €.</p>"
                     f"{long_fr_copy}{entity_us}"
                 ),
                 header_links=fr_header,

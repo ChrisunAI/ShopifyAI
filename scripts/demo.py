@@ -66,7 +66,7 @@ def install_facts(store, country):
         "returns.shipping_payer": "l’acheteur" if country == "FR" else "buyer",
         "returns.conditions": "état d’origine" if country == "FR" else "original condition",
         "returns.exclusions": "aucune exclusion supplémentaire" if country == "FR" else "no additional exclusions",
-        "returns.refund_timeline": "cinq jours ouvrés après inspection" if country == "FR" else "five business days after inspection",
+        "returns.refund_timeline": "5 jours ouvrés après inspection" if country == "FR" else "5 business days after inspection",
         "returns.refund_method": "le moyen de paiement d’origine" if country == "FR" else "the original payment method",
     }
     values.update({prefix + key: value for key, value in scoped.items()})
