@@ -939,7 +939,9 @@ def _patch_footer_liquid(base, confirmed):
     """Safely patch Dawn's native sections/footer.liquid (0 Theme Check warnings) to:
     1) Remove default 'Powered by Shopify' branding;
     2) Merge confirmed payment_methods from store-facts.json with shop.enabled_payment_types
-       so credit/debit card badges (Visa/Mastercard/Amex/Discover) display alongside PayPal."""
+       so credit/debit card badges (Visa/Mastercard/Amex/Discover) display alongside PayPal;
+    3) Convert link_list nav columns into native <details class='sf-footer-acc'> accordions on mobile
+       (<=749px) while keeping the business/address contact column always visible and desktop 4-col open."""
     footer_path = base / "sections/footer.liquid"
     if not footer_path.is_file():
         return None
@@ -969,6 +971,44 @@ def _patch_footer_liquid(base, confirmed):
             updated = patched_pattern.sub(replacement, updated, count=1)
         elif native_pattern.search(updated):
             updated = native_pattern.sub(replacement, updated, count=1)
+
+    if "sf-footer-acc" not in updated:
+        heading_pat = re.compile(
+            r"(\{%-?\s*if\s+block\.settings\.heading\s*!=\s*blank\s*)(-?%\}\s*<h2\s+class=\"footer-block__heading[^\"]*\"[^>]*>.*?</h2>\s*\{%-?\s*endif\s*-?%\})",
+            re.S,
+        )
+        link_list_pat = re.compile(
+            r"(\{%-?\s*when\s+'link_list'\s*-?%\}\s*\{%-?\s*if\s+block\.settings\.menu\s*!=\s*blank\s*-?%\}\s*)(<ul\s+class=\"footer-block__details-content\s+list-unstyled\"[^>]*>.*?</ul>)(\s*\{%-?\s*endif\s*-?%\})",
+            re.S,
+        )
+        if heading_pat.search(updated) and link_list_pat.search(updated):
+            updated = heading_pat.sub(r"\1and block.type != 'link_list' \2", updated, count=1)
+            acc_replacement = (
+                r'\1<details class="sf-footer-acc" open>'
+                r'<summary class="sf-footer-acc__trigger">'
+                r'{%- if block.settings.heading != blank -%}<h2 class="footer-block__heading inline-richtext">{{- block.settings.heading -}}</h2>{%- endif -%}'
+                r'<span class="sf-footer-acc__icon" aria-hidden="true"></span>'
+                r'</summary>\2</details>\3'
+            )
+            updated = link_list_pat.sub(acc_replacement, updated, count=1)
+            acc_script = (
+                "\n<script>\n"
+                "  (() => {\n"
+                "    const mq = window.matchMedia('(max-width: 749px)');\n"
+                "    const sync = () => {\n"
+                "      document.querySelectorAll('footer.footer details.sf-footer-acc').forEach((el, idx) => {\n"
+                "        el.open = mq.matches ? idx === 0 : true;\n"
+                "      });\n"
+                "    };\n"
+                "    sync();\n"
+                "    if (mq.addEventListener) mq.addEventListener('change', sync);\n"
+                "  })();\n"
+                "</script>\n"
+            )
+            if "{% schema %}" in updated:
+                updated = updated.replace("{% schema %}", acc_script + "\n{% schema %}", 1)
+            else:
+                updated += acc_script
     return updated
 
 
@@ -2487,8 +2527,37 @@ footer.footer .copyright__content a {{
   color: {f_muted} !important;
 }}
 
+/* Desktop: native footer accordion renders as normal open column (zero visual change) */
+footer.footer .sf-footer-acc__trigger {{
+  list-style: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+}}
+
+footer.footer .sf-footer-acc__trigger::-webkit-details-marker {{
+  display: none;
+}}
+
+footer.footer .sf-footer-acc__icon {{
+  display: none;
+}}
+
+@media screen and (min-width: 750px) {{
+  footer.footer .sf-footer-acc__trigger {{
+    pointer-events: none;
+    cursor: default;
+  }}
+}}
+
 @media screen and (max-width: 749px) {{
   .sf-story {{ padding-block: 3.6rem; }}
+  .announcement-bar__message {{
+    font-size: 1.12rem !important;
+    letter-spacing: 0.06em !important;
+    padding-inline: 1rem !important;
+  }}
   .product-grid,
   .collection .product-grid {{
     column-gap: 1.2rem;
@@ -2498,20 +2567,63 @@ footer.footer .copyright__content a {{
     font-size: 2.2rem;
     line-height: 1.22;
   }}
-  /* 移动端页脚优化：经营主体通栏 + 下方导航列 2 列紧凑并排，避免超长页脚不断下滑 */
+  /* 移动端页脚优化：顶部品牌与地址信息常显（GMC 合规），下方各导航菜单自动折叠为 +/- 手风琴 */
   .footer__blocks-wrapper.grid {{
     display: grid !important;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 2.4rem 1.8rem;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
   }}
   .footer__blocks-wrapper.grid > .footer-block:first-child {{
     grid-column: 1 / -1;
-    padding-bottom: 1.6rem;
-    border-bottom: 1px solid color-mix(in srgb, currentColor 14%, transparent);
+    padding-bottom: 2.2rem;
+    margin-bottom: 0.4rem !important;
+    border-bottom: 1px solid {f_border};
   }}
   .footer__blocks-wrapper .footer-block {{
     width: 100% !important;
     max-width: 100% !important;
+    margin: 0 !important;
+  }}
+  .footer__blocks-wrapper .footer-block--menu {{
+    border-bottom: 1px solid {f_border};
+  }}
+  footer.footer .sf-footer-acc__trigger {{
+    cursor: pointer;
+    padding-block: 1.65rem;
+    min-height: 4.8rem;
+  }}
+  footer.footer .sf-footer-acc__trigger .footer-block__heading {{
+    margin: 0 !important;
+  }}
+  footer.footer .sf-footer-acc__icon {{
+    display: inline-block;
+    position: relative;
+    width: 1.4rem;
+    height: 1.4rem;
+    flex: 0 0 1.4rem;
+    color: {f_muted};
+  }}
+  footer.footer .sf-footer-acc__icon::before,
+  footer.footer .sf-footer-acc__icon::after {{
+    content: "";
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: 1.3rem;
+    height: 1.5px;
+    background: currentColor;
+    transform: translate(-50%, -50%);
+    transition: transform 0.2s ease, opacity 0.2s ease;
+  }}
+  footer.footer .sf-footer-acc__icon::after {{
+    transform: translate(-50%, -50%) rotate(90deg);
+  }}
+  footer.footer details.sf-footer-acc[open] .sf-footer-acc__icon::after {{
+    opacity: 0;
+    transform: translate(-50%, -50%) rotate(0deg);
+  }}
+  footer.footer details.sf-footer-acc .footer-block__details-content {{
+    padding-bottom: 1.6rem;
     margin: 0 !important;
   }}
   .footer-block__details-content .list-menu__item--link {{

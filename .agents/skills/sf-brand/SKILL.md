@@ -47,7 +47,7 @@ description: 建站助手内部的品牌命名、ImageGen Logo 设计与网站�
    - 同时依据 SKU 数量与产品气质，从 `category-profile` 返回的 4 套 **`homepage_flows`**（`flagship_story` / `catalog_discovery` / `single_hero_deep_dive` / `editorial_lookbook`）灵活编排首页节奏，绝不千店一律按同一条 10 模块顺序硬堆！
 4. **完整标准品牌电商首页 8–10 段黄金结构（按品类灵活选配，拒绝缺项，绝不造假评论）**：
    - ① 深色顶部公告栏 + 磨砂悬浮页眉（多品类动态菜单）+ **侧滑抽屉购物车**
-   - ② 旗舰全宽通栏 Hero 大片（`sf-hero`，完整 Eyebrow + 标题 + 副文案 + **桌面端横排并列的主副 CTA** + 产品力信任微条；**严禁与紧接其下的 `sf-value-bar` 重复同一套免邮/退货文案**）
+   - ② 旗舰全宽通栏 Hero 大片（`sf-hero`，完整 Eyebrow + **克制字号标题：桌面端 `42–50px` / `2–3` 行收口，严禁 64–96px 巨幅 4 行字遮挡主图** + 副文案 + **桌面端横排并列的主副 CTA** + 产品力信任微条；**严禁与紧接其下的 `sf-value-bar` 重复同一套免邮/退货文案**）
    - ③ 建筑感 3–4 项信任保障条（`sf-value-bar`）
    - ④ **品类/系列视觉入口矩阵**（`sf-category-grid`，多系列店必配）+ 精选在售商品网格（`featured-collection`，支持悬停切场景图）
    - ⑤ **核心产品力卖点矩阵 / 3 步上手流程**（`sf-feature-grid`）或 场景/款式对比卡（`sf-compare-grid`）
@@ -55,7 +55,7 @@ description: 建站助手内部的品牌命名、ImageGen Logo 设计与网站�
    - ⑦ **生活方式场景画廊 / Lookbook**（`sf-lookbook`，4–6 格真实生活摄影 + 直达商品，合规建立高级感，绝不伪造假五星评价！）
    - ⑧ **品类专属选购/尺码/测量指南 + 卡片折叠 FAQ**（`sf-faq-guide`）
    - ⑨ **底部品牌邮件订阅收口横幅**（`sf-newsletter`，真实 Shopify 客户订阅表单，无假折扣）
-   - ⑩ **字体 100% 统一的原生 4 列旗舰页脚**（经营主体/联系 + Shop + Customer Care + Company & Legal）
+   - ⑩ **字体 100% 统一的原生 4 列旗舰页脚**（经营主体/联系 + Shop + Customer Care + Company & Legal；**手机端顶部品牌与商业地址常显、下方各导航列折叠为 `+ / −` 手风琴；深色页脚严禁直接贴白底不透明 Logo 形成白色补丁框，须用透明反白 Logo 或纯品牌文字排印，并展示完整已确认支付图标**）
 
 ## 4. 输出 2–3 套有本质美学差异的完整方案并落盘（`design-proposals`）
 

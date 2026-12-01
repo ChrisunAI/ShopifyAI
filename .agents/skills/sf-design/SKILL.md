@@ -27,7 +27,7 @@ description: 建站助手内部的首页 ImageGen 素材定制、Dawn 2.0 组件
      - 在 `visual_system` 传入员工选定的 **`archetype`**（`flagship_immersive` / `architectural_editorial` / `quiet_luxury` / `precision_studio` / `warm_craft`，亦可单独覆盖 `header_layout`、`card_style`、`eyebrow_style`、`shopify_header_font`、`shopify_body_font`、`page_width`），`factory.py dawn` 会自动把 **Shopify 原生精选商业字体（`type_header_font` / `type_body_font`）、Header 页眉排版（`logo_position` 居左/居中）、容器宽度（默认 `1400px`，静奢画廊 `1300px`）以及对应卡片/眉标皮肤** 一次性写入 `config/settings_data.json`、`sections/header-group.json` 与 `sf-brand.css`，确保同品类不同店铺在骨相、页眉、字体、卡片和页脚明暗上完全区分；
      - `paper` 选用纯白/极浅瓷白（`#FFFFFF` / `#FCFCFA` / `#FAFAFA`），`surface` 选用极克制的建筑中性浅灰/浅石色（`#F5F5F3` / `#F4F5F7` / `#F6F5F2`，严禁 `#EEDDD3` 等粉色/桃色/重米黄铺满区块！），完整填写 `dark_surface`、`on_dark`、`ink`、`accent`、`on_accent`、`accent_secondary`、`spacing: "generous"`、`button_shape`、`ambient_effect: "clean"` 与与原型匹配的 `footer_tone`（`dark` / `tinted` / `light`）。同时 Shopify `settings_data.json` 的 `scheme-1` 背景设纯白 `#FFFFFF`、`scheme-2` 设中性浅灰 `#F5F5F3`，确保政策页、About Us、联系页与商品页 100% 洁净高级。
   2. **标准品牌电商首页（`templates/index.json`，推荐 7–9 个明暗交替模块）**：
-     - `sf-hero`（`layout: "full"` 或通栏 `layout: "split"`，**强制 100% 全宽通栏铺满左右边缘，绝不套居中窄盒子**）：**填齐 `eyebrow`、`heading`、`body`、桌面端横排并列的主副 `links`**；当首页紧接 `sf-value-bar` 时，`trust_note` 仅展示 **3 项核心产品力微标签**（如材质/免打孔/尺寸适配），**严禁把下方保障条的免邮/退货文案重复写两遍**；
+     - `sf-hero`（`layout: "full"` 或通栏 `layout: "split"`，**强制 100% 全宽通栏铺满左右边缘，绝不套居中窄盒子**）：**填齐 `eyebrow`、`heading`（桌面端克制字号 `42–50px` / `clamp(3rem, 3.5vw, 4.8rem)`、2–3 行收口，绝不让超大标题遮挡摄影主体）、`body`、桌面端横排并列的主副 `links`**；当首页紧接 `sf-value-bar` 时，`trust_note` 仅展示 **3 项核心产品力微标签**（如材质/免打孔/尺寸适配），**严禁把下方保障条的免邮/退货文案重复写两遍**；
      - `sf-value-bar`（纯白/极浅底，**3–4 项核心服务承诺**）；
      - `sf-category-grid`（当店铺有 2+ 系列/场景时必配：全出血大图 + 底部优雅暗角 + 悬停缩放直达各系列）；
      - `featured-collection`（开启 `show_secondary_image: true`，画幅按品类选用 `portrait` 或 `square`）；
@@ -44,7 +44,7 @@ description: 建站助手内部的首页 ImageGen 素材定制、Dawn 2.0 组件
      - 下方 `sf-product-tabs`（白底卡片 + 胶囊 Tab 导航 + 手机端零截字）按品类配置专属 Tab（例如服装设 `Size, Fit & Care`、美妆设 `Ingredients & How to Use`、3C 设 `Compatibility & Setup`、家居设 `Measuring, Fit & Care`），并确保 `Specifications` Tab 自动读取本品类已写入的 `factory_details` 元字段 + 变体选项 + Brand + SKU！
      - 如已有老店安装了真实评价 App Block，保留原位绝不破坏。
   5. **100% 字体统一、完整支付图标且零 `Powered by Shopify` 的原生 4 列旗舰页脚**：
-     - **严禁手写自定义 `<nav>` 破坏 Dawn 原生网格！** 在蓝图配置 `footer_columns` 绑定 3 个原生页脚菜单（`Shop` / `Customer Care` / `Company & Legal`），`factory.py dawn` 会自动完成三件事：① 注入第 1 列经营主体与联系方式并统一 4 列字号/字重；② 自动生成 `sections/footer.liquid` 标准补丁移除 `Powered by Shopify`；③ 自动依据 `store-facts.json` 已确认的支付方式补全真实支付图标（解决 PayPal 承接信用卡时 `shop.enabled_payment_types` 只吐单个 PayPal 图标的 Shopify 限制）。**打包推送时必须包含清单中生成的 `sections/footer.liquid`，切勿用官方未补丁版本覆盖它！**
+     - **严禁手写自定义 `<nav>` 破坏 Dawn 原生网格！** 在蓝图配置 `footer_columns` 绑定 3 个原生页脚菜单（`Shop` / `Customer Care` / `Company & Legal`），`factory.py dawn` 会自动完成四件事：① 注入第 1 列经营主体与联系方式并统一 4 列字号/字重（深色页脚使用纯品牌文字排印，严禁贴白底 Logo 补丁块）；② 自动生成 `sections/footer.liquid` 标准补丁移除 `Powered by Shopify`；③ 自动依据 `store-facts.json` 已确认的支付方式补全真实支付图标；④ **自动把手机端（`≤ 749px`）的 `link_list` 导航列升级为原生 `+ / −` 折叠手风琴（首列默认展开、其余收起），同时保持顶部经营主体与商业地址常显（GMC 合规）及桌面端 4 列全展开！** **打包推送时必须包含清单中生成的 `sections/footer.liquid`，切勿用官方未补丁版本覆盖它！**
 - **同步配齐 Dawn `settings_data.json`、浏览器 Favicon、辅助原生模板与结账页品牌化（全部由系统自动完成）**：
   - 将生成的 **512×512 方形品牌 Favicon** 与 **Logo** 上传至 Shopify Files 并在蓝图传入 `favicon` / `logo`，`factory.py dawn` 会**自动写入 `config/settings_data.json`（含 `logo_width: 130`，自动统一 PC 页眉、移动端页眉、独立购物车页 `/cart` 与密码页 Logo）**，并同步自动开启 **侧滑抽屉购物车（`cart_type: "drawer"`）**、**关闭滚动隐藏动画（`animations_reveal_on_scroll: false`）**与网格间距（`28 / 36`），绝不遗漏浏览器 Favicon 与购物车页 Logo！
   - 同时配置顶部 Announcement Bar、Header 菜单绑定、支付图标开启与 `Preferences` 社交分享预览图（`1200×630`），清理所有默认占位残留；
@@ -56,7 +56,7 @@ description: 建站助手内部的首页 ImageGen 素材定制、Dawn 2.0 组件
 
 - 运行 `shopify theme check` 验证零新增报错，推送到未发布 Dawn 草稿主题（备份原草稿）。
 - **移动端（390px / 375px）原生旗舰布局铁律（绝不把 PC 端粗暴 1 列竖堆成十几屏！）**：
-  - `sf-sections.css`、`sf-policy.css` 与 `sf-brand.css` 已内置移动端专属排版：**首屏 Hero 高度自适配（标题 + 副文案 + CTA 首屏一屏可见）、信任保障条 2×2 微格、品类入口 2 列画廊、产品卖点/选购对比/Lookbook 全部切换为原生横向滑动卡片轨（露出下一张边角暗示左滑）、分类胶囊与商品页 Tabs 切换为单行横滑条、政策页顶部摘要卡保持 2 列紧凑网格、页脚导航 2 列并排、全站按钮 ≥ 44px 触控热区且正文 `overflow-wrap: anywhere` 防长词撑破**。
+  - `sf-sections.css`、`sf-policy.css` 与 `sf-brand.css` 已内置移动端专属排版：**首屏 Hero 高度与克制标题自适配（标题 + 副文案 + CTA 首屏一屏可见）、信任保障条 2×2 微格、品类入口 2 列 4:5 竖版画廊（零裁字）、产品卖点/选购对比/Lookbook 全部切换为原生横向滑动卡片轨（露出下一张边角暗示左滑）、分类胶囊与商品页 Tabs 切换为单行横滑条、政策页顶部摘要卡保持 2 列紧凑网格、页脚顶部地址常显 + 下方导航列原生 `+ / −` 折叠手风琴、全站按钮 ≥ 44px 触控热区且正文 `overflow-wrap: anywhere` 防长词撑破**。
 - 打开草稿的 **① 首页（检查 7–9 个模块的明暗节奏、Lookbook 与底部订阅）、② Collection 分类页、③ 代表商品页（含 Tabs 切换、Specs 参数与侧滑购物车）、④ 页脚与独立页、⑤ 搜索页/购物车页/404 页及博客页（如有）**，截取 **1440px 桌面端** 与 **390px 移动端** 全页图严格目视验收：
   - 不满意立即主动迭代，直到达到该品类世界级品牌官网水准后再记录 `design/selection.json` 并完成 **B** 绑定。
 - **防断层推进**：草稿验收通过后，默认直接连续推进第 5 步 [页面与导航](../sf-pages/SKILL.md)；若本次先停下来请员工预览草稿，**必须按 `sf-guide` 三段结构输出「7 步进度地图 + 编号选项（`1. 草稿满意，继续第 5 步政策、博文与导航 / 2. 调整首页指定模块`）+ 确认后下一步」**，严禁汇报完草稿后悬空停住！

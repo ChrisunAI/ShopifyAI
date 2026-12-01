@@ -202,6 +202,63 @@ class V105BrandUniquenessEngineTest(unittest.TestCase):
             )
             self.assertIn("appartements lumineux en centre-ville", out_fr["pages"]["about"]["body_html"])
 
+    def test_v106_hero_h1_scale_mobile_footer_accordion_and_category_tile_guard(self):
+        sections_css = (ROOT / "templates/dawn/assets/sf-sections.css").read_text(encoding="utf-8")
+        self.assertIn("font-size: clamp(3rem, 3.5vw, 4.8rem);", sections_css)
+        self.assertIn("aspect-ratio: 4 / 5;", sections_css)
+        self.assertIn("min-height: 22rem;", sections_css)
+
+        browser_src = (ROOT / "scripts/browser.mjs").read_text(encoding="utf-8")
+        self.assertIn("metrics.h1FontSize > 58", browser_src)
+
+        css = design.brand_styles({
+            "archetype": "quiet_luxury",
+            "paper": "#FFFFFF", "surface": "#F5F5F3", "ink": "#1E2320",
+            "accent": "#1F3328", "on_accent": "#FFFFFF",
+        })
+        self.assertIn("footer.footer .sf-footer-acc__trigger", css)
+        self.assertIn("footer.footer details.sf-footer-acc[open] .sf-footer-acc__icon::after", css)
+        self.assertIn("grid-template-columns: minmax(0, 1fr);", css)
+        self.assertIn(".announcement-bar__message", css)
+
+        # Verify _patch_footer_liquid converts Dawn link_list into mobile accordion while preserving text contact block
+        with tempfile.TemporaryDirectory() as tmp:
+            base = pathlib.Path(tmp) / "dawn"
+            (base / "sections").mkdir(parents=True)
+            dawn_footer = (
+                "<footer>\n"
+                "  {%- if block.settings.heading != blank -%}\n"
+                "    <h2 class=\"footer-block__heading inline-richtext\">{{- block.settings.heading -}}</h2>\n"
+                "  {%- endif -%}\n"
+                "  {%- case block.type -%}\n"
+                "    {%- when 'text' -%}\n"
+                "      <div class=\"footer-block__details-content rte\">{{ block.settings.subtext }}</div>\n"
+                "    {%- when 'link_list' -%}\n"
+                "      {%- if block.settings.menu != blank -%}\n"
+                "        <ul class=\"footer-block__details-content list-unstyled\">\n"
+                "          {%- for link in block.settings.menu.links -%}<li><a href=\"{{ link.url }}\">{{ link.title }}</a></li>{%- endfor -%}\n"
+                "        </ul>\n"
+                "      {%- endif -%}\n"
+                "  {%- endcase -%}\n"
+                "  {%- for type in shop.enabled_payment_types -%}{{ type }}{%- endfor -%}\n"
+                "  <small class=\"copyright__content\">{{ powered_by_link }}</small>\n"
+                "</footer>\n"
+                "{% schema %}{}{% endschema %}\n"
+            )
+            (base / "sections/footer.liquid").write_text(dawn_footer, encoding="utf-8")
+            patched = design._patch_footer_liquid(base, {"payment.enabled_methods": ["PayPal", "Visa", "Mastercard"]})
+            self.assertIn("block.type != 'link_list'", patched)
+            self.assertIn('<details class="sf-footer-acc" open>', patched)
+            self.assertIn('class="sf-footer-acc__trigger"', patched)
+            self.assertIn('class="sf-footer-acc__icon"', patched)
+            self.assertIn("window.matchMedia('(max-width: 749px)')", patched)
+            self.assertNotIn("powered_by_link", patched)
+            # Idempotent re-patch does not duplicate accordion or script
+            (base / "sections/footer.liquid").write_text(patched, encoding="utf-8")
+            patched_again = design._patch_footer_liquid(base, {"payment.enabled_methods": ["PayPal", "Visa", "Mastercard"]})
+            self.assertEqual(patched_again.count("sf-footer-acc__trigger"), 1)
+            self.assertEqual(patched_again.count("matchMedia('(max-width: 749px)')"), 1)
+
 
 if __name__ == "__main__":
     unittest.main()

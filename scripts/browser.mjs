@@ -486,6 +486,8 @@ export async function auditStorefront(browser, baseUrl, output, { pages = DEFAUL
         const robotsMeta = (document.querySelector('meta[name="robots"]')?.getAttribute('content') || '').trim();
         const canonicalHref = (document.querySelector('link[rel="canonical"]')?.getAttribute('href') || '').trim();
         const scrollHeight = Math.round(document.documentElement.scrollHeight || 0);
+        const h1El = document.querySelector('h1');
+        const h1FontSize = h1El ? Math.round(parseFloat(getComputedStyle(h1El).fontSize || '0')) : 0;
         const smallMobileInputs = [...document.querySelectorAll('input[type="text"], input[type="email"], input[type="search"], textarea, select')]
           .filter((el) => {
             const rect = el.getBoundingClientRect();
@@ -494,7 +496,7 @@ export async function auditStorefront(browser, baseUrl, output, { pages = DEFAUL
             return Number.isFinite(fs) && fs < 15.5;
           }).length;
         return {
-          overflow, scrollHeight, smallMobileInputs, hasCjk, text, brokenImgs, deadHashLinks, placeholderSocialLinks,
+          overflow, scrollHeight, smallMobileInputs, h1FontSize, hasCjk, text, brokenImgs, deadHashLinks, placeholderSocialLinks,
           fakeUrgency: fakeUrgencyMatch ? fakeUrgencyMatch[0] : '',
           hasFavicon, hasHeaderLogo,
           robotsMeta, canonicalHref,
@@ -620,6 +622,13 @@ export async function auditStorefront(browser, baseUrl, output, { pages = DEFAUL
       if (width === 1440 && metrics.footerPoweredBy) results.issues.push({ severity: 'P1', area: 'footer', reason: '页脚残留 Powered by Shopify 默认版权标识，请通过标准补丁清理' });
       if (width === 1440 && metrics.paymentIcons.length === 0) results.issues.push({ severity: 'P1', area: 'footer', reason: '页脚未渲染任何支付方式图标，请开启 payment_enable 并核对已确认支付方式' });
       if (width === 1440 && metrics.fontVarBroken) results.issues.push({ severity: 'P1', area: 'typography', reason: '检测到 CSS 字体变量失效（疑似 --font-heading-family 自引用循环），品牌字体未生效' });
+      if (width === 1440 && !isPasswordGate && metrics.h1FontSize > 58) {
+        results.issues.push({
+          severity: 'P2',
+          area: 'hero-typography',
+          reason: `首页首屏 H1 标题字号过大（${metrics.h1FontSize}px），易折成 4 行巨字遮挡主视觉摄影，建议控制在 42–50px（2–3 行收口）`,
+        });
+      }
       if (width === 1440 && metrics.lookbookHasHole) results.issues.push({ severity: 'P1', area: 'lookbook', reason: 'Lookbook 网格存在明显空缺格，请核对 sf-sections.css 对应数量布局' });
       if (metrics.lookbookTopOverlay) results.issues.push({ severity: 'P1', area: `lookbook-${width}`, reason: 'Lookbook 卡片标题与按钮漂浮在图片顶部，未锚定在底部暗角区' });
       if (width === 1440 && metrics.singularPluralBug) results.issues.push({ severity: 'P2', area: 'category-grid', reason: '品类卡片角标存在单复数语法错误（1 items）' });

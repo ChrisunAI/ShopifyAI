@@ -120,7 +120,7 @@
 }
 
 .sf-hero--full .sf-hero__content {
-  max-width: 60rem;
+  max-width: 56rem;
   padding: 0;
 }
 
@@ -187,10 +187,10 @@
   margin: 0;
   color: inherit;
   font-family: var(--sf-font-heading, inherit);
-  font-size: clamp(3.8rem, 5.2vw, 6.4rem);
+  font-size: clamp(3rem, 3.5vw, 4.8rem);
   font-weight: 500;
-  line-height: 1.04;
-  letter-spacing: -0.028em;
+  line-height: 1.08;
+  letter-spacing: -0.026em;
   overflow-wrap: anywhere;
   text-wrap: balance;
 }
@@ -1701,7 +1701,7 @@
     padding-block: clamp(3.2rem, 8vw, 4.4rem);
   }
 
-  /* 2. 品类视觉入口：手机端改为 2 列紧凑画廊网格（高度直降 55%，一屏看全 4 个分类） */
+  /* 2. 品类视觉入口：手机端改为 2 列紧凑画廊网格（强制 4:5 竖版比例与最小高度，杜绝文字截断溢出） */
   .sf-cat-grid__list,
   .sf-cat-grid__list--cols-2,
   .sf-cat-grid__list--cols-4 {
@@ -1709,12 +1709,27 @@
     gap: 1.2rem;
   }
 
+  .sf-cat-tile,
+  .sf-cat-tile--portrait,
+  .sf-cat-tile--square,
+  .sf-cat-tile--landscape {
+    aspect-ratio: 4 / 5;
+    min-height: 22rem;
+  }
+
   .sf-cat-tile__bottom {
-    padding: 1.4rem 1.2rem;
+    padding: 1.2rem 1.2rem 1.35rem;
   }
 
   .sf-cat-tile__title {
-    font-size: 1.65rem;
+    font-size: 1.56rem;
+    line-height: 1.22;
+  }
+
+  .sf-cat-tile__cta {
+    font-size: 1.24rem;
+    line-height: 1.3;
+    margin-top: 0.55rem;
   }
 
   .sf-cat-tile__sub {
