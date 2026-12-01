@@ -59,6 +59,8 @@ def parser():
             cmd.add_argument("--market-path", default="")
             cmd.add_argument("--assortment", default="")
             cmd.add_argument("--category", default="")
+            cmd.add_argument("--voice", default="")
+            cmd.add_argument("--brand-story", default="")
             cmd.add_argument("--evidence", default=None)
         if job in {"audit-plan", "audit"}:
             cmd.add_argument("--preview-theme-id", default="")
@@ -156,7 +158,8 @@ def run(args):
         return goods.catalog_status(store)
     if args.job == "pages-draft":
         return pages.auto_draft(store, args.country, market_path=args.market_path,
-                                assortment=args.assortment, category=args.category, evidence_ref=args.evidence)
+                                assortment=args.assortment, category=args.category,
+                                voice=args.voice, brand_story=args.brand_story, evidence_ref=args.evidence)
     if args.job == "audit-plan":
         terms = [t.strip() for t in args.forbidden.split(",") if t.strip()]
         return audit.build_audit_plan(

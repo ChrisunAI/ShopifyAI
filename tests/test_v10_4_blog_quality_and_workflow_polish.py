@@ -362,7 +362,7 @@ class V104BlogQualityAndWorkflowPolishTest(unittest.TestCase):
         brand_skill = (ROOT / ".agents/skills/sf-brand/SKILL.md").read_text(encoding="utf-8")
         design_skill = (ROOT / ".agents/skills/sf-design/SKILL.md").read_text(encoding="utf-8")
         self.assertIn("page_width: 1400", brand_skill)
-        self.assertIn("版式骨架差异", brand_skill)
+        self.assertIn("旗舰设计原型", brand_skill)
         self.assertIn("严禁与紧接其下的 `sf-value-bar` 重复", brand_skill)
         self.assertIn("1400px 现代宽屏", design_skill)
         self.assertIn("强制 100% 全宽通栏", design_skill)

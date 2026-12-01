@@ -1188,7 +1188,81 @@ def _country_legal_clauses(country, lang, has_jurisdiction=True):
     )
 
 
-def auto_draft(store, country, *, market_path="", assortment="", category="", evidence_ref=None):
+BRAND_VOICES = ("editorial", "minimal", "warm", "technical")
+
+
+def _resolve_brand_voice(store, voice="", category=""):
+    raw = str(voice or "").strip().lower()
+    if raw:
+        if raw not in BRAND_VOICES:
+            raise ValueError(f"品牌语调 voice 无效，可选：{', '.join(BRAND_VOICES)}")
+        return raw
+    if store is not None and store.file("design/blueprint.json").exists():
+        try:
+            bp = store.read("design/blueprint.json")
+            arch = str((bp.get("visual_system") or {}).get("archetype") or "").strip()
+            mapped = {
+                "quiet_luxury": "minimal",
+                "precision_studio": "technical",
+                "warm_craft": "warm",
+                "architectural_editorial": "editorial",
+                "flagship_immersive": "editorial",
+            }.get(arch)
+            if mapped:
+                return mapped
+        except (ValueError, OSError, TypeError):
+            pass
+    if str(category or "").lower() in {"electronics", "outdoor"}:
+        return "technical"
+    if str(category or "").lower() in {"jewelry", "apparel"}:
+        return "minimal"
+    if str(category or "").lower() in {"pet", "kitchen", "beauty"}:
+        return "warm"
+    seed = sum(ord(ch) for ch in str(store.shop if store is not None else "default"))
+    return BRAND_VOICES[seed % len(BRAND_VOICES)]
+
+
+def _english_voice_copy(voice):
+    return {
+        "minimal": dict(
+            about_heading="About Our Store",
+            story_p1="{{brand.display_name}} is an independent direct-to-consumer store operated by {{company.legal_name}}, created around edited essentials, clear product photography, and straightforward terms.",
+            story_p2="We keep every listing focused on verified dimensions, real materials, and honest pricing—without exaggerated claims, artificial urgency, or cluttered checkout steps.",
+            standards_heading="Pricing, Delivery & Return Clarity",
+            standards_p1="All product pricing, shipping costs, and return conditions are published upfront so you can decide with full visibility before checkout.",
+            contact_heading="Customer Support",
+            contact_p1="Have a question about dimensions, materials, order status, or a return request? Reach our team directly using any channel below.",
+        ),
+        "warm": dict(
+            about_heading="The Idea Behind Our Brand",
+            story_p1="{{brand.display_name}} is operated by {{company.legal_name}} with a practical focus on well-made everyday pieces that fit smoothly into real homes and routines.",
+            story_p2="We publish complete measurements, care guidance, and real delivery timelines upfront, and back every order with responsive human support from pre-purchase questions through delivery.",
+            standards_heading="Honest Pricing & Stress-Free Ordering",
+            standards_p1="We keep our pricing and policies easy to read—no surprise fees at checkout and no hidden conditions when you need help with an order.",
+            contact_heading="We're Here to Help",
+            contact_p1="Need help picking the right option, checking on a package, or arranging an eligible return? Send us a note or call during business hours.",
+        ),
+        "technical": dict(
+            about_heading="Built on Clear Specs & Reliable Fulfillment",
+            story_p1="{{brand.display_name}} is operated by {{company.legal_name}} for buyers who want accurate specifications, verified dimensions, and predictable fulfillment rather than vague marketing copy.",
+            story_p2="Every item in our catalog is documented with concrete sizing, materials, compatibility or usage notes, and direct support when you need pre-order verification.",
+            standards_heading="Verified Pricing & Published Terms",
+            standards_p1="Checkout totals, carrier schedules, and return eligibility rules are disclosed clearly before payment so there are zero surprises after your order is placed.",
+            contact_heading="Direct Order & Product Support",
+            contact_p1="Contact our team for specification checks, compatibility questions, active shipment tracking, or return authorization.",
+        ),
+    }.get(voice, dict(
+        about_heading="Our Story & Mission",
+        story_p1="{{brand.display_name}} is an independent online retail brand operated by {{company.legal_name}}. We built this store around a straightforward belief: shopping online should feel transparent, dependable, and free of guesswork.",
+        story_p2="Rather than inflated claims or cluttered product pages, we focus on clear photography, verified product specifications, honest pricing, and responsive customer support before and after your order arrives.",
+        standards_heading="Transparent Pricing & Retail Standards",
+        standards_p1="Every price, shipping fee, delivery timeframe, and return condition is stated upfront before you reach checkout—with no hidden surcharges or fine-print surprises.",
+        contact_heading="How Can We Help?",
+        contact_p1="Whether you need pre-purchase advice on specifications and sizing, help checking an active order, or instructions to start a return, our support team is ready to assist.",
+    ))
+
+
+def auto_draft(store, country, *, market_path="", assortment="", category="", voice="", brand_story="", evidence_ref=None):
     """Generate and compile a flagship, GMC-compliant, country-law & product-category adapted bundle of
     About Us, Contact, Shipping, Returns, Privacy, Terms, Payment, collapsible FAQ, and EU statutory pages."""
     country = "GB" if str(country or "").upper() == "UK" else str(country or "").upper()
@@ -1255,9 +1329,11 @@ def auto_draft(store, country, *, market_path="", assortment="", category="", ev
         total_days_str = f"{t_min}–{t_max}" if t_min != t_max else str(t_min)
 
     resolved_cat = _resolve_policy_category(store, category)
+    resolved_voice = _resolve_brand_voice(store, voice=voice, category=resolved_cat)
     cat_copy = _category_policy_copy(resolved_cat, lang_prefix)
     legal = _country_legal_clauses(country, lang_prefix, has_jurisdiction=has_jurisdiction)
     assortment_text = assortment.strip() if isinstance(assortment, str) and assortment.strip() else None
+    custom_story_text = brand_story.strip() if isinstance(brand_story, str) and brand_story.strip() else None
 
     def sec(heading, *paras):
         return dict(heading=heading, paragraphs=[p for p in paras if isinstance(p, str) and p.strip()])
@@ -2187,14 +2263,16 @@ def auto_draft(store, country, *, market_path="", assortment="", category="", ev
             "Orders placed on {{brand.display_name}} are processed and dispatched directly from our domestic warehouse in {{market.shipping.origin_country}} via {{market.shipping.carriers}}, with no international customs clearance delays."
         )
         total_en = f" (total estimated delivery time: {total_days_str} business days from order placement)" if total_days_str else ""
+        voice_copy = _english_voice_copy(resolved_voice)
+        story_second_para = custom_story_text or voice_copy["story_p2"]
         drafts = {
             "about": dict(title="About Us", handle="about-us", nav=["header", "footer"], sections={
-                "merchant": sec("Our Story & Mission",
-                                "{{brand.display_name}} is an independent online retail brand operated by {{company.legal_name}}. We built this store around a straightforward belief: shopping online should feel transparent, dependable, and free of guesswork.",
-                                "Rather than inflated claims or cluttered product pages, we focus on clear photography, verified product specifications, honest pricing, and responsive customer support before and after your order arrives."),
+                "merchant": sec(voice_copy["about_heading"],
+                                voice_copy["story_p1"],
+                                story_second_para),
                 "assortment": sec("What We Offer", assortment_copy, cat_copy["standards"]),
-                "standards": sec("Transparent Pricing & Retail Standards",
-                                 "Every price, shipping fee, delivery timeframe, and return condition is stated upfront before you reach checkout—with no hidden surcharges or fine-print surprises.",
+                "standards": sec(voice_copy["standards_heading"],
+                                 voice_copy["standards_p1"],
                                  "Standard shipping fee: {{market.shipping.fee}}. Eligible returns may be requested within {{market.returns.window_days}} days of {{market.returns.starts_from}}."),
                 "service": sec("Fulfillment, Delivery & Customer Care",
                                f"Orders are processed in {{{{market.shipping.handling_days}}}} business days ({{{{market.shipping.business_days}}}}, daily cutoff {{{{market.shipping.cutoff}}}}) and dispatched from {{{{market.shipping.origin_country}}}} via {{{{market.shipping.carriers}}}}, with an estimated transit time of {{{{market.shipping.transit_days}}}} business days{total_en}.",
@@ -2204,8 +2282,8 @@ def auto_draft(store, country, *, market_path="", assortment="", category="", ev
                                "Business contact address: {{company.public_contact_address}}. Customer support email: {{company.support_email}}. Support phone: {{company.phone}}."),
             }),
             "contact": dict(title="Contact Us", handle="contact", nav=["header", "footer"], sections={
-                "support": sec("How Can We Help?",
-                               "Whether you need pre-purchase advice on specifications and sizing, help checking an active order, or instructions to start a return, our support team is ready to assist.",
+                "support": sec(voice_copy["contact_heading"],
+                               voice_copy["contact_p1"],
                                "Email us at {{company.support_email}}, call {{company.phone}}, or submit a message using the contact form below. Store operator: {{company.legal_name}} ({{brand.display_name}}) — Public business address: {{company.public_contact_address}}. Operating days: {{market.shipping.business_days}} (daily order cutoff: {{market.shipping.cutoff}})."),
                 "order_help": sec("What to Include for Faster Support",
                                   "For order, shipping, or return inquiries, please include your order number and the email address used at checkout. If an item arrived damaged, defective, or incorrect, please attach clear photos so we can resolve it promptly."),
@@ -2371,6 +2449,13 @@ def auto_draft(store, country, *, market_path="", assortment="", category="", ev
         market_review["complaint_procedure"] = meta_entry("covered", "Complaint and defective item remedies published in terms.", "terms.rights")
         market_review["withdrawal_notice"] = meta_entry("covered", "Statutory withdrawal notice published.", "withdrawal.scope")
 
+    if custom_story_text and lang_prefix != "en" and "about" in drafts and "merchant" in drafts["about"].get("sections", {}):
+        paras = drafts["about"]["sections"]["merchant"].get("paragraphs") or []
+        if len(paras) >= 2:
+            paras[1] = custom_story_text
+        else:
+            paras.append(custom_story_text)
+
     payload = dict(
         shop_domain=store.shop,
         facts_version=data["version"],
@@ -2386,7 +2471,7 @@ def auto_draft(store, country, *, market_path="", assortment="", category="", ev
     with store.locked():
         result = compile_market(store, payload, country, data, store.read("run-state.json")["mode"] == "live")
         store.write(f"pages/{country}.json", result)
-        return dict(country=country, category=resolved_cat, pages=result["pages"],
+        return dict(country=country, category=resolved_cat, voice=resolved_voice, pages=result["pages"],
                     navigation_plan=result["navigation_plan"], required_pages=result["required_pages"])
 
 

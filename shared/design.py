@@ -30,6 +30,88 @@ PATCH_ASSETS = (
     "sections/sf-product-details.liquid", "snippets/sf-product-support.liquid",
 )
 
+# 5 Flagship Brand Design Archetypes — genuine structural & typographic differentiation
+# so even multiple stores in the EXACT same category look like independent DTC brands.
+DESIGN_ARCHETYPES = {
+    "flagship_immersive": {
+        "label_zh": "旗舰大片沉浸型",
+        "description": "1400px 宽屏 + 全幅沉浸摄影 Hero + 左对齐页眉 + 柔圆角立体卡片 + 深色页脚（对标 Brooklinen / Yeti / Fellow）",
+        "page_width": 1400,
+        "header_layout": "middle-left",
+        "hero_layout": "full",
+        "button_shape": "soft",
+        "card_style": "elevated",
+        "eyebrow_style": "pill",
+        "footer_tone": "dark",
+        "shopify_header_font": "dm_serif_display_n4",
+        "shopify_body_font": "dm_sans_n4",
+    },
+    "architectural_editorial": {
+        "label_zh": "建筑杂志分栏型",
+        "description": "1400px 宽屏 + 居中 Logo 页眉 + 100% 通栏 50/50 建筑分栏 Hero + 锐利直角线条卡片 + 细线眉标（对标 Parachute / Barn & Willow）",
+        "page_width": 1400,
+        "header_layout": "top-center",
+        "hero_layout": "split",
+        "button_shape": "square",
+        "card_style": "bordered",
+        "eyebrow_style": "rule",
+        "footer_tone": "dark",
+        "shopify_header_font": "libre_baskerville_n4",
+        "shopify_body_font": "inter_n4",
+    },
+    "quiet_luxury": {
+        "label_zh": "静奢画廊留白型",
+        "description": "1300px 大留白画册 + 居中 Logo 页眉 + 无边框纯白画廊卡 + 极细衬线 + 纯白极简页脚（对标 COS / Mejuri / Aesop）",
+        "page_width": 1300,
+        "header_layout": "top-center",
+        "hero_layout": "full",
+        "button_shape": "square",
+        "card_style": "gallery",
+        "eyebrow_style": "plain",
+        "footer_tone": "light",
+        "shopify_header_font": "cormorant_garamond_n5",
+        "shopify_body_font": "plus_jakarta_sans_n4",
+    },
+    "precision_studio": {
+        "label_zh": "精密工程科技型",
+        "description": "1400px 宽屏 + 紧凑左对齐页眉 + 几何无衬线 + 胶囊按钮 + 银灰网格线卡片 + 深黑页脚（对标 Apple / Peak Design / Keychron）",
+        "page_width": 1400,
+        "header_layout": "middle-left",
+        "hero_layout": "split",
+        "button_shape": "pill",
+        "card_style": "gridline",
+        "eyebrow_style": "rule",
+        "footer_tone": "dark",
+        "shopify_header_font": "space_grotesk_n5",
+        "shopify_body_font": "inter_n4",
+    },
+    "warm_craft": {
+        "label_zh": "现代温暖生活型",
+        "description": "1400px 宽屏 + 居中导航页眉 + 温暖人文衬线/无衬线 + 大圆角友好卡片 + 暖浅石页脚（对标 Our Place / Wild One / Glossier）",
+        "page_width": 1400,
+        "header_layout": "middle-center",
+        "hero_layout": "full",
+        "button_shape": "pill",
+        "card_style": "soft",
+        "eyebrow_style": "pill",
+        "footer_tone": "tinted",
+        "shopify_header_font": "lora_n5",
+        "shopify_body_font": "outfit_n4",
+    },
+}
+
+ALLOWED_HEADER_LAYOUTS = ("middle-left", "top-left", "top-center", "middle-center")
+ALLOWED_CARD_STYLES = ("elevated", "bordered", "gallery", "gridline", "soft")
+ALLOWED_EYEBROW_STYLES = ("pill", "rule", "plain")
+SHOPIFY_FONT_HANDLE_RE = re.compile(r"^[a-z0-9_]+_[ni][1-9]$")
+
+HOMEPAGE_FLOW_PRESETS = {
+    "flagship_story": ["hero", "value_bar", "category_grid", "collection", "feature_grid", "story(dark)", "lookbook", "faq_guide", "newsletter"],
+    "catalog_discovery": ["hero", "category_grid", "collection", "compare", "value_bar", "story(dark)", "faq_guide", "newsletter"],
+    "single_hero_deep_dive": ["hero", "feature_grid", "collection", "compare", "story(dark)", "lookbook", "faq_guide", "newsletter"],
+    "editorial_lookbook": ["hero", "lookbook", "collection", "story(dark)", "feature_grid", "value_bar", "faq_guide", "newsletter"],
+}
+
 # 8-category adaptive creative, layout, photography & PDP specification profiles
 # Core visual principle: crisp white/porcelain reading canvas (#FFFFFF / #FCFCFA / #FAFAFA)
 # + low-saturation architectural neutral secondary surface (#F5F5F3 / #F4F5F7) + deep brand dark band
@@ -160,10 +242,23 @@ def category_profile(category):
     canonical = CATEGORY_ALIASES.get(raw, raw)
     profile = CATEGORY_PROFILES.get(canonical, CATEGORY_PROFILES["home"])
     shot_key = raw if raw in SHOT_GUIDES else profile["shot_category"]
+    archetype_map = {
+        "home": ["flagship_immersive", "architectural_editorial", "warm_craft"],
+        "apparel": ["quiet_luxury", "architectural_editorial", "flagship_immersive"],
+        "electronics": ["precision_studio", "flagship_immersive", "architectural_editorial"],
+        "beauty": ["quiet_luxury", "warm_craft", "architectural_editorial"],
+        "kitchen": ["warm_craft", "flagship_immersive", "architectural_editorial"],
+        "pet": ["warm_craft", "flagship_immersive", "precision_studio"],
+        "outdoor": ["flagship_immersive", "precision_studio", "architectural_editorial"],
+        "jewelry": ["quiet_luxury", "architectural_editorial", "warm_craft"],
+    }
+    rec_archetypes = archetype_map.get(canonical, ["flagship_immersive", "architectural_editorial", "quiet_luxury"])
     return dict(
         category=canonical,
         requested=raw,
         **profile,
+        recommended_archetypes=[{**DESIGN_ARCHETYPES[k], "id": k} for k in rec_archetypes],
+        homepage_flows=HOMEPAGE_FLOW_PRESETS,
         shot_guide=SHOT_GUIDES.get(shot_key, SHOT_GUIDES["home"]),
     )
 SUPPORT_RENDER = re.compile(r"\{%\s*render 'sf-product-support'(?:,\s*contact_handle: '[a-z0-9-]+')?\s*%\}")
@@ -283,14 +378,20 @@ def resolve_palette(system, *, strict_canvas=False):
 
 def propose_designs(store, payload):
     """Validate and save 2–3 structured visual design options (with module breakdown & ImageGen banner plan)
-    for employee selection before any Dawn theme code is edited."""
+    for employee selection before any Dawn theme code is edited. Enforces genuine cross-option visual
+    & structural diversity so stores never look cookie-cutter."""
     fact_data = store.read("store-facts.json")
+    run_mode = store.read("run-state.json").get("mode", "demo") if store.file("run-state.json").exists() else "demo"
     if payload.get("shop_domain") != store.shop or payload.get("facts_version") != fact_data["version"]:
         raise ValueError("设计提案不属于当前店铺或事实版本")
     options = payload.get("options")
     if not isinstance(options, list) or not 2 <= len(options) <= 3:
         raise ValueError("请提供 2–3 套有明显差异的网站视觉设计方案供员工选择")
     seen_ids = set()
+    seen_archetypes = set()
+    seen_accents = set()
+    seen_typographies = set()
+    seen_hero_layouts = set()
     cleaned = []
     for index, option in enumerate(options, start=1):
         if not isinstance(option, dict):
@@ -302,6 +403,13 @@ def propose_designs(store, payload):
         for key in ("name", "style_summary", "typography", "logo_concept"):
             if not isinstance(option.get(key), str) or not option[key].strip():
                 raise ValueError(f"设计方案 {opt_id} 缺少 {key}")
+        archetype = option.get("archetype")
+        if archetype is not None:
+            if archetype not in DESIGN_ARCHETYPES:
+                raise ValueError(f"设计方案 {opt_id} 的设计原型 archetype 无效，可选：{', '.join(DESIGN_ARCHETYPES)}")
+            if archetype in seen_archetypes:
+                raise ValueError(f"多套设计方案不可重复使用同一设计原型 '{archetype}'，请拉开骨架与视觉差异")
+            seen_archetypes.add(archetype)
         palette = option.get("palette")
         if not isinstance(palette, dict) or not {"paper", "ink", "accent", "on_accent"} <= palette.keys():
             raise ValueError(f"设计方案 {opt_id} 缺少完整品牌配色")
@@ -309,6 +417,10 @@ def propose_designs(store, payload):
             resolve_palette(palette, strict_canvas=True)
         except ValueError as err:
             raise ValueError(f"设计方案 {opt_id} 配色不符合高对比度与洁净白底品牌标准：{err}") from err
+        seen_accents.add(str(palette["accent"]).strip().lower())
+        seen_typographies.add(option["typography"].strip().casefold())
+        if option.get("hero_layout"):
+            seen_hero_layouts.add(str(option["hero_layout"]).strip().lower())
         modules = option.get("modules")
         if not isinstance(modules, list) or len(modules) < 4:
             raise ValueError(f"设计方案 {opt_id} 须列出至少 4 个首页模块（说明模块名称、展示内容与 ImageGen 素材计划）")
@@ -324,6 +436,9 @@ def propose_designs(store, payload):
         if option.get("preview_image"):
             store.evidence(option["preview_image"])
         cleaned.append(dict(option, id=opt_id))
+    if run_mode == "live" or seen_archetypes or seen_hero_layouts:
+        if len(seen_accents) < 2 and len(seen_typographies) < 2 and len(seen_archetypes) < 2 and len(seen_hero_layouts) < 2:
+            raise ValueError("多套视觉方案过于雷同：请至少在设计原型（archetype）、品牌强调色、字体组合或 Hero 版式上拉开明显差异")
     record = dict(shop_domain=store.shop, facts_version=fact_data["version"],
                   dawn_detected=bool(payload.get("dawn_detected", True)),
                   options=cleaned)
@@ -1514,7 +1629,7 @@ def build(store, base, blueprint):
         files[layout_name] = layout
         files[asset] = (ROOT / asset).read_text(encoding="utf-8")
 
-    # 自动把品牌 Logo、浏览器 Favicon 以及高转化全局主题开关写入 config/settings_data.json，避免漏配
+    # 自动把品牌 Logo、浏览器 Favicon、Shopify 原生品牌字体以及高转化全局主题开关写入 config/settings_data.json
     settings_path = base / "config/settings_data.json"
     brand_assets = blueprint.get("brand_assets") or {}
     favicon_ref = str(blueprint.get("favicon") or brand_assets.get("favicon") or "").strip()
@@ -1523,7 +1638,8 @@ def build(store, base, blueprint):
         fact_logo = str(confirmed.get("brand.logo_asset") or "").strip()
         if fact_logo.startswith("shopify://shop_images/"):
             logo_ref = fact_logo
-    if settings_path.is_file() and (storefront or favicon_ref or logo_ref):
+    design_profile = resolve_design_profile(system)
+    if settings_path.is_file() and (storefront or favicon_ref or logo_ref or design_profile["has_shopify_fonts"]):
         settings_doc = shopify_json(settings_path)
         current = settings_doc.get("current")
         if isinstance(current, dict):
@@ -1536,8 +1652,14 @@ def build(store, base, blueprint):
                 if not current.get("logo_width") or int(current.get("logo_width", 0) or 0) < 100:
                     current["logo_width"] = 130
                 changed_settings = True
+            if design_profile["shopify_header_font"]:
+                current["type_header_font"] = design_profile["shopify_header_font"]
+                changed_settings = True
+            if design_profile["shopify_body_font"]:
+                current["type_body_font"] = design_profile["shopify_body_font"]
+                changed_settings = True
             if storefront:
-                current["page_width"] = resolve_page_width(system)
+                current["page_width"] = design_profile["page_width"]
                 current["cart_type"] = "drawer"
                 current["animations_reveal_on_scroll"] = False
                 current["spacing_grid_horizontal"] = 28
@@ -1545,6 +1667,19 @@ def build(store, base, blueprint):
                 changed_settings = True
             if changed_settings:
                 files["config/settings_data.json"] = dump(settings_doc)
+
+    # 按设计原型自动配置 Dawn 原生 Header 页眉布局（居左 / 居中大 Logo 等），避免千站一面同一页眉
+    header_group_path = base / "sections/header-group.json"
+    if header_group_path.is_file() and (storefront or design_profile["explicit_header_layout"]):
+        header_doc = shopify_json(header_group_path)
+        header_changed = False
+        for sec in (header_doc.get("sections") or {}).values():
+            if isinstance(sec, dict) and sec.get("type") == "header":
+                sec_settings = sec.setdefault("settings", {})
+                sec_settings["logo_position"] = design_profile["header_layout"]
+                header_changed = True
+        if header_changed:
+            files["sections/header-group.json"] = dump(header_doc)
 
     manifest = dict(shop_domain=store.shop, facts_version=blueprint["facts_version"],
                     base_version=theme_info.get("theme_version"), files=list(files), purpose="unpublished_dawn")
@@ -1580,7 +1715,12 @@ DEFAULT_PAGE_WIDTH = 1400
 
 def resolve_page_width(system=None):
     """Resolve flagship container width in px (Dawn steps 1200..1600, default 1400 modern DTC widescreen)."""
-    if not isinstance(system, dict) or system.get("page_width") in (None, ""):
+    if not isinstance(system, dict):
+        return DEFAULT_PAGE_WIDTH
+    if system.get("page_width") in (None, ""):
+        arch_key = system.get("archetype")
+        if arch_key in DESIGN_ARCHETYPES:
+            return DESIGN_ARCHETYPES[arch_key]["page_width"]
         return DEFAULT_PAGE_WIDTH
     raw = system.get("page_width")
     if isinstance(raw, bool) or not isinstance(raw, (int, float)):
@@ -1591,16 +1731,151 @@ def resolve_page_width(system=None):
     return width
 
 
+def resolve_design_profile(system=None):
+    """Resolve brand archetype, header layout, card skin, eyebrow style, page width & Shopify native fonts."""
+    if not isinstance(system, dict):
+        return dict(
+            archetype="",
+            page_width=DEFAULT_PAGE_WIDTH,
+            header_layout="middle-left",
+            explicit_header_layout=False,
+            card_style="elevated",
+            eyebrow_style="pill",
+            footer_tone="dark",
+            button_shape="soft",
+            shopify_header_font="",
+            shopify_body_font="",
+            has_shopify_fonts=False,
+        )
+    arch_key = str(system.get("archetype") or "").strip()
+    if arch_key and arch_key not in DESIGN_ARCHETYPES:
+        raise ValueError(f"visual_system.archetype 无效，可选：{', '.join(DESIGN_ARCHETYPES)}")
+    arch = DESIGN_ARCHETYPES.get(arch_key, {})
+
+    header_layout = str(system.get("header_layout") or arch.get("header_layout") or "middle-left").strip()
+    if header_layout not in ALLOWED_HEADER_LAYOUTS:
+        raise ValueError(f"visual_system.header_layout 无效，可选：{', '.join(ALLOWED_HEADER_LAYOUTS)}")
+
+    card_style = str(system.get("card_style") or arch.get("card_style") or "elevated").strip()
+    if card_style not in ALLOWED_CARD_STYLES:
+        raise ValueError(f"visual_system.card_style 无效，可选：{', '.join(ALLOWED_CARD_STYLES)}")
+
+    eyebrow_style = str(system.get("eyebrow_style") or arch.get("eyebrow_style") or "pill").strip()
+    if eyebrow_style not in ALLOWED_EYEBROW_STYLES:
+        raise ValueError(f"visual_system.eyebrow_style 无效，可选：{', '.join(ALLOWED_EYEBROW_STYLES)}")
+
+    sh_font = str(system.get("shopify_header_font") or arch.get("shopify_header_font") or "").strip()
+    sb_font = str(system.get("shopify_body_font") or arch.get("shopify_body_font") or "").strip()
+    for fname, fval in (("shopify_header_font", sh_font), ("shopify_body_font", sb_font)):
+        if fval and not SHOPIFY_FONT_HANDLE_RE.fullmatch(fval):
+            raise ValueError(f"visual_system.{fname} 格式无效（需为 Shopify 原生字体标识，如 dm_serif_display_n4 / inter_n4）")
+
+    return dict(
+        archetype=arch_key,
+        page_width=resolve_page_width(system),
+        header_layout=header_layout,
+        explicit_header_layout=bool(system.get("header_layout") or arch_key),
+        card_style=card_style,
+        eyebrow_style=eyebrow_style,
+        footer_tone=system.get("footer_tone") or arch.get("footer_tone") or "dark",
+        button_shape=system.get("button_shape") or arch.get("button_shape") or "soft",
+        shopify_header_font=sh_font,
+        shopify_body_font=sb_font,
+        has_shopify_fonts=bool(sh_font or sb_font),
+    )
+
+
+def _skin_css(card_style, eyebrow_style, ink, accent):
+    """Emit genuinely distinct card, eyebrow & surface styling per design archetype."""
+    parts = []
+    if card_style == "gallery":
+        parts.append(
+            "/* Archetype Skin: Quiet Luxury Gallery (borderless pure-white editorial cards) */\n"
+            ".sf-features__card, .sf-compare__card, .product-grid .card-wrapper .card, .main-blog .article-card-wrapper .card {\n"
+            "  border: none !important;\n"
+            "  box-shadow: none !important;\n"
+            "  border-radius: 0 !important;\n"
+            "  background: transparent !important;\n"
+            "}\n"
+            ".sf-features__card, .sf-compare__card { padding-inline: 0.4rem; }\n"
+            ".product-grid .card__media, .collection .card__media, .sf-cat-tile, .sf-lookbook__tile { border-radius: 0.2rem !important; }"
+        )
+    elif card_style == "bordered":
+        parts.append(
+            "/* Archetype Skin: Architectural Editorial (crisp hairline frames, sharp geometry) */\n"
+            ".sf-features__card, .sf-compare__card, .sf-summary-card, .sf-faq-item, .main-blog .article-card-wrapper .card {\n"
+            f"  border: 1px solid color-mix(in srgb, {ink} 18%, transparent) !important;\n"
+            "  box-shadow: none !important;\n"
+            "  border-radius: 0.2rem !important;\n"
+            "}\n"
+            ".product-grid .card__media, .collection .card__media, .sf-cat-tile, .sf-lookbook__tile { border-radius: 0.2rem !important; }"
+        )
+    elif card_style == "gridline":
+        parts.append(
+            "/* Archetype Skin: Precision Studio (technical silver hairline grid & crisp accent top rule) */\n"
+            ".sf-features__card, .sf-compare__card {\n"
+            f"  border: 1px solid color-mix(in srgb, {ink} 14%, transparent) !important;\n"
+            f"  border-top: 2px solid {accent} !important;\n"
+            "  box-shadow: none !important;\n"
+            "  border-radius: 0.5rem !important;\n"
+            "}"
+        )
+    elif card_style == "soft":
+        parts.append(
+            "/* Archetype Skin: Warm Modern Craft (generous friendly corners & soft surface lift) */\n"
+            ".sf-features__card, .sf-compare__card, .sf-cat-tile, .sf-lookbook__tile, .product-grid .card__media, .collection .card__media {\n"
+            "  border-radius: 1.6rem !important;\n"
+            "}"
+        )
+
+    if eyebrow_style == "rule":
+        parts.append(
+            "/* Eyebrow Style: Architectural Rule (zero pill bubble) */\n"
+            ".sf-hero__eyebrow {\n"
+            "  padding: 0 0 0.5rem !important;\n"
+            "  border: none !important;\n"
+            "  border-bottom: 1.5px solid currentColor !important;\n"
+            "  border-radius: 0 !important;\n"
+            "  background: transparent !important;\n"
+            "  backdrop-filter: none !important;\n"
+            "}\n"
+            ".sf-hero__eyebrow-dot { display: none !important; }"
+        )
+    elif eyebrow_style == "plain":
+        parts.append(
+            "/* Eyebrow Style: Quiet Luxury Spaced Uppercase Kicker */\n"
+            ".sf-hero__eyebrow {\n"
+            "  padding: 0 !important;\n"
+            "  border: none !important;\n"
+            "  border-radius: 0 !important;\n"
+            "  background: transparent !important;\n"
+            "  backdrop-filter: none !important;\n"
+            "  letter-spacing: 0.22em !important;\n"
+            "}\n"
+            ".sf-hero__eyebrow-dot, .sf-eyebrow::before { display: none !important; }"
+        )
+    return "\n\n".join(parts)
+
+
 def brand_styles(system, *, strict_canvas=False):
     if not isinstance(system, dict):
         raise ValueError("蓝图需要视觉规范")
-    page_width = resolve_page_width(system)
+    profile = resolve_design_profile(system)
+    page_width = profile["page_width"]
+    effective = dict(system)
+    effective.setdefault("footer_tone", profile["footer_tone"])
+    effective.setdefault("button_shape", profile["button_shape"])
+    effective.setdefault("spacing", "generous")
+    if profile["shopify_header_font"]:
+        effective.setdefault("heading_font", "dawn-heading")
+    if profile["shopify_body_font"]:
+        effective.setdefault("body_font", "dawn-body")
     try:
-        pal = resolve_palette(system, strict_canvas=strict_canvas)
-        heading_key, body_key = system["heading_font"], system["body_font"]
+        pal = resolve_palette(effective, strict_canvas=strict_canvas)
+        heading_key, body_key = effective["heading_font"], effective["body_font"]
         heading, body = FONT_STACKS[heading_key], FONT_STACKS[body_key]
-        space = {"compact": "clamp(3rem, 5vw, 6.8rem)", "generous": "clamp(4.8rem, 7.6vw, 10.4rem)"}[system["spacing"]]
-        radius = {"square": "0.2rem", "soft": "0.8rem", "pill": "999px"}[system["button_shape"]]
+        space = {"compact": "clamp(3rem, 5vw, 6.8rem)", "generous": "clamp(4.8rem, 7.6vw, 10.4rem)"}[effective["spacing"]]
+        radius = {"square": "0.2rem", "soft": "0.8rem", "pill": "999px"}[effective["button_shape"]]
     except (KeyError, TypeError) as error:
         raise ValueError("请核对品牌颜色、字体、间距和按钮形状") from error
 
@@ -2265,7 +2540,7 @@ footer.footer .copyright__content a {{
     font-size: 16px !important;
   }}
 }}
-"""
+""" + (("\n" + _skin_css(profile["card_style"], profile["eyebrow_style"], ink, accent) + "\n") if _skin_css(profile["card_style"], profile["eyebrow_style"], ink, accent) else "")
 
 
 def _collection_hero_section(options, confirmed, visual_system):

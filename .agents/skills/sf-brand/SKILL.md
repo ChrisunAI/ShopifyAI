@@ -37,10 +37,14 @@ description: 建站助手内部的品牌命名、ImageGen Logo 设计与网站�
    - **现代宽屏内容列（`page_width: 1400` 默认）**：欧美主流市场统一默认 **`1400px`** 容器宽度（Dawn 默认 `1200px` 偏窄，系统已自动升级至 `1400px`），让 4 列商品网格、Lookbook 与 4 列页脚舒展大气；仅轻奢珠宝画册风或日本市场等极紧凑场景可选 `1300px`；
    - **长文阅读页保持 `780–860px` 杂志阅读宽度**：政策页、About Us 与 1,000–2,000 词深度博文保持舒适行宽。
 2. **洁净白底 + 建筑中性分层 + 深色品牌对比色阶（代码硬校验，严禁满屏粉色/桃色/泥黄色背景！）**：`paper` 必须是高纯净白/极浅瓷白（推荐 `#FFFFFF` / `#FCFCFA` / `#FAFAFA`），`surface` 必须是极克制的建筑中性浅灰/浅石色（推荐 `#F5F5F3` / `#F4F5F7` / `#F6F5F2`），品牌情绪与色彩质感通过**高清摄影大片 + 排版留白 + 深色品牌对比区（Hero / 深色工艺 Story / 深色 Footer：`dark_surface` & `on_dark`）+ 克制主强调色按钮（`accent` & `on_accent`）**来塑造；`ambient_effect` 默认 `"clean"`（所有政策页、About Us、Contact、FAQ 与阅读区保持 100% 纯白 `#FFFFFF` 底，严禁整页涂粉色或廉价斜纹/光斑底！）；`footer_tone` 推荐 `"dark"`。
-3. **B1 / B2 / B3 必须拉开“版式骨架差异”（绝不只换配色！）**：给员工选择的 2–3 套提案，须在首屏结构、留白节奏与字体气质上形成鲜明区分，例如：
-   - **旗舰沉浸通栏骨架（`page_width: 1400` + `sf-hero layout: "full"` 全幅摄影大片）**：强视觉冲击、主副 CTA 横排，适合家居、户外、厨具、3C、运动；
-   - **编辑杂志分栏骨架（`page_width: 1400` + `sf-hero layout: "split"` 100% 通栏 50/50 建筑分栏）**：左侧大片摄影 + 右侧品牌深色文案区铺满整屏边缘，适合服饰、家纺、护肤美妆；
-   - **高留白画册精品骨架（`page_width: 1300` + 极简大留白与克制微圆角网格）**：适合轻奢珠宝、高端小众美妆或极简设计单品。
+3. **千站千面反雷同硬规则：B1 / B2 / B3 必须来自 3 套不同的「旗舰设计原型（Archetype）」（代码硬校验防撞款！）**：
+   - 即使多个员工做**完全相同的产品品类**，也不允许套出雷同的骨架！每套提案必须显式指定互不重复的 `archetype`（共 5 套内置骨相原型，联动 **Header 页眉排版 + Shopify 原生商业字体 + 卡片皮肤 + 眉标风格 + 按钮圆角 + Footer 明暗 + 首页模块编排**）：
+     - **`flagship_immersive`（旗舰大片沉浸型）**：左对齐页眉（`middle-left`）+ `1400px` + 全幅摄影 Hero + `dm_serif_display_n4 / dm_sans_n4` + 柔圆角立体卡片 + 深色页脚（对标 Brooklinen / Yeti / Fellow）；
+     - **`architectural_editorial`（建筑杂志分栏型）**：居中 Logo 页眉（`top-center`）+ `1400px` + 100% 通栏 50/50 建筑分栏 Hero + `libre_baskerville_n4 / inter_n4` + 锐利直角线条卡片 + 细横线眉标（对标 Parachute / Barn & Willow）；
+     - **`quiet_luxury`（静奢画廊留白型）**：居中 Logo 页眉（`top-center`）+ `1300px` 大留白 + 无边框纯白画廊卡 + `cormorant_garamond_n5 / plus_jakarta_sans_n4` + 极简纯白页脚（`footer_tone: "light"`）（对标 COS / Mejuri / Aesop）；
+     - **`precision_studio`（精密工程科技型）**：左对齐页眉（`middle-left`）+ `1400px` + `space_grotesk_n5 / inter_n4` + 胶囊按钮 + 银灰网格线卡片 + 数据指标矩阵（对标 Apple / Peak Design / Keychron）；
+     - **`warm_craft`（现代温暖生活型）**：居中导航页眉（`middle-center`）+ `1400px` + `lora_n5 / outfit_n4` + 大圆角友好卡片 + 暖浅石页脚（`footer_tone: "tinted"`）（对标 Our Place / Wild One / Glossier）。
+   - 同时依据 SKU 数量与产品气质，从 `category-profile` 返回的 4 套 **`homepage_flows`**（`flagship_story` / `catalog_discovery` / `single_hero_deep_dive` / `editorial_lookbook`）灵活编排首页节奏，绝不千店一律按同一条 10 模块顺序硬堆！
 4. **完整标准品牌电商首页 8–10 段黄金结构（按品类灵活选配，拒绝缺项，绝不造假评论）**：
    - ① 深色顶部公告栏 + 磨砂悬浮页眉（多品类动态菜单）+ **侧滑抽屉购物车**
    - ② 旗舰全宽通栏 Hero 大片（`sf-hero`，完整 Eyebrow + 标题 + 副文案 + **桌面端横排并列的主副 CTA** + 产品力信任微条；**严禁与紧接其下的 `sf-value-bar` 重复同一套免邮/退货文案**）

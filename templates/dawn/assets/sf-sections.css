@@ -50,6 +50,16 @@
   background: var(--sf-bg, var(--sf-surface));
 }
 
+/* Centered header refinement when Dawn header logo_position is top-center / middle-center */
+.header--top-center .header__heading-link,
+.header--middle-center .header__heading-link {
+  justify-content: center;
+}
+
+.header--top-center .header__inline-menu {
+  margin-top: 0.6rem;
+}
+
 /* =========================================================
    1. Flagship Brand Hero Section (Full-Bleed & Editorial Split)
    ========================================================= */
