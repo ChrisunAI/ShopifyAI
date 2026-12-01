@@ -2175,7 +2175,7 @@ def auto_draft(store, country, *, market_path="", assortment="", category="", ev
             })
     else:
         assortment_copy = assortment_text or cat_copy["assortment"]
-        return_dest_line = "Approved returns are routed to {{market.returns.destination_country}} with full mailing instructions provided by email." if has_return_dest else "Please wait for our support team to confirm your return instructions and full return mailing address by email before shipping an item back."
+        return_dest_line = "Approved returns are routed to {{market.returns.destination_country}}; our support team replies within 1–2 business days with full return mailing instructions and the designated return warehouse address (please do not mail items back before receiving confirmation)." if has_return_dest else "Our support team replies within 1–2 business days with return confirmation and the full return mailing address (please do not mail items back before receiving return instructions)."
         jurisdiction_line = (" Registered in {{company.jurisdiction}}" + (" (Registration ID: {{company.registration_id}})" if has_reg_id else "") + ".") if has_jurisdiction else ""
         ship_mode_en = (
             "Orders placed on {{brand.display_name}} are dispatched directly from {{market.shipping.origin_country}} via {{market.shipping.carriers}} and transferred to local postal or courier partners after customs clearance for final-mile delivery."
@@ -2216,7 +2216,7 @@ def auto_draft(store, country, *, market_path="", assortment="", category="", ev
                 "charges": sec("Shipping Fees, Taxes & Duties",
                                "Standard shipping fee: {{market.shipping.fee}}. Taxes and duties: {{market.shipping.duties}}."),
                 "tracking": sec("Order Tracking & Transit Issues",
-                                "Tracking numbers typically update within 24–48 business hours after carrier handoff. If your tracking link stops updating or your parcel arrives damaged in transit, email {{company.support_email}} with your order number so we can investigate with the carrier."),
+                                "Tracking numbers typically update within 24–48 business hours after carrier handoff. If your tracking link stops updating or your parcel arrives damaged in transit, email {{company.support_email}} with your order number—our team will respond within 1–2 business days to investigate with the carrier and arrange a replacement or full refund for confirmed lost or damaged shipments."),
                 "changes": sec("Address Corrections & Pre-Dispatch Cancellations",
                                "Please verify your shipping address carefully before completing checkout. If you need to update an address or request cancellation before dispatch, contact {{company.support_email}} as soon as possible—once a parcel has been handed to the carrier, address changes cannot be guaranteed."),
                 "company": sec("Store Operator & Shipping Support",
@@ -2271,9 +2271,9 @@ def auto_draft(store, country, *, market_path="", assortment="", category="", ev
                               "All product prices, shipping fees, and any applicable taxes are clearly displayed in your checkout summary before you authorize payment. We work carefully to maintain accurate specifications, measurements, and product photography on every listing."),
                 "products": sec("Product Specifications & Intended Use", cat_copy["terms_product"]),
                 "delivery": sec("Shipping Timelines & Delay Protections",
-                                "Order handling, carrier delivery estimates, and shipping fees follow our published Shipping Policy. " + legal["shipping_delay"]),
+                                f"Orders are processed in {{{{market.shipping.handling_days}}}} business days ({{{{market.shipping.business_days}}}}, daily cutoff {{{{market.shipping.cutoff}}}}) with an estimated transit time of {{{{market.shipping.transit_days}}}} business days{total_en}. Standard shipping fee: {{{{market.shipping.fee}}}}. Full terms are detailed in our Shipping Policy. " + legal["shipping_delay"]),
                 "returns": sec("Returns, Exchanges & Refunds",
-                               "Return eligibility windows, item condition guidelines, return shipping responsibility, and refund processing timelines follow our published Return & Refund Policy."),
+                               "Eligible returns may be requested within {{market.returns.window_days}} days of {{market.returns.starts_from}}. Approved refunds are processed within {{market.returns.refund_timeline}} to {{market.returns.refund_method}}." + (" Restocking fee: {{market.returns.restocking_fee}}." if has_restocking_fee else " Restocking fee: No restocking fee ($0).") + " Full rules are detailed in our Return & Refund Policy."),
                 "intellectual_property": sec("Intellectual Property & Acceptable Use",
                                              "All product descriptions, original photography, logos, and brand assets on {{brand.display_name}} belong to {{company.legal_name}} or authorized licensors and may not be reproduced commercially without permission."),
                 "rights": sec("Defective Items, Governing Law & Consumer Rights",
@@ -2284,27 +2284,27 @@ def auto_draft(store, country, *, market_path="", assortment="", category="", ev
                 "methods": sec("Accepted Payment Methods",
                                "We currently accept {{market.payment_methods}} at checkout on {{brand.display_name}}. All available payment options are clearly displayed before you confirm your order."),
                 "checkout": sec("Currency, Totals & Charge Timing",
-                                "Your complete order total—including item prices, shipping fees, and any applicable taxes—is shown transparently in checkout before payment is authorized. Payment is captured when your order is submitted."),
+                                "All prices and checkout totals on {{brand.display_name}} are billed in {{market.currency}}. Your complete order total—including item prices, shipping fees ({{market.shipping.fee}}), and any applicable taxes—is shown transparently in checkout before payment is authorized. Payment is captured when your order is submitted."),
                 "security": sec("Payment Security & Encryption",
                                 "All checkout pages use HTTPS/TLS encryption, and card transactions are processed directly by PCI-DSS compliant payment providers. {{company.legal_name}} never stores your full payment card number or security code."),
                 "billing_help": sec("Refunds, Billing Questions & Store Contact",
-                                    "Approved refunds are credited back to the original payment method according to our Return & Refund Policy. For any billing question, contact {{company.legal_name}} at {{company.support_email}} or {{company.phone}} (never send full card numbers by email)."),
+                                    "Approved refunds are processed within {{market.returns.refund_timeline}} and credited back to {{market.returns.refund_method}} with no hidden fees, in accordance with our Return & Refund Policy. For any billing question, contact {{company.legal_name}} at {{company.support_email}} or {{company.phone}} (never send full card numbers by email)."),
             }),
             "faq": dict(title="Frequently Asked Questions", handle="faq", nav=["header", "footer"], sections={
                 "delivery": sec("How long does shipping take and how much does it cost?",
-                                "Orders take {{market.shipping.handling_days}} business days to process and an estimated {{market.shipping.transit_days}} business days in transit from {{market.shipping.origin_country}}. Standard shipping fee: {{market.shipping.fee}}."),
+                                f"Orders take {{{{market.shipping.handling_days}}}} business days to process and an estimated {{{{market.shipping.transit_days}}}} business days in transit from {{{{market.shipping.origin_country}}}}{total_en}. Standard shipping fee: {{{{market.shipping.fee}}}}."),
                 "cutoff": sec("What is your daily order cutoff time and how do I track my order?",
                               "Our fulfillment team processes orders on {{market.shipping.business_days}} with a daily cutoff at {{market.shipping.cutoff}}. As soon as your package ships via {{market.shipping.carriers}}, we email a tracking number."),
                 "changes": sec("Can I update my shipping address or cancel an order before it ships?",
                                "Email {{company.support_email}} immediately with your order number. If your order has not yet been handed to the carrier, we will gladly update the shipping address or cancel it for a full refund."),
-                "returns": sec("How do I start a return?",
-                               "You have {{market.returns.window_days}} days from {{market.returns.starts_from}} to request a return. Return method: {{market.returns.method}}."),
+                "returns": sec("How do I start a return or exchange?",
+                               "We accept both change-of-mind returns and defective-item claims within {{market.returns.window_days}} days from {{market.returns.starts_from}} (for exchanges, return the eligible item and place a new order for the replacement option). Return method: {{market.returns.method}}."),
                 "defective": sec("What if my item arrives damaged, defective, or incorrect?",
                                  "Please email {{company.support_email}} with your order number and photos of the issue so our team can assist right away. Return shipping responsibility: {{market.returns.shipping_payer}}."),
-                "refunds": sec("How long does it take to receive a refund?",
-                               "Refund processing timeline: {{market.returns.refund_timeline}}. Approved refunds are issued via {{market.returns.refund_method}}."),
-                "payment": sec("What payment methods do you accept and is checkout secure?",
-                               "We accept {{market.payment_methods}} through encrypted, PCI-DSS compliant checkout."),
+                "refunds": sec("How long does it take to receive a refund, and is there a restocking fee?",
+                               "Once your returned item is received and inspected, approved refunds are processed within {{market.returns.refund_timeline}} via {{market.returns.refund_method}}." + (" Restocking fee: {{market.returns.restocking_fee}}." if has_restocking_fee else " Restocking fee: No restocking fee ($0).")),
+                "payment": sec("What payment methods and currency do you accept, and is checkout secure?",
+                               "We accept {{market.payment_methods}} billed in {{market.currency}} through encrypted, PCI-DSS compliant checkout."),
                 "product_guide": sec(cat_copy["faq_q"], cat_copy["faq_a"]),
                 "support": sec("Who operates this store and how can I reach customer support?",
                                "{{brand.display_name}} is operated by {{company.legal_name}}, located at {{company.public_contact_address}}. Email {{company.support_email}} or call {{company.phone}} with your order number or product question."),

@@ -1132,10 +1132,16 @@ def _default_product_tabs(confirmed, visual_system=None, category=None):
     m = markets[0] if markets else ""
     handling = format_value(confirmed[f"market.{m}.shipping.handling_days"]) if f"market.{m}.shipping.handling_days" in confirmed else ""
     transit = format_value(confirmed[f"market.{m}.shipping.transit_days"]) if f"market.{m}.shipping.transit_days" in confirmed else ""
+    h_raw = confirmed.get(f"market.{m}.shipping.handling_days")
+    t_raw = confirmed.get(f"market.{m}.shipping.transit_days")
+    total_str = ""
+    if isinstance(h_raw, list) and len(h_raw) == 2 and isinstance(t_raw, list) and len(t_raw) == 2:
+        total_str = f"{h_raw[0] + t_raw[0]}–{h_raw[1] + t_raw[1]}"
     fee = _format_shipping_fee_text(confirmed[f"market.{m}.shipping.fee"], lang) if f"market.{m}.shipping.fee" in confirmed else ""
     window = confirmed.get(f"market.{m}.returns.window_days", "")
     payer = confirmed.get(f"market.{m}.returns.shipping_payer", "")
     refund_time = confirmed.get(f"market.{m}.returns.refund_timeline", "")
+    restocking_fee = confirmed.get(f"market.{m}.returns.restocking_fee", "")
     email = confirmed.get("company.support_email", "")
 
     if lang == "fr":
@@ -1184,21 +1190,29 @@ def _default_product_tabs(confirmed, visual_system=None, category=None):
         t_details, t_specs, t_ship_tab = "Product Details", "Specifications", "Shipping & Returns"
         h_ship, l_ship = "Shipping & Delivery", "Read full Shipping Policy"
         h_ret, l_ret = "Returns & Refunds", "Read full Return & Refund Policy"
-        ship_p = f"<p>Order handling takes {html.escape(handling)} business days, with an estimated {html.escape(transit)} business days in transit. Standard shipping fee: {html.escape(fee)}.</p>" if handling and transit else "<p>View full dispatch timelines, carriers, and rates in our Shipping Policy.</p>"
+        total_note = f" ({total_str} business days total)" if total_str else ""
+        ship_p = f"<p>Order handling takes {html.escape(handling)} business days, with an estimated {html.escape(transit)} business days in transit{html.escape(total_note)}. Standard shipping fee: {html.escape(fee)}.</p>" if handling and transit else "<p>View full dispatch timelines, carriers, and rates in our Shipping Policy.</p>"
         ret_bits = []
         if window:
             ret_bits.append(f"Request a return within {window} days of delivery.")
         if payer:
-            ret_bits.append(str(payer))
+            payer_clean = str(payer).strip().rstrip(".") + "."
+            ret_bits.append(payer_clean)
         if refund_time:
-            ret_bits.append(str(refund_time))
+            rt_clean = str(refund_time).strip().rstrip(".")
+            if rt_clean[0].isdigit():
+                ret_bits.append(f"Approved refunds are processed within {rt_clean}.")
+            else:
+                ret_bits.append(f"{rt_clean}.")
         elif email:
             ret_bits.append(f"Contact {email} with your order number to start a return.")
+        restock_note = f"Restocking fee: {str(restocking_fee).strip().rstrip('.')}." if restocking_fee else "Restocking fee: No restocking fee ($0)."
+        ret_bits.append(restock_note)
         ret_p = f"<p>{html.escape(' '.join(ret_bits))}</p>" if ret_bits else "<p>View full return conditions and refund timing in our Return & Refund Policy.</p>"
         brand_label = "Brand"
 
     pal = resolve_palette(visual_system) if isinstance(visual_system, dict) and {"paper", "ink", "accent", "on_accent"} <= visual_system.keys() else None
-    bg = pal["surface"] if pal else (visual_system or {}).get("paper", "#f2ede5")
+    bg = pal["surface"] if pal else (visual_system or {}).get("paper", "#F5F5F3")
     fg = pal["ink"] if pal else (visual_system or {}).get("ink", "#1e2320")
     mf_lines = _localized_spec_metafield_lines(category, lang)
     blocks = {

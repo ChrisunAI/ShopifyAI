@@ -165,6 +165,50 @@ console.log(JSON.stringify(out));
             facts.validate_value("market.US.returns.refund_timeline", "We will email you after inspection.")
         facts.validate_value("market.US.returns.refund_timeline", "5 business days after receipt and inspection")
 
+    def test_cross_page_policy_and_pdp_tab_consistency(self):
+        import tempfile
+        from scripts import demo
+        from shared import design, facts, pages
+
+        with tempfile.TemporaryDirectory() as tmp:
+            store = demo.make_shop(pathlib.Path(tmp) / "consistency", "US")
+            demo.install_facts(store, "US")
+            compiled = pages.auto_draft(store, "US")
+            rendered = compiled["pages"]
+
+            # 1) Shipping, Terms, FAQ all carry exact handling + transit + total days
+            for key in ("shipping", "terms", "faq"):
+                body = rendered[key]["body_html"]
+                self.assertIn("1–2", body, f"{key} missing handling days")
+                self.assertIn("4–7", body, f"{key} missing transit days")
+
+            # 2) Returns, Terms, Payment, FAQ all carry exact refund days; Returns/Terms/FAQ carry restocking fee
+            for key in ("returns", "terms", "payment", "faq"):
+                self.assertIn("5 business days", rendered[key]["body_html"], f"{key} missing refund days")
+            for key in ("returns", "terms", "faq"):
+                self.assertIn("Restocking fee", rendered[key]["body_html"], f"{key} missing restocking fee")
+
+            # 3) Payment & FAQ explicitly state checkout currency USD
+            self.assertIn("USD", rendered["payment"]["body_html"])
+            self.assertIn("USD", rendered["faq"]["body_html"])
+
+            # 4) Returns summary card exposes Refund Processing & Restocking Fee
+            ret_html = rendered["returns"]["body_html"]
+            self.assertIn("Refund Processing", ret_html)
+            self.assertIn("Restocking Fee", ret_html)
+
+            # 5) PDP Shipping & Returns tab matches total delivery, refund timeline, and restocking fee
+            confirmed = facts.confirmed(store.read("store-facts.json"))
+            tabs = design._default_product_tabs(confirmed)
+            ship_tab = tabs["blocks"]["tab_shipping"]["settings"]
+            self.assertIn("5–9 business days total", ship_tab["shipping_body"])
+            self.assertIn("Approved refunds are processed within 5 business days", ship_tab["returns_body"])
+            self.assertIn("Restocking fee: No restocking fee ($0).", ship_tab["returns_body"])
+
+            # 6) Internal meta-note guard rejects leaked audit notes
+            with self.assertRaisesRegex(ValueError, "内部核对元描述"):
+                pages.text_value("The published policy lists condition requirements for returns.", "returns.exclusions")
+
 
 if __name__ == "__main__":
     unittest.main()
