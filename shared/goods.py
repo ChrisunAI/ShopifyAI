@@ -1,6 +1,7 @@
 import hashlib
+from collections import Counter
+from html import escape, unescape
 import re
-from html import unescape
 import struct
 from xml.etree import ElementTree
 from .storage import public_url
@@ -341,15 +342,29 @@ def plan(product):
     if not shots and images and images[0].get("file"):
         shots = [{"kind": "review_original", "source": images[0]["file"], "view": "unknown",
                   "variant_id": images[0].get("variant_id")}]
-    variants = set(product.get("variant_ids", []))
+    variants = list(product.get("variant_ids", []))
+    variant_set = set(variants)
     frontal_ids = {shot["variant_id"] for shot in shots if shot["kind"] == "main"}
     attrs = product.get("verified_attributes", {})
     missing_specs = [key for key in CORE_SPECS if not str(attrs.get(key, "")).strip()]
+    # 计算商品精准配额：主色/主款完整 5–7 张套图（1 张主图 + 4–6 张共享场景/细节/功能/尺寸图），
+    # 其余每个不同视觉颜色/款式变体仅做 1 张同影棚底色变体主图（绝不为每个颜色重复做场景图）；仅尺码/规格不同直接复用同色主图。
+    visual_variant_count = max(1, int(product.get("visual_variant_count") or len(variant_set) or 1))
+    extra_visual_variants = max(0, visual_variant_count - 1)
+    image_budget = dict(
+        primary_set_range=[5, 7],
+        shared_gallery_range=[4, 6],
+        extra_visual_variant_main_shots=extra_visual_variants,
+        recommended_total_range=[5 + extra_visual_variants, 7 + extra_visual_variants],
+        variant_rule="主款做完整 5–7 张套图（共享场景/细节图挂 variant_id: null）；其余每个不同颜色/款式变体仅生成 1 张同影棚主图，严禁为次要变体单独做场景套图；仅尺码/包装数量不同的变体直接复用同色主图。",
+    )
     return dict(sku=product["sku"], shots=shots[:7], target_range=[5, 7],
-                missing_variant_photos=sorted(variants - frontal_ids),
+                image_budget=image_budget,
+                missing_variant_photos=sorted(variant_set - frontal_ids),
                 missing_specs=missing_specs,
                 source_attributes=attrs,
-                request_if_needed="需要展示背面、尺寸或包装时，请提供对应实拍或已核实资料。" if len(shots) < 5 else "",
+                spec_fill_policy="优先从原图与商品后台信息提取真实规格，缺重量/打包尺寸/SKU/类目直接用 product-attrs 按行业基准补齐，严禁逐款追问员工琐碎参数。",
+                request_if_needed="仅在必须展示原图缺失的背面等实拍角度时按需补图；常规尺寸/材质/重量直接由 product-attrs 自动补全，严禁因此暂停追问员工。" if len(shots) < 5 else "",
                 check_each_sku=["变体颜色", "结构保真", "附件数量", "无中文/无水印", "原创构图", "前台媒体替换"])
 
 
@@ -859,6 +874,16 @@ def require_product_sample(store, product_id):
     min_roles = min(4 if len(product.get("variant_ids", [])) > 1 else 5, len(product["shot_briefs"]))
     if len(distinct_roles) < min_roles:
         raise ValueError(f"每件商品需覆盖至少 {min_roles} 个互异镜头目的，避免同构图凑数")
+    if len(product.get("variant_ids", [])) > 1:
+        variant_counts = Counter(m["variant_id"] for m in approved if m.get("variant_id") is not None)
+        multi_shot_variants = [vid for vid, cnt in variant_counts.items() if cnt > 1]
+        if len(multi_shot_variants) > 1:
+            raise ValueError(
+                "多变体商品严禁为每个颜色/款式分别制作多张场景/细节图："
+                "仅主款保留完整 5–7 张套图（共享场景/细节图请将 variant_id 设为 null），"
+                "其余每个视觉颜色/款式变体只需生成 1 张同影棚主图即可（超标变体："
+                + ", ".join(multi_shot_variants) + "）"
+            )
     return dict(product_id=key, category=product["category"], listing=listing["listing"],
                 base_market=listing["market"], translations=translations, translation_reviews=translation_reviews,
                 listing_review=product_hash(listing), approved_media=approved, proof_hashes=proofs,
@@ -945,3 +970,109 @@ def require_catalog_complete(store):
     for key in keys:
         require_completion(store, key)
     return keys
+
+
+def media_plan(store):
+    """Compute the exact anti-bloat image generation budget for every registered product."""
+    inventory = store.read(store.evidence("goods-plan.json"))
+    bound_version(store, inventory)
+    rows = []
+    min_total = 0
+    max_total = 0
+    for product in inventory.get("products", []):
+        variants = list(product.get("variant_ids", []))
+        # Count distinct source-image variant IDs (visual colors/styles) when available; fall back to variant_ids count.
+        source_variants = {s.get("variant_id") for s in product.get("sources", []) if s.get("variant_id") is not None}
+        visual_variants = max(1, len(source_variants) if source_variants else len(variants))
+        extra_variants = max(0, visual_variants - 1)
+        prod_min = 5 + extra_variants
+        prod_max = 7 + extra_variants
+        min_total += prod_min
+        max_total += prod_max
+        rows.append(dict(
+            product_id=product["product_id"],
+            sku=product["sku"],
+            title=product.get("source_title", ""),
+            category=product.get("category", ""),
+            total_shopify_variants=len(variants),
+            distinct_visual_variants=visual_variants,
+            primary_full_set=[5, 7],
+            shared_gallery_shots=[4, 6],
+            extra_variant_main_shots=extra_variants,
+            extra_variant_scene_shots=0,
+            recommended_image_range=[prod_min, prod_max],
+            rule="主款 1 张棚拍主图 + 4–6 张共享场景/细节/功能图（variant_id: null）；其余每个视觉变体仅做 1 张同影棚主图，0 张额外场景图；纯尺码变体直接复用同色主图。",
+        ))
+    return dict(
+        shop_domain=store.shop,
+        facts_version=inventory["facts_version"],
+        product_count=len(rows),
+        store_recommended_image_range=[min_total, max_total],
+        batch_policy="确认样板 C 后，静默批量生成剩余商品并直接通过无头后台上传，严禁每完成 1 款就停下来等「继续」，也严禁在聊天中刷屏贴几十张大图；全部完成后调用 media-gallery 生成本地总览页并直接进入第 4 步。",
+        products=rows,
+    )
+
+
+def render_media_gallery(store):
+    """Render a zero-dependency local HTML visual overview of all reviewed products to avoid chat image flooding."""
+    inventory = store.read(store.evidence("goods-plan.json"))
+    bound_version(store, inventory)
+    cards = []
+    total_approved = 0
+    for product in inventory.get("products", []):
+        pid = product["product_id"]
+        review_file = review_path(pid)
+        listing_file = product_file(pid, "listing")
+        review = store.read(review_file) if store.file(review_file).is_file() else {}
+        listing = store.read(listing_file) if store.file(listing_file).is_file() else {}
+        approved = review.get("approved_media", [])
+        total_approved += len(approved)
+        display_title = (listing.get("listing") or {}).get("title") or product.get("source_title") or pid
+        seo_title = (listing.get("listing") or {}).get("seo_title") or ""
+        variant_mains = [m for m in approved if m.get("variant_id") is not None]
+        shared_shots = [m for m in approved if m.get("variant_id") is None]
+        thumbs = []
+        for idx, item in enumerate(approved, 1):
+            rel = "../" + str(item.get("file", "")).lstrip("/")
+            badge = f"变体主图 · {item['variant_id']}" if item.get("variant_id") is not None else f"共享图 #{idx}"
+            thumbs.append(
+                f'<figure class="thumb"><img src="{escape(rel)}" alt="{escape(item.get("alt", ""))}" loading="lazy">'
+                f'<figcaption><span class="badge">{escape(badge)}</span><span>{escape(item.get("file", "").rsplit("/", 1)[-1])}</span></figcaption></figure>'
+            )
+        cards.append(
+            f'<section class="card"><header><div><h2>{escape(display_title)}</h2>'
+            f'<p class="meta">ID: {escape(pid)} · SKU: {escape(product.get("sku", ""))} · 变体主图 {len(variant_mains)} 张 · 共享场景/细节图 {len(shared_shots)} 张 · 合计 {len(approved)} 张</p>'
+            + (f'<p class="seo">SEO Title: {escape(seo_title)}</p>' if seo_title else '')
+            + f'</div></header><div class="grid">{"".join(thumbs) or "<p class=empty>尚未完成媒体审核</p>"}</div></section>'
+        )
+    html = f"""<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>{escape(store.shop)} 商品原创套图总览</title>
+<style>
+body{{margin:0;background:#f7f7f5;color:#1a1a1a;font:14px/1.5 -apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;padding:24px}}
+.wrap{{max-width:1360px;margin:0 auto}}
+.top{{background:#fff;border:1px solid #e6e4de;border-radius:14px;padding:20px 24px;margin-bottom:20px}}
+.top h1{{margin:0 0 6px;font-size:22px}}
+.card{{background:#fff;border:1px solid #e6e4de;border-radius:14px;padding:18px 20px;margin-bottom:18px}}
+.card h2{{margin:0 0 4px;font-size:17px}}
+.meta,.seo{{margin:2px 0;color:#555;font-size:13px}}
+.grid{{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:14px;margin-top:14px}}
+.thumb{{margin:0;border:1px solid #eceae4;border-radius:10px;overflow:hidden;background:#faf9f7}}
+.thumb img{{width:100%;aspect-ratio:1/1;object-fit:cover;display:block}}
+.thumb figcaption{{padding:8px 10px;font-size:12px;display:flex;flex-direction:column;gap:4px;word-break:break-all}}
+.badge{{display:inline-block;background:#1f2937;color:#fff;border-radius:999px;padding:2px 8px;font-size:11px;width:fit-content}}
+.empty{{color:#888}}
+</style></head><body><div class="wrap">
+<div class="top"><h1>{escape(store.shop)} — 商品原创套图审核总览</h1>
+<p class="meta">共 {len(cards)} 款商品 · 已审成品图 {total_approved} 张（遵循「主款 5–7 张完整套图 + 其余视觉变体各 1 张棚拍主图」标准）</p></div>
+{''.join(cards)}
+</div></body></html>"""
+    rel_out = "goods/media-gallery.html"
+    store.text(rel_out, html)
+    return dict(
+        shop_domain=store.shop,
+        gallery_path=str(store.file(rel_out)),
+        relative_path=rel_out,
+        product_count=len(cards),
+        approved_images=total_approved,
+    )

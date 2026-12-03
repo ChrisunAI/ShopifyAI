@@ -1399,6 +1399,150 @@ export async function auditStorefront(browser, baseUrl, output, { pages = DEFAUL
   }
 }
 
+export async function verifyProductVariants(browser, productUrl, output, { password = '', maxVariants = 30 } = {}) {
+  await mkdir(output, { recursive: true, mode: 0o700 });
+  const context = await browser.newContext({ serviceWorkers: 'block', acceptDownloads: false });
+  try {
+    const page = await context.newPage();
+    await page.setViewportSize({ width: 1440, height: 1000 });
+    await page.goto(productUrl, { waitUntil: 'domcontentloaded', timeout: 24000 });
+    if (password) {
+      const pwdInput = page.locator('input[name="password"], input[type="password"]').first();
+      const onPasswordPage = new URL(page.url()).pathname.includes('/password') || (await pwdInput.count()) > 0;
+      if (onPasswordPage) {
+        if (!(await pwdInput.isVisible().catch(() => false))) {
+          const trigger = page.locator('summary.modal__toggle, .password-link, a[href*="LoginModal"], summary:has-text("password"), button:has-text("password")').first();
+          if ((await trigger.count()) > 0) {
+            await trigger.click().catch(() => null);
+            await pwdInput.waitFor({ state: 'visible', timeout: 5000 }).catch(() => null);
+          }
+        }
+        await pwdInput.fill(password);
+        const submit = page.locator('button[type="submit"], input[type="submit"]').first();
+        await Promise.all([
+          page.waitForNavigation({ waitUntil: 'domcontentloaded', timeout: 20000 }).catch(() => null),
+          submit.count().then((n) => (n > 0 ? submit.click() : pwdInput.press('Enter'))),
+        ]);
+        if (!page.url().includes('/products/')) {
+          await page.goto(productUrl, { waitUntil: 'domcontentloaded', timeout: 24000 });
+        }
+      }
+    }
+    await page.locator('body').waitFor();
+    await settleImages(page);
+
+    const readVariantState = async (label = 'default') => page.evaluate((optionLabel) => {
+      const form = document.querySelector('form[action*="/cart/add"]') || document;
+      const idInput = form.querySelector('input[name="id"], select[name="id"]');
+      const urlVariant = new URLSearchParams(window.location.search).get('variant') || '';
+      const variantId = (idInput?.value || urlVariant || 'default').trim();
+      const h1 = (document.querySelector('h1')?.innerText || '').trim();
+      const priceEl = document.querySelector('.price__regular .price-item--regular, .price-item--sale, .price-item, [data-product-price]');
+      const price = (priceEl?.innerText || '').trim();
+      const addBtn = form.querySelector('button[type="submit"], button[name="add"]');
+      const disabled = Boolean(addBtn?.disabled || addBtn?.getAttribute('aria-disabled') === 'true');
+      const activeImg = document.querySelector('.product__media-item.is-active img, .product__media img, [data-product-media] img, main img');
+      const imageSrc = activeImg?.currentSrc || activeImg?.getAttribute('src') || '';
+      const imageOk = Boolean(activeImg && activeImg.complete && activeImg.naturalWidth > 0);
+      const optionTexts = [...document.querySelectorAll('variant-radios label, variant-selects option, .product-form__input label')]
+        .map((el) => (el.innerText || el.textContent || '').trim())
+        .filter(Boolean);
+      const hasCjkOptions = optionTexts.some((t) => /[\u4e00-\u9fff]/.test(t));
+      return {
+        label: optionLabel,
+        variant_id: variantId,
+        url: window.location.href,
+        title: h1,
+        price,
+        purchasable: !disabled,
+        image_src: imageSrc,
+        image_ok: imageOk,
+        has_cjk_options: hasCjkOptions,
+      };
+    }, label);
+
+    const variants = [];
+    const seenIds = new Set();
+    const radioCount = await page.locator('variant-radios input[type="radio"], .product-form__input input[type="radio"]').count();
+    if (radioCount > 0) {
+      const radios = page.locator('variant-radios input[type="radio"], .product-form__input input[type="radio"]');
+      const limit = Math.min(radioCount, maxVariants);
+      for (let i = 0; i < limit; i++) {
+        const radio = radios.nth(i);
+        const value = (await radio.getAttribute('value').catch(() => '')) || `option-${i + 1}`;
+        const idAttr = await radio.getAttribute('id').catch(() => '');
+        if (idAttr) {
+          const lbl = page.locator(`label[for="${idAttr}"]`).first();
+          if ((await lbl.count()) > 0) {
+            await lbl.click({ force: true }).catch(() => radio.check({ force: true }).catch(() => null));
+          } else {
+            await radio.check({ force: true }).catch(() => null);
+          }
+        } else {
+          await radio.check({ force: true }).catch(() => null);
+        }
+        await page.waitForTimeout(350);
+        const snap = await readVariantState(value);
+        if (!seenIds.has(snap.variant_id)) {
+          seenIds.add(snap.variant_id);
+          variants.push(snap);
+        }
+      }
+    } else {
+      const selects = page.locator('variant-selects select, .product-form__input select');
+      const selectCount = await selects.count();
+      if (selectCount > 0) {
+        const firstSelect = selects.first();
+        const opts = await firstSelect.locator('option').evaluateAll((nodes) => nodes.map((n) => n.value).filter(Boolean));
+        for (const val of opts.slice(0, maxVariants)) {
+          await firstSelect.selectOption(val).catch(() => null);
+          await page.waitForTimeout(350);
+          const snap = await readVariantState(val);
+          if (!seenIds.has(snap.variant_id)) {
+            seenIds.add(snap.variant_id);
+            variants.push(snap);
+          }
+        }
+      } else {
+        variants.push(await readVariantState('default'));
+      }
+    }
+
+    await page.screenshot({ path: path.join(output, 'product-1440.png'), fullPage: false, timeout: 15000 });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.waitForTimeout(300);
+    await page.screenshot({ path: path.join(output, 'product-390.png'), fullPage: false, timeout: 15000 });
+
+    const report = {
+      product_url: productUrl,
+      checked_at: new Date().toISOString(),
+      headless: true,
+      variant_count: variants.length,
+      all_images_ok: variants.every((v) => v.image_ok),
+      any_cjk_options: variants.some((v) => v.has_cjk_options),
+      variants,
+    };
+    await writeFile(path.join(output, 'variant-verification.json'), JSON.stringify(report, null, 2), { mode: 0o600 });
+    const md = [
+      '# 商品变体无头极速核验报告',
+      '',
+      `- 商品网址：${productUrl}`,
+      `- 核验时间：${report.checked_at}（无头模式，零抢鼠标）`,
+      `- 核验变体数：${report.variant_count}`,
+      `- 图片全部加载正常：${report.all_images_ok ? '是' : '否'}`,
+      `- 变体名称残留中文：${report.any_cjk_options ? '是（需清洗）' : '无'}`,
+      '',
+      '| 选项 | Variant ID | 价格 | 可购 | 图片正常 |',
+      '| --- | --- | --- | --- | --- |',
+      ...variants.map((v) => `| ${v.label} | ${v.variant_id} | ${v.price} | ${v.purchasable ? '是' : '否'} | ${v.image_ok ? '是' : '否'} |`),
+    ].join('\n');
+    await writeFile(path.join(output, 'variant-verification.md'), md + '\n', { mode: 0o600 });
+    return report;
+  } finally {
+    await context.close();
+  }
+}
+
 function isMainEntry() {
   if (!process.argv[1]) return false;
   const resolved = pathToFileURL(path.resolve(process.argv[1])).href;
@@ -1410,8 +1554,8 @@ function isMainEntry() {
 if (isMainEntry()) {
   const argv = process.argv.slice(2);
   const [command, url, output] = argv;
-  if (!['reference', 'audit'].includes(command) || !url || !output) {
-    throw Error('用法 node scripts/browser.mjs <reference|audit> URL PRIVATE-DIR [--password 密码] [--forbidden 敏感词1,敏感词2] [--entity 法定主体名] [--expect-cards] [--allow-cjk]');
+  if (!['reference', 'audit', 'verify-variants'].includes(command) || !url || !output) {
+    throw Error('用法 node scripts/browser.mjs <reference|audit|verify-variants> URL PRIVATE-DIR [--password 密码] [--forbidden 敏感词1,敏感词2] [--entity 法定主体名] [--expect-cards] [--allow-cjk]');
   }
   const flag = (name) => {
     const idx = argv.indexOf(name);
@@ -1427,6 +1571,9 @@ if (isMainEntry()) {
     if (command === 'reference') {
       const result = await captureReference(browser, url, output);
       console.log(`已采集 ${result.regions.length} 个布局区域。`);
+    } else if (command === 'verify-variants') {
+      const result = await verifyProductVariants(browser, url, output, { password });
+      console.log(`已完成无头变体核验：共 ${result.variant_count} 个变体，图片正常=${result.all_images_ok}，中文残留=${result.any_cjk_options}。明细见 ${path.join(output, 'variant-verification.md')}`);
     } else {
       const result = await auditStorefront(browser, url, output, { password, forbiddenTerms, entityName, allowCjk, expectCards });
       const ms = result.market_summary || {};

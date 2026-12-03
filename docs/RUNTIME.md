@@ -22,7 +22,10 @@
 - `node scripts/browser.mjs audit URL PRIVATE-DIR [--password 密码] [--forbidden 敏感词1,敏感词2] [--entity 对外法定主体名] [--expect-cards]` 底层单市场巡检引擎（通常由 `factory.py audit SHOP` 自动调用），自动解锁密码保护页并按输入 URL 的市场前缀（如 `/fr-fr`、`/de-de`）巡检目标市场 1440px/390px 首页、商品页、分类页、About Us 与政策页截图，自动发现本地化导航/分类链接与 `hreflang` 备用市场，校验实际打开网址与市场一致性（跳回默认市场自动标「未验证」并报 P1），同时核查死链、横向溢出、破图、中文/变体中文残留、后台主体防泄露、Schema.org `Product`/`Offer` JSON-LD（价格>0/币种/库存）、禁止免费个人邮箱与 P.O. Box 地址、About Us 与政策页充实度及经营主体地址邮箱电话、政策页纯白阅读底色（防粉色/高饱和底）、页脚支付卡图标、去 `Powered by Shopify`、CSS 字体变量生效、Lookbook 排版、联系表单与全部导航/政策页，自动输出 `storefront-audit.json` 与 `storefront-audit.md` 辅助 QA。
 - `qa SHOP observation.json` 输出 `qa-draft.json` 或 `qa-public.json`。`gmc SHOP` 导出 `delivery/vN/`。缺失证据或过期版本退回补查。
 - `appeal-init SHOP intake.json` / `appeal-diagnose SHOP CASE_ID [--input signals.json]` / `appeal-export SHOP CASE_ID export-input.json` 面向菜单 5（GMC 拒审排查与申诉整改）：自动归类 6 大 GMC 拒审类型并建立工单 `appeals/appeal-NNN/`，交叉读取最新 `audit-summary.json`、`store-facts.json`、`research-report.json` 及隐蔽暗坑信号输出中文《GMC 拒审根因诊断与整改方案》，站内自动整改并重跑公开巡检清零 P0/P1 后导出《整改报告》《复审前核对清单（含 1–2 个工作日提交建议）》与《中英对照申诉说明》；未清零前硬拦停，防止浪费冷却期。
-- `catalog-status SHOP` 逐件返回商品 ID、SKU、图文待审、待原生写入复验或已完成状态。优先继续可执行商品，汇总缺少的实物资料，再用 `catalog-check SHOP` 验证全量完成。
+- `catalog-status SHOP` 逐件返回商品 ID、SKU、图文待审、待原生写入复验或已完成状态。优先继续可执行商品，用 `product-attrs` 补齐缺省属性，再用 `catalog-check SHOP` 验证全量完成。
+- `media-plan SHOP` / `media-gallery SHOP` 按「主款 5–7 张完整套图（共享场景/细节图挂 `variant_id: null`）+ 其余视觉变体仅 1 张同影棚主图（0 张额外场景图、纯尺码变体直接复用同色主图）」输出全店精准生图预算，并生成本地一页式可视化审图总览 `goods/media-gallery.html`（避免聊天窗口刷屏贴几十张大图）。
+- `admin-status SHOP` / `admin-login SHOP` 与 `scripts/admin-session.mjs`：管理每店独立隔离档案 `stores-private/<SHOP>/.chrome-profile`；仅首次登录弹出独立窗口 1 次，之后所有状态核对、页面采集与 `upload-files` 批量图片上传（`setInputFiles`）均在 **`headless: true` 无头后台静默运行**，彻底不抢员工鼠标与前台焦点。
+- `node scripts/browser.mjs verify-variants URL OUT_DIR [--password 密码]`：无头极速自动切换商品全部变体，核验图片、价格、可购状态与中文残留，3–5 秒输出 `variant-verification.json` 与 `variant-verification.md`（零抢鼠标）。
 - 模拟演练由开发者运行。生产工作不能写入 `templates/`、`tests/`、`docs/` 或发布目录。
 
 ## 浏览器观察数据

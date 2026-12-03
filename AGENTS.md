@@ -1,6 +1,8 @@
 # ShopifyAI建站助手
 
 - 员工用中文。在本建站工程说「开始」「开始建站」「申诉」「GMC 申诉」「虚假陈述」或 `$sf-guide` 时首先读取并执行 [.agents/skills/sf-guide/SKILL.md](.agents/skills/sf-guide/SKILL.md)。按其路由读取专业 Skill。脚本由 Codex 原生运行（原生兼容 Windows `python`/`py -3` 与 macOS/Linux `python3`，**严禁要求 Windows 员工安装 WSL/Ubuntu；即使电脑此前已装过 WSL/Ubuntu 或旧便携环境 `output/shopifyai-runtime`，也不要再去调用 `wsl` 或激活该旧便携目录，一律在原生 Windows PowerShell 直接运行**；项目路径含空格或中文时注意加双引号）。
+- **零抢鼠标 / 零抢焦点后台静默运行铁律**：操作 Shopify 后台严禁接管或干扰员工正在办公的主 Chrome 窗口，严禁调用任何桌面级鼠标/键盘模拟（`pyautogui`/`SendKeys`/`SetForegroundWindow`）或触发 Windows 原生文件选择弹窗；须使用每店独立档案（`stores-private/<SHOP>/.chrome-profile` / `scripts/admin-session.mjs`），仅首次登录弹出独立窗口 1 次，之后全部后台读写、多图批量注入上传（`setInputFiles`）与前台变体核验（`browser.mjs verify-variants`）一律在 **`headless: true` 无头后台静默执行**，不打扰员工正常办公。
+- **严守 7 步流程与仅 4 处必停决策点（A / C / B / D）铁律**：① 第 1 步审核绿灯后直接自动进入第 2 步，严禁编造 `1/2` 假停顿；② 收到员工确认 A / C / B / D 或 `1`/`继续` 后，**严禁只回「收到，即将开始…」就结束回合**，必须在同一回合内立刻调用工具执行并连续推进到下一个真正必停点；③ 展示进度必须原样运行并贴出 `factory.py progress SHOP` 输出，严禁手写编造单行进度条；④ 第 3 步商品图严守「**主色/主款 5–7 张完整套图（共享场景/细节图挂 `variant_id: null`）+ 其余每个视觉颜色/款式变体仅 1 张同影棚主图（0 张额外场景图，纯尺码变体直接复用同色主图）**」，确认 C 后静默批量跑完并输出 `media-gallery.html`，严禁每做 1 款停 1 次或在聊天里刷屏贴几十张大图，更严禁逐款追问员工琐碎参数。
 - 若检测到店铺后台已存在既有物流/运费规则（如付费运费或与目标市场不匹配的送达时效），须在决策 A 中明确对照确认，确认后由 Codex 直接在 Shopify 后台覆盖修改并读回验证，**严禁只口头建议而不代改**。
 - 开始或恢复真实店铺任务前，按 `sf-guide` 从 Shopify 后台核对完整 `myshopify.com` 域名并绑定当前聊天。同一会话 60 分钟内的常规写入复用有效会话绑定并在操作前核对当前标签域名；正式发布主题等高风险写入前必须新采集 5 分钟内后台域名证据。域名对不上立即停止并提示两个完整域名。各店使用独立浏览器上下文。
 - 区分「Shopify 账号注册主体」与「对外经营/GMC 主体」：后台注册主体不同仅作防泄露备案，不阻断建站、发布或 GMC；前台页面、政策与 GMC 资料统一使用已确认的对外经营主体，并确保后台注册主体与中文供应商素材绝不泄露到前台。

@@ -48,7 +48,9 @@ def parser():
         "product-attrs": ["category"],
         "listing-review": ["shop", "input"], "product-complete": ["shop", "input"],
         "catalog-check": ["shop"], "catalog-status": ["shop"], "goods": ["shop", "input"],
+        "media-plan": ["shop"], "media-gallery": ["shop"],
         "media-review": ["shop", "input"], "media-inspect": ["shop", "file"],
+        "admin-status": ["shop"], "admin-login": ["shop"],
         "design-proposals": ["shop", "input"], "reference": ["shop", "input", "mode"],
         "dawn": ["shop", "base", "input"], "pages": ["shop", "country", "input"],
         "pages-draft": ["shop", "country"],
@@ -96,6 +98,8 @@ def parser():
             cmd.add_argument("--variant", default="")
         if job == "appeal-diagnose":
             cmd.add_argument("--input", default="")
+        if job == "admin-login":
+            cmd.add_argument("--timeout", type=int, default=300)
         if job == "blog-check":
             cmd.add_argument("--allow-single", action="store_true")
     return top
@@ -177,6 +181,8 @@ def doctor():
         os=caps["os"],
         native_windows_supported=True,
         wsl_required=False,
+        headless_background_mode=True,
+        admin_session_helper=(ROOT / "scripts/admin-session.mjs").is_file(),
         running_in_wsl=running_in_wsl,
         legacy_portable_runtime=legacy_portable_runtime,
         python=caps["python"],
@@ -246,6 +252,34 @@ def run(args):
         return goods.require_catalog_complete(store)
     if args.job == "catalog-status":
         return goods.catalog_status(store)
+    if args.job == "media-plan":
+        return goods.media_plan(store)
+    if args.job == "media-gallery":
+        return goods.render_media_gallery(store)
+    if args.job in {"admin-status", "admin-login"}:
+        admin_script = ROOT / "scripts/admin-session.mjs"
+        subcmd = "status" if args.job == "admin-status" else "login"
+        cmd = ["node", str(admin_script), subcmd, args.shop]
+        if args.job == "admin-login":
+            cmd.extend(["--timeout", str(args.timeout)])
+        env = dict(os.environ)
+        pw_entry = audit.find_playwright_entry()
+        if pw_entry:
+            env["FACTORY_PLAYWRIGHT"] = pw_entry
+        chrome_channel = audit.detect_system_browser_channel()
+        if chrome_channel and not env.get("FACTORY_CHROME_CHANNEL"):
+            env["FACTORY_CHROME_CHANNEL"] = chrome_channel
+        proc = subprocess.run(
+            cmd,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            env=env,
+        )
+        if proc.returncode != 0:
+            raise ValueError((proc.stderr or proc.stdout or "后台静默会话调用失败").strip())
+        return json.loads(proc.stdout)
     if args.job == "pages-draft":
         return pages.auto_draft(store, args.country, market_path=args.market_path,
                                 assortment=args.assortment, category=args.category,

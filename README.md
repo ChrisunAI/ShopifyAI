@@ -5,7 +5,7 @@
 ## 员工安装与开始（原生支持 Windows 与 macOS，无需 WSL / 无需重启电脑）
 
 1. **获取最新版本（推荐直接解压团队安装包，避免 GitHub 断连）**：
-   - 解压团队提供的 `ShopifyAI建站助手-v10.7.0.zip`，保留隐藏的 `.agents` 文件夹（支持含空格或中文的文件夹路径）；
+   - 解压团队提供的 `ShopifyAI建站助手-v10.8.0.zip`，保留隐藏的 `.agents` 文件夹（支持含空格或中文的文件夹路径）；
    - 已有仓库访问权限的员工也可以运行 `git clone https://github.com/ChrisunAI/ShopifyAI.git ShopifyAI建站助手`。
 2. **一键环境自检与补齐（首次安装仅需 1 分钟，无需安装 WSL/Ubuntu）**：
    - **Windows 员工**：在项目文件夹内打开 PowerShell 运行 `powershell -ExecutionPolicy Bypass -File .\scripts\install.ps1`（或在 Codex 打开该文件夹后直接发送：`请运行 scripts/install.ps1 检查补齐本地原生 Windows 运行环境并执行 doctor 验证，不要安装 WSL`）。脚本会自动复用本机已有的 Google Chrome / Edge，免去下载 300MB Chromium。

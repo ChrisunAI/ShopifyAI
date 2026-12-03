@@ -5,9 +5,13 @@ description: 建站助手内部的 Shopify 浏览器连接、Dawn 主题检测�
 
 # 店铺连接、Dawn 检测与基础设置
 
-## 1. 连接店铺与 Dawn 主题自动检测
+## 1. 独立档案连接店铺（零抢鼠标无头后台模式）与 Dawn 主题自动检测
 
-- 在该店独立浏览器会话打开已登录的 Shopify 后台，核对完整 `myshopify.com` 域名与主域名；新建站（菜单 1）初始化时使用 `init SHOP PRIMARY live --shop-use new_store`（免除新建未上线店铺的逐项全局影响文书打断），并调用 `bind`。
+- **彻底根治抢鼠标 / 抢焦点（强制使用店铺独立隔离档案）**：
+  - 优先调用 `python scripts/factory.py admin-status SHOP`（底层 `scripts/admin-session.mjs`，目录 `stores-private/<SHOP>/.chrome-profile`，完全与员工办公主 Chrome 隔离）在 **`headless: true` 无头后台模式**下检查登录态；
+  - 仅在首次未登录时调用 `python scripts/factory.py admin-login SHOP` 弹出 1 次独立窗口请员工扫码/输密码登录；登录完成后自动关闭可见窗口，**后续全部后台读写、运费修改、商品图上传（`setInputFiles` 批量注入，绝不弹 Windows 文件框）与前台核验一律在 `headless: true` 后台静默执行**；
+  - **严禁接管员工正在办公的主 Chrome 窗口，严禁调用任何 OS 级鼠标/键盘模拟（`pyautogui`/`SendKeys`/`SetForegroundWindow`）或反复 `bringToFront` 抢前台焦点！**
+- 核对完整 `myshopify.com` 域名与主域名；新建站（菜单 1）初始化时使用 `init SHOP PRIMARY live --shop-use new_store`（免除新建未上线店铺的逐项全局影响文书打断），并调用 `bind`。
 - 立即只读盘点：店铺名称、**Shopify Markets 已开通的全部市场、各市场绑定域名与子目录路径（如默认根路径 `""` 或 `/fr-fr`、`/de-de`）**、语言/币种、支付开通状态、税务状态、域名连接状态、发货地点、**现有运费方案明细（逐条读取 `Settings → Shipping and delivery` 中的运费名称、金额如 `$8`、免邮门槛、处理时间与运送时效，检查是否与目标市场标准冲突）**、内置政策、现有商品清单与**当前主题列表**。
   - 盘点到的各市场子目录与独立域名由系统自动写入 `market.<市场>.market_path` 与 `market.<市场>.storefront_domain`（员工完全无需理解或手填 `/fr-fr` 等路径），后续页面生成、导航配置与全市场自动巡检会自动继承。
 - **新建站（菜单 1）必须检测是否已安装官方 Dawn 主题**：
@@ -51,5 +55,4 @@ description: 建站助手内部的 Shopify 浏览器连接、Dawn 主题检测�
   6. **Settings → Markets & Languages**：核对多语种/小语种市场的语言翻译发布状态（Published，确保 Dawn 原生按钮如加购/搜索/404 自动切换为当地语而非英文）与默认币种设置。
   *(注：非 GMC 强制项如 SPF/DKIM 发件人邮箱域名认证不列为必填步骤，避免给员工增加额外操作负担。)*
 - 仅只读检查支付开通状态和税务配置，绝不代操银行卡/KYC。
-- **提前预检浏览器本地文件上传权限（防第 3 步中途卡顿）**：若使用 Chrome 扩展接管浏览器且后续需要上传 ImageGen 商品图/Logo，首次绑定店铺时顺便确认该 Chrome 资料已开启扩展的「允许访问文件网址（Allow access to file URLs）」；若未开启，在决策 A 卡片底部顺带附一句极简开启指引，避免做到第 3 步上传商品图时被迫打断。
-- 盘点完后台商品、页面与主题后，调用 `sync` 生成最新 `status-summary.md`，随即自动进入商品制作阶段（若本轮停在确认 A，必须按 `sf-guide` 输出 7 步进度地图与明确编号选项）。
+- **员工回复确认 A 后，严禁只回一句“收到，即将开始设置…”就结束回合！** 必须在同一回合内立刻落盘 `update-facts`、`approve ... A ...`，静默执行后台基础设置与运费纠偏（`prepare` + `verify` 读回），调用 `sync` 生成最新 `status-summary.md` 并标记 `setup` 完成，随即**在同一条连续执行流中直接进入第 3 步商品制作阶段（出代表商品样板 C）**；仅当遇登录失效或权限受限需要人工介入时才暂停并按 `sf-guide` 三段结构汇报。

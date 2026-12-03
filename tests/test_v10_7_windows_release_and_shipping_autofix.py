@@ -44,8 +44,10 @@ class V107WindowsReleaseAndShippingAutofixTest(unittest.TestCase):
             check=True,
         )
         data = json.loads(proc.stdout)
-        self.assertEqual(data["version"], (ROOT / "VERSION").read_text(encoding="utf-8").strip())
-        self.assertEqual(data["version"], "10.7.0")
+        version_str = (ROOT / "VERSION").read_text(encoding="utf-8").strip()
+        self.assertEqual(data["version"], version_str)
+        major, minor, _ = (int(p) for p in version_str.split("."))
+        self.assertGreaterEqual((major, minor), (10, 7))
         self.assertTrue(data["native_windows_supported"])
         self.assertFalse(data["wsl_required"])
         self.assertIn("running_in_wsl", data)
@@ -85,7 +87,8 @@ class V107WindowsReleaseAndShippingAutofixTest(unittest.TestCase):
                 with ZipFile(archive) as zf:
                     names = set(zf.namelist())
                     self.assertIn(f"{release.PROJECT_NAME}/VERSION", names)
-                    self.assertEqual(zf.read(f"{release.PROJECT_NAME}/VERSION").decode("utf-8").strip(), "10.7.0")
+                    version_str = (ROOT / "VERSION").read_text(encoding="utf-8").strip()
+                    self.assertEqual(zf.read(f"{release.PROJECT_NAME}/VERSION").decode("utf-8").strip(), version_str)
                     self.assertIn(f"{release.PROJECT_NAME}/.agents/skills/sf-appeal/SKILL.md", names)
                     self.assertIn(f"{release.PROJECT_NAME}/scripts/install.ps1", names)
                     self.assertFalse(any("stores-private" in n for n in names))
@@ -109,7 +112,8 @@ class V107WindowsReleaseAndShippingAutofixTest(unittest.TestCase):
         self.assertIn("CleanLegacy", install_ps1)
         self.assertIn("import sys, msvcrt", install_ps1)
         self.assertIn("scripts/install.ps1", readme_md)
-        self.assertIn("v10.7.0", readme_md)
+        version_str = (ROOT / "VERSION").read_text(encoding="utf-8").strip()
+        self.assertIn(f"v{version_str}", readme_md)
         self.assertIn("自动修正/覆盖既有冲突的运费与时效规则", state.NEXT_STEP["setup"])
 
 
