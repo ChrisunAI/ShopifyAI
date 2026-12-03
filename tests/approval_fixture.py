@@ -23,14 +23,14 @@ def install_design(store, proof, target, snapshot):
         for name in ("config", "sections", "layout", "templates"):
             (base / name).mkdir()
         (base / "config/settings_schema.json").write_text(dump([dict(name="theme_info", theme_name="Dawn",
-                                                                     theme_version="15.4.1")]))
+                                                                     theme_version="15.4.1")]), encoding="utf-8")
         (base / "sections/main-product.liquid").touch()
         (base / "sections/footer-group.json").write_text(dump(dict(
-            name="Footer group", type="footer", sections=dict(footer=dict(type="footer")), order=["footer"])))
-        (base / "layout/theme.liquid").write_text("<head></head>")
-        (base / "templates/product.json").write_text(dump(dict(sections=dict(main=dict(type="main-product")), order=["main"])))
+            name="Footer group", type="footer", sections=dict(footer=dict(type="footer")), order=["footer"])), encoding="utf-8")
+        (base / "layout/theme.liquid").write_text("<head></head>", encoding="utf-8")
+        (base / "templates/product.json").write_text(dump(dict(sections=dict(main=dict(type="main-product")), order=["main"])), encoding="utf-8")
         for page, kind in (("collection", "main-collection-product-grid"), ("search", "main-search")):
-            (base / f"templates/{page}.json").write_text(dump(dict(sections=dict(main=dict(type=kind)), order=["main"])))
+            (base / f"templates/{page}.json").write_text(dump(dict(sections=dict(main=dict(type=kind)), order=["main"])), encoding="utf-8")
         blueprint = dict(shop_domain=store.shop, facts_version=version, mode="original", storefront=True,
             visual_system=dict(paper="#faf8f3", ink="#232323", accent="#274831", on_accent="#ffffff",
                                heading_font="editorial-serif", body_font="system-sans", spacing="generous", button_shape="soft"),

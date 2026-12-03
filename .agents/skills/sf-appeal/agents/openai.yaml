@@ -1,0 +1,3 @@
+interface:
+  display_name: "GMC 申诉整改"
+  short_description: "接收 GMC 拒审截图，全站排雷自动修站复验并交付申诉说明"

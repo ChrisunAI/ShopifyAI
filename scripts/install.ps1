@@ -73,7 +73,7 @@ $localPw = Join-Path $ProjectRoot "node_modules\playwright\index.mjs"
 if (-not (Test-Path -LiteralPath $localPw)) {
     Write-Host "[3/4] 正在项目内安装 Playwright（跳过不必要的重复下载）..." -ForegroundColor Yellow
     $env:PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD = "1"
-    & npm install --no-save playwright
+    & npm install --no-save --no-package-lock playwright
     Remove-Item Env:\PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD -ErrorAction SilentlyContinue
 }
 

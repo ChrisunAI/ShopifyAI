@@ -19,7 +19,7 @@ fi
 
 if [ ! -f "$PROJECT_ROOT/node_modules/playwright/index.mjs" ]; then
   echo "正在项目内安装 Playwright..."
-  PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 npm install --no-save playwright
+  PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 npm install --no-save --no-package-lock playwright
 fi
 
 if ! command -v shopify >/dev/null 2>&1; then

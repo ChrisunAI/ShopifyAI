@@ -123,7 +123,7 @@ class LiveReadinessTest(unittest.TestCase):
         state.phase(self.store, "gmc", "done_verified", "Codex", evidence=[self.proof], binding_id=self.binding_id)
         self.assertEqual(len(list(directory.iterdir())), 4)
         self.assertTrue((directory / "GMC_一键复制填写卡.html").exists())
-        guide_text = (directory / "GMC_填写指引.md").read_text()
+        guide_text = (directory / "GMC_填写指引.md").read_text(encoding="utf-8")
         self.assertIn("将 Shopify 店铺与 GMC 关联并同步产品", guide_text)
         self.assertNotIn("Google Shopping Feed", guide_text)
 

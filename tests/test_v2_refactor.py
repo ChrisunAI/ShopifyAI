@@ -115,13 +115,13 @@ class V2RefactorTest(unittest.TestCase):
             base = Path(folder)
             for name in ("config", "sections", "layout", "templates"):
                 (base / name).mkdir()
-            (base / "config/settings_schema.json").write_text(dump([dict(name="theme_info", theme_name="Dawn", theme_version="15.4.1")]))
+            (base / "config/settings_schema.json").write_text(dump([dict(name="theme_info", theme_name="Dawn", theme_version="15.4.1")]), encoding="utf-8")
             (base / "sections/main-product.liquid").touch()
-            (base / "sections/footer-group.json").write_text(dump(dict(name="Footer", type="footer", sections=dict(footer=dict(type="footer")), order=["footer"])))
-            (base / "layout/theme.liquid").write_text("<head></head>")
-            (base / "templates/product.json").write_text(dump(dict(sections=dict(main=dict(type="main-product")), order=["main"])))
-            (base / "templates/collection.json").write_text(dump(dict(sections=dict(main=dict(type="main-collection-product-grid")), order=["main"])))
-            (base / "templates/search.json").write_text(dump(dict(sections=dict(main=dict(type="main-search")), order=["main"])))
+            (base / "sections/footer-group.json").write_text(dump(dict(name="Footer", type="footer", sections=dict(footer=dict(type="footer")), order=["footer"])), encoding="utf-8")
+            (base / "layout/theme.liquid").write_text("<head></head>", encoding="utf-8")
+            (base / "templates/product.json").write_text(dump(dict(sections=dict(main=dict(type="main-product")), order=["main"])), encoding="utf-8")
+            (base / "templates/collection.json").write_text(dump(dict(sections=dict(main=dict(type="main-collection-product-grid")), order=["main"])), encoding="utf-8")
+            (base / "templates/search.json").write_text(dump(dict(sections=dict(main=dict(type="main-search")), order=["main"])), encoding="utf-8")
             blueprint = dict(
                 shop_domain=self.store.shop, facts_version=1, mode="original", storefront=True,
                 visual_system=dict(paper="#faf8f3", ink="#1e2320", accent="#1f3328", on_accent="#ffffff",
@@ -317,13 +317,13 @@ class V2RefactorTest(unittest.TestCase):
             base = Path(folder)
             for name in ("config", "sections", "layout", "templates"):
                 (base / name).mkdir()
-            (base / "config/settings_schema.json").write_text(dump([dict(name="theme_info", theme_name="Dawn", theme_version="15.4.1")]))
+            (base / "config/settings_schema.json").write_text(dump([dict(name="theme_info", theme_name="Dawn", theme_version="15.4.1")]), encoding="utf-8")
             (base / "sections/main-product.liquid").touch()
-            (base / "sections/footer-group.json").write_text(dump(dict(name="Footer", type="footer", sections=dict(footer=dict(type="footer")), order=["footer"])))
-            (base / "layout/theme.liquid").write_text("<head></head>")
-            (base / "templates/product.json").write_text(dump(dict(sections=dict(main=dict(type="main-product")), order=["main"])))
-            (base / "templates/collection.json").write_text(dump(dict(sections=dict(main=dict(type="main-collection-product-grid")), order=["main"])))
-            (base / "templates/search.json").write_text(dump(dict(sections=dict(main=dict(type="main-search")), order=["main"])))
+            (base / "sections/footer-group.json").write_text(dump(dict(name="Footer", type="footer", sections=dict(footer=dict(type="footer")), order=["footer"])), encoding="utf-8")
+            (base / "layout/theme.liquid").write_text("<head></head>", encoding="utf-8")
+            (base / "templates/product.json").write_text(dump(dict(sections=dict(main=dict(type="main-product")), order=["main"])), encoding="utf-8")
+            (base / "templates/collection.json").write_text(dump(dict(sections=dict(main=dict(type="main-collection-product-grid")), order=["main"])), encoding="utf-8")
+            (base / "templates/search.json").write_text(dump(dict(sections=dict(main=dict(type="main-search")), order=["main"])), encoding="utf-8")
             blueprint = dict(
                 shop_domain=self.store.shop, facts_version=1, mode="original", storefront=True,
                 brief=dict(audience="Homeowners", category="Curtains", art_direction="Clean daylight",
