@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 import argparse
 import json
+import os
 import platform
 import shutil
 import subprocess
@@ -152,30 +153,41 @@ def doctor():
     caps = capabilities()
     discovered = sorted(item.parent.name for item in (ROOT / ".agents/skills").glob("*/SKILL.md"))
     missing_skills = sorted(set(EXPECTED_SKILLS) - set(discovered))
+    running_in_wsl = bool(os.environ.get("WSL_DISTRO_NAME")) or "microsoft" in platform.release().lower()
+    legacy_portable_runtime = (ROOT / "output/shopifyai-runtime").exists()
     issues = []
+    warnings = []
     if sys.version_info < (3, 10):
         issues.append(f"Python 版本过低（当前 {caps['python']}），需 3.10+")
     if not caps["node"]:
         issues.append("未检测到 Node.js，请安装 Node.js 20 LTS 或运行 scripts/install.ps1（Windows）")
     if not caps["playwright"]["ready"]:
-        issues.append("未检测到 Playwright 或可用浏览器，请运行 npm install playwright（可自动复用本机 Chrome/Edge，无需额外安装 WSL）")
+        issues.append("未检测到 Playwright 或可用浏览器，请运行 npm install --no-save --no-package-lock playwright（可自动复用本机 Chrome/Edge，无需额外安装 WSL）")
     if not caps["shopify_cli"]["found"]:
         issues.append("未检测到 Shopify CLI，请运行 npm install -g @shopify/cli")
     if missing_skills:
         issues.append("工程 Skill 目录不完整，缺少：" + ", ".join(missing_skills))
+    if running_in_wsl:
+        warnings.append("检测到当前在 WSL/Ubuntu 中运行：V10.7+ 已支持原生 Windows 直接运行，建议切回原生 Windows PowerShell 执行（本机已装的 WSL 无需卸载，也不会冲突）")
+    if legacy_portable_runtime:
+        warnings.append("检测到旧版便携环境目录 output/shopifyai-runtime：请勿再激活它，建议删除该旧目录并直接使用原生 Windows Python")
     return dict(
         ready=not issues,
         version=caps["version"],
         os=caps["os"],
         native_windows_supported=True,
         wsl_required=False,
+        running_in_wsl=running_in_wsl,
+        legacy_portable_runtime=legacy_portable_runtime,
         python=caps["python"],
+        python_executable=sys.executable,
         lock_backend=caps["lock_backend"],
         node=caps["node_version"] or ("installed" if caps["node"] else "missing"),
         playwright=caps["playwright"],
         shopify_cli=caps["shopify_cli"],
         skills=dict(expected=len(EXPECTED_SKILLS), discovered=len(discovered), missing=missing_skills),
         issues=issues,
+        warnings=warnings,
         checked_at=caps["checked_at"],
     )
 

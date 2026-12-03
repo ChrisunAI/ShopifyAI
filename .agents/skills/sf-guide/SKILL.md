@@ -22,7 +22,7 @@ description: ShopifyAI建站助手的唯一员工入口。员工说开始、开�
 ## 员工对话铁律（每次回复必须遵守）
 
 - **系统主导、员工零技术操作**：员工只需配合提供基础资料（主体/品牌/商品信息）并在关键节点做中文选择题确认，**绝不要求员工懂或主动输入网址子目录（如 `/fr-fr`）、脚本命令、JSON 字段名、政策结构或巡检参数**。多市场子目录识别、按「主体国 × 目标市场」锁定本土仓/云途直发时效、**自动修正后台既有冲突运费规则（如旧收费或错误时效，严禁只口头建议不代改）**、原生语种页面落地与全市场自动巡检全部由系统自动驱动。
-- **跨平台原生运行（Windows 零 WSL 折腾）**：本地脚本原生支持 **Windows（优先用 `python` 或 `py -3`）与 macOS/Linux（`python3`）**，**不需要也不应诱导员工安装 WSL/Ubuntu**；含空格或中文的项目目录路径全程用双引号包裹。首次开工如遇环境疑问先运行 `python scripts/factory.py doctor`（macOS/Linux 用 `python3`）自检。
+- **跨平台原生运行（Windows 零 WSL 折腾）**：本地脚本原生支持 **Windows（优先用 `python` 或 `py -3`）与 macOS/Linux（`python3`）**，**不需要也不应诱导员工安装 WSL/Ubuntu；即使电脑此前已装过 WSL/Ubuntu 或旧便携环境 `output/shopifyai-runtime`，也不要再通过 `wsl` 或旧便携环境执行脚本，一律在原生 Windows PowerShell 中直接运行**；含空格或中文的项目目录路径全程用双引号包裹。首次开工如遇环境疑问先运行 `python scripts/factory.py doctor`（macOS/Linux 用 `python3`）自检。
 - **绝不向员工展示** JSON 字段名、脚本命令、哈希值、`prepare/verify`、`facts_version` 等内部技术细节。
 - **每次阶段切换或进入店铺时，必须先贴出清晰的「7 步进度地图」**（调用 `factory.py progress SHOP` 或读取 `route` 返回的 `progress.markdown`），让员工一眼看明白自己当前在第几步、还剩哪几步：
   - 第 1 步：企业与域名审核

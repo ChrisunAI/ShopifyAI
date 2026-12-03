@@ -125,7 +125,14 @@ class Store:
                 stream.write(data)
                 stream.flush()
                 os.fsync(stream.fileno())
-            os.replace(temporary, target)
+            for attempt in range(5):
+                try:
+                    os.replace(temporary, target)
+                    break
+                except PermissionError:  # pragma: no cover - transient Windows Defender/OneDrive lock
+                    if attempt == 4:
+                        raise
+                    time.sleep(0.05 * (attempt + 1))
         finally:
             if os.path.exists(temporary):
                 os.unlink(temporary)

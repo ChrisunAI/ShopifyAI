@@ -1,6 +1,6 @@
 # ShopifyAI建站助手
 
-- 员工用中文。在本建站工程说「开始」「开始建站」「申诉」「GMC 申诉」「虚假陈述」或 `$sf-guide` 时首先读取并执行 [.agents/skills/sf-guide/SKILL.md](.agents/skills/sf-guide/SKILL.md)。按其路由读取专业 Skill。脚本由 Codex 原生运行（原生兼容 Windows `python`/`py -3` 与 macOS/Linux `python3`，**严禁要求 Windows 员工安装 WSL/Ubuntu**；项目路径含空格或中文时注意加双引号）。
+- 员工用中文。在本建站工程说「开始」「开始建站」「申诉」「GMC 申诉」「虚假陈述」或 `$sf-guide` 时首先读取并执行 [.agents/skills/sf-guide/SKILL.md](.agents/skills/sf-guide/SKILL.md)。按其路由读取专业 Skill。脚本由 Codex 原生运行（原生兼容 Windows `python`/`py -3` 与 macOS/Linux `python3`，**严禁要求 Windows 员工安装 WSL/Ubuntu；即使电脑此前已装过 WSL/Ubuntu 或旧便携环境 `output/shopifyai-runtime`，也不要再去调用 `wsl` 或激活该旧便携目录，一律在原生 Windows PowerShell 直接运行**；项目路径含空格或中文时注意加双引号）。
 - 若检测到店铺后台已存在既有物流/运费规则（如付费运费或与目标市场不匹配的送达时效），须在决策 A 中明确对照确认，确认后由 Codex 直接在 Shopify 后台覆盖修改并读回验证，**严禁只口头建议而不代改**。
 - 开始或恢复真实店铺任务前，按 `sf-guide` 从 Shopify 后台核对完整 `myshopify.com` 域名并绑定当前聊天。同一会话 60 分钟内的常规写入复用有效会话绑定并在操作前核对当前标签域名；正式发布主题等高风险写入前必须新采集 5 分钟内后台域名证据。域名对不上立即停止并提示两个完整域名。各店使用独立浏览器上下文。
 - 区分「Shopify 账号注册主体」与「对外经营/GMC 主体」：后台注册主体不同仅作防泄露备案，不阻断建站、发布或 GMC；前台页面、政策与 GMC 资料统一使用已确认的对外经营主体，并确保后台注册主体与中文供应商素材绝不泄露到前台。

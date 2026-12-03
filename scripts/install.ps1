@@ -5,6 +5,9 @@
     自动检查并补齐原生 Windows 所需的 Python 3.10+、Node.js、Playwright 与 Shopify CLI。
     若电脑已安装 Google Chrome 或 Microsoft Edge，将自动复用本机浏览器，免去下载 300MB Chromium。
 #>
+param(
+    [switch]$CleanLegacy
+)
 $ErrorActionPreference = "Stop"
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 $OutputEncoding = [System.Text.Encoding]::UTF8
@@ -15,6 +18,16 @@ Set-Location -LiteralPath $ProjectRoot
 Write-Host "=== ShopifyAI建站助手 — Windows 原生环境安装与自检 ===" -ForegroundColor Cyan
 Write-Host "项目目录: $ProjectRoot"
 
+$legacyRuntime = Join-Path $ProjectRoot "output\shopifyai-runtime"
+if (Test-Path -LiteralPath $legacyRuntime) {
+    if ($CleanLegacy) {
+        Write-Host "[清理] 正在移除旧版便携环境目录 output\shopifyai-runtime（不会触碰 stores-private）..." -ForegroundColor Yellow
+        Remove-Item -LiteralPath $legacyRuntime -Recurse -Force
+    } else {
+        Write-Host "[提示] 检测到旧版便携环境 output\shopifyai-runtime；V10.7+ 已完全原生支持 Windows，请勿再激活它（可加 -CleanLegacy 参数自动清理）。" -ForegroundColor Yellow
+    }
+}
+
 function Refresh-SessionPath {
     $machinePath = [System.Environment]::GetEnvironmentVariable("Path", "Machine")
     $userPath = [System.Environment]::GetEnvironmentVariable("Path", "User")
@@ -22,18 +35,21 @@ function Refresh-SessionPath {
 }
 
 function Find-Python {
-    foreach ($candidate in @("python", "python3", "py")) {
-        $cmd = Get-Command $candidate -ErrorAction SilentlyContinue
-        if (-not $cmd) { continue }
-        # Skip Microsoft Store stub
-        if ($cmd.Source -like "*WindowsApps*") { continue }
-        try {
-            $argsList = if ($candidate -eq "py") { @("-3", "-c", "import sys; print(f'{sys.version_info[0]}.{sys.version_info[1]}')") } else { @("-c", "import sys; print(f'{sys.version_info[0]}.{sys.version_info[1]}')") }
-            $ver = (& $cmd.Source @argsList 2>$null).Trim()
-            if ($ver -match "^(\d+)\.(\d+)$" -and ([int]$Matches[1] -gt 3 -or ([int]$Matches[1] -eq 3 -and [int]$Matches[2] -ge 10))) {
-                return @{ Cmd = $cmd.Source; IsPy = ($candidate -eq "py"); Version = $ver }
-            }
-        } catch {}
+    foreach ($candidate in @("python", "py", "python3")) {
+        $cmds = Get-Command $candidate -All -ErrorAction SilentlyContinue
+        foreach ($cmd in $cmds) {
+            if (-not $cmd -or -not $cmd.Source) { continue }
+            # Skip Microsoft Store stub, old portable runtime, and MSYS/Cygwin POSIX shims
+            if ($cmd.Source -like "*WindowsApps*" -or $cmd.Source -like "*shopifyai-runtime*" -or $cmd.Source -like "*msys*" -or $cmd.Source -like "*cygwin*") { continue }
+            try {
+                $probe = "import sys, msvcrt; print(f'{sys.version_info[0]}.{sys.version_info[1]}')"
+                $argsList = if ($candidate -eq "py") { @("-3", "-c", $probe) } else { @("-c", $probe) }
+                $ver = (& $cmd.Source @argsList 2>$null).Trim()
+                if ($ver -match "^(\d+)\.(\d+)$" -and ([int]$Matches[1] -gt 3 -or ([int]$Matches[1] -eq 3 -and [int]$Matches[2] -ge 10))) {
+                    return @{ Cmd = $cmd.Source; IsPy = ($candidate -eq "py"); Version = $ver }
+                }
+            } catch {}
+        }
     }
     return $null
 }
