@@ -1,8 +1,8 @@
 # Codex 操作接口
 
-在项目根目录运行 `python3 scripts/factory.py <命令>`。员工只用中文聊天。
+在项目根目录运行 `python3 scripts/factory.py <命令>`（Windows 原生运行用 `python scripts/factory.py <命令>` 或 `py -3 scripts/factory.py <命令>`，无需 WSL）。员工只用中文聊天。
 
-- `capabilities` 探测本地工具。浏览器必须真实打开目标页面、确认账号与域名。ImageGen 在实际出图后才记可用。文件和登录上下文只针对当前店铺。
+- `doctor` / `capabilities` 探测本地原生环境（版本号、Python 跨平台锁、Node、Playwright 与本机 Chrome/Edge 复用、Shopify CLI、全部 10 个 Skill 完整性）。浏览器必须真实打开目标页面、确认账号与域名。ImageGen 在实际出图后才记可用。文件和登录上下文只针对当前店铺。
 - `init SHOP PRIMARY live --shop-use new_store` 创建或打开新建店铺私有目录（推荐用于菜单 1 新建站，确认 A/B/C/D 后免除逐项全局影响文书打断）。对已公开发布的在营老店（菜单 3 整改）使用 `--shop-use existing`；授权测试店使用 `--shop-use trial`。演练限定 `test-*.myshopify.com` 与 `.example`。
 - `menu`、`list`、`progress SHOP`、`reset SHOP`。真实店铺先到授权后台核对完整 `myshopify.com` 域名和主域名。在该店目录保存实际观察对象 `{"shop_domain":"实际后台域名","checked_at":"含时区的实际读取时间","evidence":"evidence/本次核对记录.md"}`，调用 `bind SHOP admin-observation.json`。本次返回的 `id` 仅用于本聊天；新绑定使同店旧 ID 失效。
 - 使用 `route SHOP --menu 1 --binding-id ID`（新建站）或新聊天用 `route SHOP --menu 2 --command 继续 --binding-id ID`（续做任务）；`--menu 3` 检查整改现有站；`--menu 4` 生成或更新 GMC 资料；`--menu 5`（或 `--menu 申诉`）进入 GMC 拒审排查与申诉整改。每次开始、继续或进入已有站复查/交接/申诉，先做新的后台核对和绑定。恢复时读取该店事实和阶段，按返回的 `pending_actions` 逐个读回 Shopify 后台，然后接续 `next_action`。暂停前通过 `phase` 保存本阶段、已有证据、待复验动作和下一步，再用 `route SHOP --command 暂停 --binding-id ID`。仅查看进度或纯公开信息核验可保持只读。

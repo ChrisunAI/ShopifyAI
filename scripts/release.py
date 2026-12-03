@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 import queue
 import re
+import shutil
 import subprocess
 import tempfile
 from threading import Thread
@@ -13,14 +14,14 @@ from zipfile import ZIP_DEFLATED, ZipFile
 
 ROOT = Path(__file__).resolve().parents[1]
 PROJECT_NAME = "ShopifyAI建站助手"
-EXPECTED = {f"sf-{name}" for name in ("guide", "check", "setup", "brand", "goods", "design", "pages", "qa", "gmc")}
+EXPECTED = {f"sf-{name}" for name in ("guide", "check", "setup", "brand", "goods", "design", "pages", "qa", "gmc", "appeal")}
 
 
 def sources():
     for name in ("AGENTS.md", "README.md", "VERSION", ".gitignore"):
         yield ROOT / name
     for folder, extensions in {
-        ".agents/skills": {".md", ".yaml"}, "shared": {".py"}, "scripts": {".py", ".mjs"},
+        ".agents/skills": {".md", ".yaml"}, "shared": {".py"}, "scripts": {".py", ".mjs", ".ps1", ".sh"},
         "templates": {".liquid", ".css", ".json"}, "docs": {".md"}, "tests": {".py"},
     }.items():
         for item in sorted((ROOT / folder).rglob("*")):
@@ -38,9 +39,10 @@ def make_zip(version):
 
 
 def verify_cwd(cwd):
-    with subprocess.Popen(["codex", "app-server", "--stdio"], stdin=subprocess.PIPE,
+    codex_bin = shutil.which("codex") or "codex"
+    with subprocess.Popen([codex_bin, "app-server", "--stdio"], stdin=subprocess.PIPE,
                           stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-                          text=True, cwd=cwd) as server:
+                          text=True, encoding="utf-8", errors="replace", cwd=cwd) as server:
         inbox = queue.Queue()
 
         def read_responses():
@@ -71,7 +73,7 @@ def verify_cwd(cwd):
 
         try:
             request({"id": 1, "method": "initialize", "params": {"clientInfo": {
-                "name": "shopify-factory-install-check", "title": None, "version": "1.1.0"}, "capabilities": {"experimentalApi": False}}})
+                "name": "shopify-factory-install-check", "title": None, "version": (ROOT / "VERSION").read_text(encoding="utf-8").strip()}, "capabilities": {"experimentalApi": False}}})
             request({"method": "initialized"})
             response = request({"id": 2, "method": "skills/list", "params": {"cwds": [str(cwd)], "forceReload": True}})
             skills = {skill["name"]: skill for entry in response["data"] for skill in entry["skills"]
@@ -93,7 +95,7 @@ def main():
     flag = argparse.ArgumentParser()
     flag.add_argument("--verify-codex", action="store_true")
     config = flag.parse_args()
-    version = (ROOT / "VERSION").read_text().strip()
+    version = (ROOT / "VERSION").read_text(encoding="utf-8").strip()
     if not re.fullmatch(r"\d+\.\d+\.\d+", version):
         raise ValueError("VERSION 应是 x.y.z")
     archive = make_zip(version)
@@ -103,8 +105,14 @@ def main():
         installed = Path(temp) / PROJECT_NAME
         discovered = {item.parent.name for item in (installed / ".agents/skills").glob("*/SKILL.md")}
         if discovered != EXPECTED or (installed / "stores-private").exists():
-            raise ValueError("版本包中的 Skill 或私有目录异常")
-        result = subprocess.check_output([os.sys.executable, "scripts/factory.py", "menu"], cwd=installed, text=True)
+            raise ValueError(f"版本包中的 Skill 或私有目录异常：{sorted(discovered)}")
+        result = subprocess.check_output(
+            [os.sys.executable, "scripts/factory.py", "menu"],
+            cwd=installed,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+        )
         print(result.strip())
         if config.verify_codex:
             print("Codex 实际发现：", ", ".join(verify_cwd(installed)))

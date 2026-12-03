@@ -5,13 +5,35 @@ import path from 'node:path';
 
 const viewports = [[1440, 1000], [768, 1024], [390, 844]];
 
+function moduleSpecifier(entry) {
+  if (!entry) return 'playwright';
+  return /^file:\/\//i.test(entry) ? entry : pathToFileURL(path.resolve(entry)).href;
+}
+
 export async function chromium(dnsPin) {
   const module = process.env.FACTORY_PLAYWRIGHT;
-  const playwright = await import(module ? pathToFileURL(module).href : 'playwright');
+  const playwright = await import(moduleSpecifier(module));
   const args = dnsPin && !dnsPin.viaProxy
     ? [`--host-resolver-rules=MAP ${dnsPin.hostname} ${dnsPin.address}, MAP * ~NOTFOUND`, '--no-proxy-server']
     : [];
-  return playwright.chromium.launch({ channel: process.env.FACTORY_CHROME_CHANNEL || undefined, args });
+  const explicitChannel = (process.env.FACTORY_CHROME_CHANNEL || '').trim();
+  if (explicitChannel) {
+    return playwright.chromium.launch({ channel: explicitChannel, args });
+  }
+  try {
+    return await playwright.chromium.launch({ args });
+  } catch (primaryErr) {
+    // On Windows/macOS where bundled Playwright Chromium wasn't downloaded,
+    // automatically reuse locally installed Google Chrome or Microsoft Edge.
+    for (const fallbackChannel of ['chrome', 'msedge']) {
+      try {
+        return await playwright.chromium.launch({ channel: fallbackChannel, args });
+      } catch {
+        // Try next available system browser channel.
+      }
+    }
+    throw primaryErr;
+  }
 }
 
 export function isFakeIpProxyAddress(address) {
@@ -1377,7 +1399,15 @@ export async function auditStorefront(browser, baseUrl, output, { pages = DEFAUL
   }
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+function isMainEntry() {
+  if (!process.argv[1]) return false;
+  const resolved = pathToFileURL(path.resolve(process.argv[1])).href;
+  return process.platform === 'win32'
+    ? import.meta.url.toLowerCase() === resolved.toLowerCase()
+    : import.meta.url === resolved;
+}
+
+if (isMainEntry()) {
   const argv = process.argv.slice(2);
   const [command, url, output] = argv;
   if (!['reference', 'audit'].includes(command) || !url || !output) {

@@ -16,24 +16,7 @@ BROWSER_MJS = ROOT / "scripts/browser.mjs"
 
 
 def find_playwright_entry():
-    candidates = []
-    if os.environ.get("FACTORY_PLAYWRIGHT") and Path(os.environ["FACTORY_PLAYWRIGHT"]).exists():
-        candidates.append(os.environ["FACTORY_PLAYWRIGHT"])
-    local = ROOT / "node_modules/playwright/index.mjs"
-    if local.exists():
-        candidates.append(str(local))
-    npx_dir = Path.home() / ".npm/_npx"
-    if npx_dir.exists():
-        candidates.extend(str(m) for m in sorted(npx_dir.glob("*/node_modules/playwright/index.mjs")))
-    for candidate in candidates:
-        probe = (
-            f"import fs from 'node:fs'; const pw = await import({json.dumps(Path(candidate).as_uri())});"
-            "const exe = pw.chromium.executablePath(); process.exit(exe && fs.existsSync(exe) ? 0 : 2);"
-        )
-        res = subprocess.run(["node", "--input-type=module", "-e", probe], capture_output=True)
-        if res.returncode == 0:
-            return candidate
-    return ""
+    return audit.find_playwright_entry()
 
 
 def _html_doc(*, lang, title, h1, body_html, header_links, footer_links, extra_head="", body_bg="#FFFFFF"):
@@ -474,7 +457,14 @@ assert.equal(wrongDomain.market_verified, false);
 assert.equal(wrongDomain.verification_status, 'unverified');
 console.log('HELPERS_OK');
 """
-        proc = subprocess.run(["node", "--input-type=module", "-e", script], capture_output=True, text=True, check=True)
+        proc = subprocess.run(
+            ["node", "--input-type=module", "-e", script],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            check=True,
+        )
         self.assertIn("HELPERS_OK", proc.stdout)
 
     def _run_browser_audit(self, url, out_dir, entity_name="Maison Lumiere SAS"):
@@ -506,6 +496,8 @@ try {{
             env=env,
             capture_output=True,
             text=True,
+            encoding="utf-8",
+            errors="replace",
         )
         self.assertEqual(proc.returncode, 0, msg=f"browser.mjs failed:\nSTDOUT:\n{proc.stdout}\nSTDERR:\n{proc.stderr}")
         return (

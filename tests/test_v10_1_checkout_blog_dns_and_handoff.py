@@ -77,7 +77,14 @@ try {{
 
 console.log(JSON.stringify(out));
 """
-        proc = subprocess.run(["node", "--input-type=module", "-e", script], capture_output=True, text=True, check=True)
+        proc = subprocess.run(
+            ["node", "--input-type=module", "-e", script],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            check=True,
+        )
         data = json.loads(proc.stdout.strip())
         self.assertTrue(data["fakeIpDetected"])
         self.assertEqual(data["direct"], {"hostname": "dozeveil.com", "address": "23.227.38.65", "viaProxy": False})

@@ -9,6 +9,8 @@ from scripts import check_dawn, demo
 from shared import design, goods
 from test_v3_brand_upgrade import make_dawn_base
 
+ROOT = Path(__file__).resolve().parents[1]
+
 
 class V5MultiCategoryFlagshipTest(unittest.TestCase):
     def setUp(self):
@@ -54,8 +56,8 @@ class V5MultiCategoryFlagshipTest(unittest.TestCase):
 
         # Verify factory.py category-profile CLI works end-to-end
         proc = subprocess.run(
-            [sys.executable, "scripts/factory.py", "category-profile", "electronics"],
-            capture_output=True, text=True, check=True,
+            [sys.executable, str(ROOT / "scripts/factory.py"), "category-profile", "electronics"],
+            capture_output=True, text=True, encoding="utf-8", errors="replace", check=True,
         )
         cli_data = json.loads(proc.stdout)
         self.assertEqual(cli_data["category"], "electronics")

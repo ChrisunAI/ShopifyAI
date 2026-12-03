@@ -2,11 +2,60 @@ import json
 import os
 import re
 import tempfile
+import time
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import urlsplit
-import fcntl
+
+try:
+    import fcntl
+except ImportError:  # pragma: no cover - Windows native Python
+    fcntl = None
+
+try:
+    import msvcrt
+except ImportError:
+    msvcrt = None
+
+
+LOCK_BACKEND = "fcntl" if fcntl is not None else ("msvcrt" if msvcrt is not None else "none")
+
+
+@contextmanager
+def _exclusive_file_lock(lock_file):
+    """Cross-platform exclusive file lock (POSIX fcntl / native Windows msvcrt)."""
+    if fcntl is not None:
+        fcntl.flock(lock_file, fcntl.LOCK_EX)
+        try:
+            yield
+        finally:
+            fcntl.flock(lock_file, fcntl.LOCK_UN)
+    elif msvcrt is not None:  # pragma: no cover - Windows native Python
+        lock_file.seek(0, os.SEEK_END)
+        if lock_file.tell() == 0:
+            lock_file.write("\0")
+            lock_file.flush()
+        deadline = time.monotonic() + 30.0
+        while True:
+            try:
+                lock_file.seek(0)
+                msvcrt.locking(lock_file.fileno(), msvcrt.LK_NBLCK, 1)
+                break
+            except OSError:
+                if time.monotonic() >= deadline:
+                    raise TimeoutError("等待店铺文件锁超时，请稍后重试")
+                time.sleep(0.05)
+        try:
+            yield
+        finally:
+            try:
+                lock_file.seek(0)
+                msvcrt.locking(lock_file.fileno(), msvcrt.LK_UNLCK, 1)
+            except OSError:
+                pass
+    else:
+        yield
 
 SHOP_DOMAIN = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.myshopify\.com\Z")
 HOST = re.compile(r"(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]*\Z")
@@ -88,9 +137,9 @@ class Store:
     def locked(self):
         self.root.mkdir(parents=True, exist_ok=True, mode=0o700)
         self.path.mkdir(exist_ok=True, mode=0o700)
-        with os.fdopen(os.open(self.file(".lock"), os.O_CREAT | os.O_RDWR, 0o600), "r+") as lock:
-            fcntl.flock(lock, fcntl.LOCK_EX)
-            yield
+        with os.fdopen(os.open(self.file(".lock"), os.O_CREAT | os.O_RDWR, 0o600), "r+", encoding="utf-8") as lock:
+            with _exclusive_file_lock(lock):
+                yield
 
     def evidence(self, name):
         item = self.file(name)

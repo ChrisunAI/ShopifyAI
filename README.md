@@ -2,11 +2,16 @@
 
 适合已经注册 Shopify 店铺、绑定域名并上传真实商品的员工。打开 Codex 后全程中文使用。
 
-## 员工安装与开始
+## 员工安装与开始（原生支持 Windows 与 macOS，无需 WSL / 无需重启电脑）
 
-1. 解压团队提供的 `ShopifyAI建站助手-v1.1.1.zip`，保留隐藏的 `.agents` 文件夹。已有团队私有仓库访问权限的员工也可以运行 `git clone https://github.com/ChrisunAI/ShopifyAI.git ShopifyAI建站助手`。
-2. 用 Codex 打开整个 **ShopifyAI建站助手** 文件夹。输入 **开始** 或 **开始建站**，或从技能选择器选「ShopifyAI建站助手」 / 输入 `$sf-guide`。
-3. 回复数字或选项名称。选择新店时，按提示在独立的授权浏览器会话登录对应店铺；准备企业登记资料、客服电话及邮箱，绑定域名、开通支付并提前上传本店商品和原图（已上架商品图内置默认合法使用/自拍授权，无需额外提交版权证明）；核对实际发货、退货信息。平时可说「查看进度」「继续」「暂停」「返回」，也可说「法国订单实际从中国发货」或「第 4 件商品主图改回原图」。
+1. **获取最新版本（推荐直接解压团队安装包，避免 GitHub 断连）**：
+   - 解压团队提供的 `ShopifyAI建站助手-v10.7.0.zip`，保留隐藏的 `.agents` 文件夹（支持含空格或中文的文件夹路径）；
+   - 已有仓库访问权限的员工也可以运行 `git clone https://github.com/ChrisunAI/ShopifyAI.git ShopifyAI建站助手`。
+2. **一键环境自检与补齐（首次安装仅需 1 分钟，无需安装 WSL/Ubuntu）**：
+   - **Windows 员工**：在项目文件夹内打开 PowerShell 运行 `powershell -ExecutionPolicy Bypass -File .\scripts\install.ps1`（或在 Codex 打开该文件夹后直接发送：`请运行 scripts/install.ps1 检查补齐本地原生 Windows 运行环境并执行 doctor 验证，不要安装 WSL`）。脚本会自动复用本机已有的 Google Chrome / Edge，免去下载 300MB Chromium。
+   - **macOS / Linux 员工**：运行 `bash scripts/install.sh`（或 `python3 scripts/factory.py doctor`）。
+3. **开始建站**：用 Codex 打开整个 **ShopifyAI建站助手** 文件夹，输入 **开始** 或 **开始建站**，或从技能选择器选「ShopifyAI建站助手」 / 输入 `$sf-guide`。
+4. 回复数字或选项名称。选择新店时，按提示在独立的授权浏览器会话登录对应店铺；准备企业登记资料、客服电话及邮箱，绑定域名、开通支付并提前上传本店商品和原图（已上架商品图内置默认合法使用/自拍授权，无需额外提交版权证明）；核对实际发货、退货信息（若店铺后台已存在旧运费规则或错误时效，确认后由助手自动覆盖纠偏，无需手动修改）。平时可说「查看进度」「继续」「暂停」「返回」，也可说「法国订单实际从中国发货」或「第 4 件商品主图改回原图」。
 
 | 输入 | 工作 |
 | --- | --- |
@@ -28,6 +33,6 @@
 
 - 使用团队指定的版本包。下载新版本到新目录，由管理员把本机同名 `stores-private` 目录连同证据完整迁移。关闭旧工作区，打开新目录，再选「2」。切换前先备份私有目录，保留旧版用于回退。
 - 菜单未出现时重新打开项目根目录，检查是否包含 `.agents/skills/sf-guide/SKILL.md`，或直接输入「读取当前项目里的建站助手，然后开始建站」。浏览器掉线时在 Codex 打开的授权浏览器重新登录并核对域名。
-- Codex 会检查是否可实际打开浏览器、使用 ImageGen 和读写本地文件。辅助脚本用 Python 3.10+（macOS 或 Linux；Windows 建议让管理员准备 WSL 工作区）。主题代码工具由 Codex 操作。店铺不可达时先保留进度，可继续做与权限无关的草稿。
+- Codex 会检查是否可实际打开浏览器、使用 ImageGen 和读写本地文件。辅助脚本原生支持 **Windows（Python 3.10+，无需 WSL / 无需重启）** 与 macOS / Linux，可执行 `python scripts/factory.py doctor`（macOS/Linux 用 `python3`）一键核查环境与版本号。主题代码工具由 Codex 操作。店铺不可达时先保留进度，可继续做与权限无关的草稿。
 - 卸载时关闭 Codex 工作区并移走项目目录。需要留存业务记录时先在本机归档 `stores-private`。没有用户级安装步骤。
 - 私有仓库的访问权限由管理员分配。首店准备与流程复审见 [质量复审](docs/QUALITY-AUDIT.md)。

@@ -1,15 +1,25 @@
 #!/usr/bin/env python3
 import argparse
 import json
+import platform
 import shutil
 import subprocess
 import sys
 from pathlib import Path
 
+for _stream in (sys.stdout, sys.stderr):
+    if hasattr(_stream, "reconfigure"):
+        try:
+            _stream.reconfigure(encoding="utf-8", errors="replace")
+        except (OSError, ValueError):
+            pass
+
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from shared import actions, appeal, audit, blog, delivery, design, facts, goods, pages, qa, rules, state
-from shared.storage import Store, dump, now, read_json
+from shared.storage import LOCK_BACKEND, Store, dump, now, read_json
+
+EXPECTED_SKILLS = tuple(f"sf-{name}" for name in ("guide", "check", "setup", "brand", "goods", "design", "pages", "qa", "gmc", "appeal"))
 
 PRIVATE = ROOT / "stores-private"
 MENU = """欢迎使用 ShopifyAI建站助手。
@@ -25,7 +35,7 @@ def parser():
     top = argparse.ArgumentParser(description="ShopifyAI建站助手的本地工具，由 Codex 操作。")
     sub = top.add_subparsers(dest="job", required=True)
     definitions = {
-        "menu": [], "list": [], "capabilities": [],
+        "menu": [], "list": [], "capabilities": [], "doctor": [],
         "init": ["shop", "primary", "mode"], "bind": ["shop", "input"], "sync": ["shop", "input"],
         "progress": ["shop"], "reset": ["shop"],
         "route": ["shop"], "facts": ["shop"], "update-facts": ["shop", "input", "revision"],
@@ -90,18 +100,84 @@ def parser():
     return top
 
 
+def _read_version():
+    vfile = ROOT / "VERSION"
+    return vfile.read_text(encoding="utf-8").strip() if vfile.is_file() else "unknown"
+
+
+def _tool_version(binary, args=("--version",), timeout=10):
+    path = shutil.which(binary)
+    info = {"found": bool(path), "verified": False, "path": path or "", "version": ""}
+    if not path:
+        return info
+    try:
+        result = subprocess.run(
+            [path, *args],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=timeout,
+        )
+        lines = [line.strip() for line in (result.stdout or result.stderr or "").splitlines() if line.strip()]
+        info.update(verified=result.returncode == 0, version=lines[0] if lines else "")
+    except (OSError, subprocess.TimeoutExpired):
+        pass
+    return info
+
+
 def capabilities():
-    cli = shutil.which("shopify")
-    shopify = {"found": bool(cli), "verified": False}
-    if cli:
-        try:
-            result = subprocess.run([cli, "version"], capture_output=True, text=True, timeout=10)
-            shopify.update(verified=result.returncode == 0, version=result.stdout.splitlines()[0] if result.stdout else "")
-        except (OSError, subprocess.TimeoutExpired):
-            pass
-    return dict(root=str(ROOT), python=sys.version.split()[0], shopify_cli=shopify, git=bool(shutil.which("git")),
-                node=bool(shutil.which("node")), browser="由 Codex 实际打开网页并验证授权会话",
-                imagegen="由 Codex 实际生成店铺品牌样品，并保留成功文件", checked_at=now())
+    shopify = _tool_version("shopify", ("version",))
+    node = _tool_version("node", ("-v",))
+    pw_entry = audit.find_playwright_entry()
+    chrome_channel = audit.detect_system_browser_channel()
+    return dict(
+        version=_read_version(),
+        root=str(ROOT),
+        os=platform.system(),
+        python=sys.version.split()[0],
+        lock_backend=LOCK_BACKEND,
+        shopify_cli={"found": shopify["found"], "verified": shopify["verified"], "version": shopify["version"]},
+        git=bool(shutil.which("git")),
+        node=node["found"],
+        node_version=node["version"],
+        playwright={"ready": bool(pw_entry), "entry": pw_entry, "system_browser_channel": chrome_channel},
+        browser="由 Codex 实际打开网页并验证授权会话",
+        imagegen="由 Codex 实际生成店铺品牌样品，并保留成功文件",
+        checked_at=now(),
+    )
+
+
+def doctor():
+    caps = capabilities()
+    discovered = sorted(item.parent.name for item in (ROOT / ".agents/skills").glob("*/SKILL.md"))
+    missing_skills = sorted(set(EXPECTED_SKILLS) - set(discovered))
+    issues = []
+    if sys.version_info < (3, 10):
+        issues.append(f"Python 版本过低（当前 {caps['python']}），需 3.10+")
+    if not caps["node"]:
+        issues.append("未检测到 Node.js，请安装 Node.js 20 LTS 或运行 scripts/install.ps1（Windows）")
+    if not caps["playwright"]["ready"]:
+        issues.append("未检测到 Playwright 或可用浏览器，请运行 npm install playwright（可自动复用本机 Chrome/Edge，无需额外安装 WSL）")
+    if not caps["shopify_cli"]["found"]:
+        issues.append("未检测到 Shopify CLI，请运行 npm install -g @shopify/cli")
+    if missing_skills:
+        issues.append("工程 Skill 目录不完整，缺少：" + ", ".join(missing_skills))
+    return dict(
+        ready=not issues,
+        version=caps["version"],
+        os=caps["os"],
+        native_windows_supported=True,
+        wsl_required=False,
+        python=caps["python"],
+        lock_backend=caps["lock_backend"],
+        node=caps["node_version"] or ("installed" if caps["node"] else "missing"),
+        playwright=caps["playwright"],
+        shopify_cli=caps["shopify_cli"],
+        skills=dict(expected=len(EXPECTED_SKILLS), discovered=len(discovered), missing=missing_skills),
+        issues=issues,
+        checked_at=caps["checked_at"],
+    )
 
 
 def run(args):
@@ -123,6 +199,8 @@ def run(args):
         return rows
     if args.job == "capabilities":
         return capabilities()
+    if args.job == "doctor":
+        return doctor()
     if args.job == "domain":
         return rules.domain_probe(args.hostname)
     if args.job == "propose-shipping":

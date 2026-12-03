@@ -8,7 +8,9 @@ or technical CLI flags.
 import json
 import os
 import re
+import shutil
 import subprocess
+import sys
 from pathlib import Path
 from urllib.parse import urlparse
 
@@ -78,26 +80,134 @@ def _auto_forbidden_terms(store, entity_name, extra_terms=None):
     return unique
 
 
-def find_playwright_entry():
+def detect_system_browser_channel():
+    """Detect locally installed Google Chrome or Microsoft Edge for Playwright channel fallback."""
+    explicit = os.environ.get("FACTORY_CHROME_CHANNEL", "").strip()
+    if explicit:
+        return explicit
+    if sys.platform == "win32":
+        program_files = [
+            os.environ.get("PROGRAMFILES", r"C:\Program Files"),
+            os.environ.get("PROGRAMFILES(X86)", r"C:\Program Files (x86)"),
+            os.environ.get("LOCALAPPDATA", ""),
+        ]
+        for base in program_files:
+            if base and (Path(base) / "Google/Chrome/Application/chrome.exe").is_file():
+                return "chrome"
+        for base in program_files:
+            if base and (Path(base) / "Microsoft/Edge/Application/msedge.exe").is_file():
+                return "msedge"
+    elif sys.platform == "darwin":
+        if Path("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome").is_file():
+            return "chrome"
+        if Path("/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge").is_file():
+            return "msedge"
+    else:
+        for cmd in ("google-chrome", "google-chrome-stable"):
+            if shutil.which(cmd):
+                return "chrome"
+        for cmd in ("microsoft-edge", "microsoft-edge-stable"):
+            if shutil.which(cmd):
+                return "msedge"
+    return ""
+
+
+def _playwright_candidates():
     candidates = []
+    seen = set()
+
+    def add(path_like):
+        if not path_like:
+            return
+        p = Path(path_like)
+        if p.is_file():
+            key = str(p.resolve())
+            if key not in seen:
+                seen.add(key)
+                candidates.append(key)
+
     env_pw = os.environ.get("FACTORY_PLAYWRIGHT", "").strip()
-    if env_pw and Path(env_pw).exists():
-        candidates.append(env_pw)
-    local = ROOT / "node_modules/playwright/index.mjs"
-    if local.exists():
-        candidates.append(str(local))
-    npx_dir = Path.home() / ".npm/_npx"
-    if npx_dir.exists():
-        candidates.extend(str(m) for m in sorted(npx_dir.glob("*/node_modules/playwright/index.mjs")))
-    for candidate in candidates:
+    if env_pw:
+        add(env_pw)
+
+    for pkg in ("playwright", "playwright-core"):
+        add(ROOT / "node_modules" / pkg / "index.mjs")
+
+    for raw_dir in os.environ.get("NODE_PATH", "").split(os.pathsep):
+        raw_dir = raw_dir.strip()
+        if raw_dir:
+            for pkg in ("playwright", "playwright-core"):
+                add(Path(raw_dir) / pkg / "index.mjs")
+
+    search_roots = [
+        Path.home() / ".npm/_npx",
+        Path.home() / "AppData/Local/npm-cache/_npx",
+    ]
+    local_app_data = os.environ.get("LOCALAPPDATA", "").strip()
+    if local_app_data:
+        search_roots.append(Path(local_app_data) / "npm-cache/_npx")
+    for npx_dir in search_roots:
+        if npx_dir.is_dir():
+            for pkg in ("playwright", "playwright-core"):
+                for match in sorted(npx_dir.glob(f"*/node_modules/{pkg}/index.mjs")):
+                    add(match)
+
+    app_data = os.environ.get("APPDATA", "").strip()
+    if app_data:
+        for pkg in ("playwright", "playwright-core"):
+            add(Path(app_data) / "npm/node_modules" / pkg / "index.mjs")
+
+    npm_bin = shutil.which("npm")
+    if npm_bin:
+        try:
+            res = subprocess.run(
+                [npm_bin, "root", "-g"],
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=8,
+            )
+            if res.returncode == 0:
+                groot = res.stdout.strip()
+                if groot:
+                    for pkg in ("playwright", "playwright-core"):
+                        add(Path(groot) / pkg / "index.mjs")
+        except (OSError, subprocess.TimeoutExpired):
+            pass
+
+    return candidates
+
+
+def find_playwright_entry():
+    node_bin = shutil.which("node")
+    if not node_bin:
+        return ""
+    system_channel = detect_system_browser_channel()
+    fallback_candidate = ""
+    for candidate in _playwright_candidates():
         probe = (
             f"import fs from 'node:fs'; const pw = await import({json.dumps(Path(candidate).as_uri())});"
-            "const exe = pw.chromium.executablePath(); process.exit(exe && fs.existsSync(exe) ? 0 : 2);"
+            "if (!pw.chromium) process.exit(3);"
+            "let exe = ''; try { exe = pw.chromium.executablePath() || ''; } catch {}"
+            "process.exit(exe && fs.existsSync(exe) ? 0 : 2);"
         )
-        res = subprocess.run(["node", "--input-type=module", "-e", probe], capture_output=True)
+        try:
+            res = subprocess.run(
+                [node_bin, "--input-type=module", "-e", probe],
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=15,
+            )
+        except (OSError, subprocess.TimeoutExpired):
+            continue
         if res.returncode == 0:
             return candidate
-    return ""
+        if res.returncode == 2 and system_channel and not fallback_candidate:
+            fallback_candidate = candidate
+    return fallback_candidate
 
 
 def build_audit_plan(
@@ -291,13 +401,25 @@ def run_store_audit(
                 "} finally { await browser.close(); }"
             )
             proc = subprocess.run(
-                ["node", "--input-type=module", "-e", runner],
+                [shutil.which("node") or "node", "--input-type=module", "-e", runner],
                 env=env,
                 capture_output=True,
                 text=True,
+                encoding="utf-8",
+                errors="replace",
             )
         else:
-            proc = subprocess.run(target["command"], env=env, capture_output=True, text=True)
+            cmd = list(target["command"])
+            if cmd and cmd[0] == "node":
+                cmd[0] = shutil.which("node") or "node"
+            proc = subprocess.run(
+                cmd,
+                env=env,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+            )
 
         if proc.returncode != 0:
             raise RuntimeError(

@@ -472,7 +472,15 @@ class V104BlogQualityAndWorkflowPolishTest(unittest.TestCase):
                         "} finally { await browser.close(); }"
                     )
                     env = dict(os.environ, FACTORY_PLAYWRIGHT=pw_entry)
-                    proc = subprocess.run(["node", "--input-type=module", "-e", script], env=env, capture_output=True, text=True, check=True)
+                    proc = subprocess.run(
+                        ["node", "--input-type=module", "-e", script],
+                        env=env,
+                        capture_output=True,
+                        text=True,
+                        encoding="utf-8",
+                        errors="replace",
+                        check=True,
+                    )
                     return json.loads(proc.stdout)
                 finally:
                     srv.shutdown()

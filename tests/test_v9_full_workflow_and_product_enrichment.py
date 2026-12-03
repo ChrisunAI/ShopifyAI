@@ -178,7 +178,7 @@ class V9FullWorkflowAndProductEnrichmentTest(unittest.TestCase):
                 sys.executable, str(ROOT / "scripts/factory.py"), "product-attrs", "window-coverings",
                 "--title", 'Blackout Curtain 50" x 78"', "--brand", "Dozeveil", "--market", "US", "--sequence", "2",
             ],
-            capture_output=True, text=True, check=True,
+            capture_output=True, text=True, encoding="utf-8", errors="replace", check=True,
         )
         data = json.loads(proc.stdout)
         self.assertEqual(data["vendor"], "Dozeveil")

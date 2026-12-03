@@ -28,10 +28,11 @@ SUPPORT_WARNING = ("snippets/sf-product-support.liquid", "OrphanedSnippet", "war
 
 
 def diagnostics(root):
-    result = subprocess.run(["shopify", "theme", "check", "--no-color", "--path", str(root), "--output", "json"],
-                            capture_output=True, text=True, check=False, timeout=90)
+    shopify_bin = shutil.which("shopify") or "shopify"
+    result = subprocess.run([shopify_bin, "theme", "check", "--no-color", "--path", str(root), "--output", "json"],
+                            capture_output=True, text=True, encoding="utf-8", errors="replace", check=False, timeout=90)
     files = json.loads(result.stdout)
-    return Counter((str(Path(entry["path"]).relative_to(root)), problem["check"], problem["severity"], problem["message"])
+    return Counter((Path(entry["path"]).relative_to(root).as_posix(), problem["check"], problem["severity"], problem["message"])
                    for entry in files for problem in entry["offenses"])
 
 
@@ -107,12 +108,13 @@ def main():
                 explained.append(dict(path=SUPPORT_WARNING[0], check=SUPPORT_WARNING[1]))
             if added:
                 raise ValueError(f"补丁新增 Theme Check 诊断：{added}")
-            index = json.loads((draft / "templates/index.json").read_text())
+            index = json.loads((draft / "templates/index.json").read_text(encoding="utf-8"))
             assert all((draft / "sections" / (section["type"] + ".liquid")).is_file()
                        for section in index["sections"].values())
             destination = args.output.resolve() / market
             destination.mkdir(parents=True, exist_ok=True)
-            subprocess.run(["shopify", "theme", "package", "--path", str(draft), "--no-color"], cwd=destination,
+            shopify_bin = shutil.which("shopify") or "shopify"
+            subprocess.run([shopify_bin, "theme", "package", "--path", str(draft), "--no-color"], cwd=destination,
                            check=True, timeout=45, stdout=subprocess.DEVNULL)
             built_archive, = draft.glob("*.zip")
             archive = destination / built_archive.name
