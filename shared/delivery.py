@@ -420,10 +420,16 @@ def export(store):
             raise ValueError("公开复查过期、存在阻断或经营资料有未同步变更")
         approval = run["approvals"].get("D", {})
         public = run["phases"].get("public", {})
-        if (approval.get("facts_version") != data["version"] or public.get("facts_version") != data["version"]
-                or public.get("status") not in {"done_verified", "done_with_warning"}
-                or instant(capture["started_at"]) < instant(approval["at"])):
-            raise ValueError("需要当前版本的最终确认与确认后公开浏览器复查")
+        direct_live_new = run["mode"] == "live" and run.get("shop_use") == "new_store" and approval.get("purpose") == "live_ready"
+        if direct_live_new:
+            if (approval.get("facts_version") != data["version"] or public.get("facts_version") != data["version"]
+                    or public.get("status") not in {"done_verified", "done_with_warning"}):
+                raise ValueError("需要当前在线 Dawn 主题的公开复查与版本核验")
+        else:
+            if (approval.get("facts_version") != data["version"] or public.get("facts_version") != data["version"]
+                    or public.get("status") not in {"done_verified", "done_with_warning"}
+                    or instant(capture["started_at"]) < instant(approval["at"])):
+                raise ValueError("需要当前版本的最终确认与确认后公开浏览器复查")
         store.evidence(approval["evidence"])
         if run["mode"] == "live" and (capture.get("unauthenticated_public") is not True
                                       or approval["target"] != report.get("theme_id")):

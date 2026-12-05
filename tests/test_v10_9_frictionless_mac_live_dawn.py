@@ -1,0 +1,235 @@
+import json
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from zipfile import ZipFile
+
+from scripts import demo, release
+from shared import actions, approvals, audit, delivery, facts, qa, rules, state
+from shared.storage import now
+
+try:
+    from tests.approval_fixture import install_design
+    from tests.test_media_quality import write_png
+except ImportError:
+    from approval_fixture import install_design
+    from test_media_quality import write_png
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+class V109FrictionlessMacLiveDawnTest(unittest.TestCase):
+    def _make_new_live_store(self, tmp):
+        store = demo.make_shop(Path(tmp), "US")
+        demo.install_facts(store, "US")
+        run = store.read("run-state.json")
+        run["mode"] = "live"
+        run["shop_use"] = "new_store"
+        store.write("run-state.json", run)
+        proof = "evidence/proof.txt"
+        store.text(proof, "verified evidence")
+        binding = state.bind(store, {
+            "shop_domain": store.shop,
+            "checked_at": now(),
+            "evidence": proof,
+        })
+        return store, proof, binding["id"]
+
+    def test_step1_unknown_registry_due_to_captcha_never_blocks_workflow(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            store, _, _ = self._make_new_live_store(tmp)
+            values = facts.confirmed(store.read("store-facts.json"))
+            run = store.read("run-state.json")
+            # Simulate US Secretary of State portal behind Cloudflare/CAPTCHA: registry=unknown, domain=verified
+            store.write("research-report.json", {
+                "result": "review",
+                "identity": {
+                    "primary_domain": run["primary_domain"],
+                    "legal_name": values["company.legal_name"],
+                    # Intentionally no registration_id scraped from CAPTCHA-gated registry
+                },
+                "findings": [
+                    {"scope": "registry", "result": "unknown"},
+                    {"scope": "domain", "result": "verified"},
+                ],
+            })
+            # Must NOT block release/QA/GMC
+            rules.require_identity_clear(store)
+
+            # Explicit stop still blocks
+            store.write("research-report.json", {
+                "result": "stop",
+                "identity": {
+                    "primary_domain": run["primary_domain"],
+                    "legal_name": values["company.legal_name"],
+                },
+                "findings": [
+                    {"scope": "registry", "result": "stop"},
+                ],
+            })
+            with self.assertRaisesRegex(ValueError, "阻断"):
+                rules.require_identity_clear(store)
+
+    def test_new_store_direct_live_dawn_allows_live_edits_retina_2x_and_direct_gmc_export(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            store, proof, binding_id = self._make_new_live_store(tmp)
+            values = facts.confirmed(store.read("store-facts.json"))
+            run = store.read("run-state.json")
+            store.write("research-report.json", {
+                "result": "pass",
+                "identity": {
+                    "primary_domain": run["primary_domain"],
+                    "legal_name": values["company.legal_name"],
+                },
+                "findings": [
+                    {"scope": "registry", "result": "unknown"},
+                    {"scope": "domain", "result": "verified"},
+                ],
+            })
+
+            # 1. Direct live Dawn editing (role="main") is allowed on new_store without draft duplication
+            act = actions.prepare(
+                store, "theme_live", "live-dawn-999",
+                {"role": "main", "section": "before"},
+                {"role": "main", "section": "after"},
+                "Shopify 在线 Dawn 主题", proof, binding_id=binding_id,
+            )
+            self.assertEqual(act["status"], "prepared")
+            actions.verify(store, act["id"], {"role": "main", "section": "after"}, proof, now(), binding_id=binding_id)
+
+            # 2. Design selection with role="main" AND macOS Retina 2x screenshots (2880px / 780px) passes!
+            store.write("design/proposals.json", {"shop_domain": store.shop, "proposals": ["B1", "B2"]})
+            install_design(store, proof, "live-dawn-999", "live-snap-1")
+            sel = store.read("design/selection.json")
+            sel["role"] = "main"
+            write_png(store.file("evidence/home-2880.png"), width=2880, height=1600, color=(20, 40, 60))
+            write_png(store.file("evidence/home-780.png"), width=780, height=1200, color=(30, 50, 70))
+            write_png(store.file("evidence/product-2880.png"), width=2880, height=1400, color=(40, 60, 80))
+            write_png(store.file("evidence/product-780.png"), width=780, height=1100, color=(50, 70, 90))
+            sel["previews"] = {
+                "home_1440": "evidence/home-2880.png",
+                "home_390": "evidence/home-780.png",
+                "product_1440": "evidence/product-2880.png",
+                "product_390": "evidence/product-780.png",
+            }
+            store.write("design/selection.json", sel)
+            rec = approvals.design_record(store, "live-dawn-999")
+            self.assertEqual(rec["selection"]["role"], "main")
+
+            # 3. Direct live Dawn QA -> approve D with purpose="live_ready" -> GMC export WITHOUT redundant draft publish!
+            capture = demo.capture(store, "US", "public")
+            capture["mode"] = "live"
+            capture["theme_id"] = "live-dawn-999"
+            capture["theme_snapshot"] = "live-snap-1"
+            capture["unauthenticated_public"] = True
+            capture["content_generation"] = store.read("run-state.json")["content_generation"]
+            report = qa.scan_and_save(store, capture)
+            self.assertTrue(report["passed"], report["issues"])
+
+            state.approve(store, "D", "Codex", proof, 1, "live-dawn-999", purpose="live_ready")
+            state.phase(store, "public", "done_verified", "Codex", evidence=[proof], binding_id=binding_id)
+            out_dir = delivery.export(store)
+            self.assertTrue((out_dir / "GMC_一键复制填写卡.html").is_file())
+            state.phase(store, "gmc", "done_verified", "Codex", evidence=[proof], binding_id=binding_id)
+
+            pm = state.progress_map(store)
+            self.assertIn("✅ 第 7 步：公开复查与 GMC 注册资料交付（已完成）", pm["markdown"])
+
+    def test_existing_untouched_store_can_upgrade_to_new_store_cleanly(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            store = demo.make_shop(Path(tmp), "US")
+            state.initialize(store, "shop.example", "live", "existing")
+            upgraded = state.initialize(store, "shop.example", "live", "new_store")
+            self.assertEqual(upgraded["shop_use"], "new_store")
+
+    def test_admin_session_and_theme_cli_node_helpers_and_exports(self):
+        admin_script = ROOT / "scripts/admin-session.mjs"
+        theme_script = ROOT / "scripts/theme-cli.mjs"
+        self.assertTrue(admin_script.is_file())
+        self.assertTrue(theme_script.is_file())
+        for script in (admin_script, theme_script):
+            chk = subprocess.run(["node", "--check", str(script)], capture_output=True, text=True)
+            self.assertEqual(chk.returncode, 0, chk.stderr)
+
+        # Test pure logic helpers in both JS modules via node -e
+        probe = (
+            f"import * as adm from {json.dumps(admin_script.as_uri())};"
+            f"import * as thm from {json.dumps(theme_script.as_uri())};"
+            "const out = {"
+            "  ua: adm.cleanHeadlessUserAgent('Mozilla/5.0 HeadlessChrome/134.0.0.0 Safari/537.36'),"
+            "  challengeLogin: adm.isShopifyChallengeUrl('https://accounts.shopify.com/lookup'),"
+            "  challengeCaptcha: adm.isShopifyChallengeUrl('https://admin.shopify.com/store/demo/challenge'),"
+            "  loggedInOk: adm.isAdminLoggedInUrl('https://admin.shopify.com/store/demo/products', 'demo.myshopify.com'),"
+            "  loggedInBlocked: adm.isAdminLoggedInUrl('https://admin.shopify.com/store/demo/challenge', 'demo.myshopify.com'),"
+            "  authErr: thm.isAuthOrPermissionError(\"You don't have permission to access this store\"),"
+            "  dawnName: thm.isDawnThemeName('Dawn 15.4.1'),"
+            "  parsed: thm.parseThemeListJson('warning\\n[{\"id\":123,\"name\":\"Dawn\",\"role\":\"live\"}]'),"
+            "};"
+            "console.log(JSON.stringify(out));"
+        )
+        res = subprocess.run(["node", "--input-type=module", "-e", probe], capture_output=True, text=True, check=True)
+        data = json.loads(res.stdout)
+        self.assertNotIn("HeadlessChrome", data["ua"])
+        self.assertIn("Chrome/134.0.0.0", data["ua"])
+        self.assertTrue(data["challengeLogin"])
+        self.assertTrue(data["challengeCaptcha"])
+        self.assertTrue(data["loggedInOk"])
+        self.assertFalse(data["loggedInBlocked"])
+        self.assertTrue(data["authErr"])
+        self.assertTrue(data["dawnName"])
+        self.assertEqual(data["parsed"], [{"id": "123", "name": "Dawn", "role": "live"}])
+
+        admin_src = admin_script.read_text(encoding="utf-8")
+        self.assertIn("--headless=new", admin_src)
+        self.assertIn("ignoreDefaultArgs: ['--enable-automation']", admin_src)
+        self.assertIn("ensureAdminSession", admin_src)
+        self.assertIn("startAdminDaemon", admin_src)
+
+    def test_mac_path_augmentation_doctor_skills_and_release_bundle(self):
+        env = audit.augmented_path_env({"PATH": "/usr/bin:/bin"})
+        if sys.platform == "darwin":
+            self.assertIn("/opt/homebrew/bin", env["PATH"])
+
+        proc = subprocess.run(
+            [sys.executable, str(ROOT / "scripts/factory.py"), "doctor"],
+            capture_output=True, text=True, encoding="utf-8", check=True,
+        )
+        doc = json.loads(proc.stdout)
+        self.assertEqual(doc["version"], "10.9.0")
+        self.assertTrue(doc["direct_live_dawn_supported"])
+        self.assertTrue(doc["theme_cli_helper"])
+        self.assertTrue(doc["admin_session_helper"])
+
+        agents_md = (ROOT / "AGENTS.md").read_text(encoding="utf-8")
+        check_md = (ROOT / ".agents/skills/sf-check/SKILL.md").read_text(encoding="utf-8")
+        setup_md = (ROOT / ".agents/skills/sf-setup/SKILL.md").read_text(encoding="utf-8")
+        design_md = (ROOT / ".agents/skills/sf-design/SKILL.md").read_text(encoding="utf-8")
+        install_sh = (ROOT / "scripts/install.sh").read_text(encoding="utf-8")
+
+        self.assertIn("零命令行 / 零 PowerShell", agents_md)
+        self.assertIn("theme-ensure-dawn", agents_md)
+        self.assertIn("严禁要求员工手动打开美国/海外政府企业查询网站", agents_md)
+        self.assertIn("严禁要求员工自己打开美国/海外政府网站去查询", check_md)
+        self.assertIn("admin-ensure", setup_md)
+        self.assertIn("theme-ensure-dawn", setup_md)
+        self.assertIn("theme-push-live", design_md)
+        self.assertIn("严禁让员工手动上传 ZIP", design_md)
+        self.assertIn("/opt/homebrew/bin", install_sh)
+
+        rel_paths = {p.relative_to(ROOT).as_posix() for p in release.sources()}
+        self.assertIn("scripts/theme-cli.mjs", rel_paths)
+        with tempfile.TemporaryDirectory() as tmp:
+            archive = Path(tmp) / "v10.9.0.zip"
+            with ZipFile(archive, "w") as zf:
+                for src_file in release.sources():
+                    zf.write(src_file, f"{release.PROJECT_NAME}/{src_file.relative_to(ROOT).as_posix()}")
+            with ZipFile(archive) as zf:
+                names = set(zf.namelist())
+                self.assertIn(f"{release.PROJECT_NAME}/scripts/theme-cli.mjs", names)
+                self.assertEqual(zf.read(f"{release.PROJECT_NAME}/VERSION").decode("utf-8").strip(), "10.9.0")
+
+
+if __name__ == "__main__":
+    unittest.main()

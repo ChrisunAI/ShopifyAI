@@ -7,10 +7,11 @@ from .state import approval_current, check_admin
 
 ALLOWED = {"settings", "shipping", "returns", "product_content", "product_draft_import", "product_availability",
            "product_inventory", "product_test_media", "product_test_listing", "product_fit_details",
-           "pages", "navigation", "theme_draft", "protected_theme_activation", "publish"}
+           "pages", "navigation", "theme_draft", "theme_live", "protected_theme_activation", "publish"}
 SETTING_KEYS = {"store_name", "company_name", "support_email", "phone", "public_contact_address",
                 "market_settings", "store_language", "currency"}
 DRAFT_ROLES = {"unpublished", "development"}
+LIVE_ROLES = {"main", "live"}
 
 
 def digest(value):
@@ -25,9 +26,17 @@ def live_scope(store, run, kind, before, desired, evidence):
     if kind == "settings" and (set(before) | set(desired)) - SETTING_KEYS:
         raise ValueError("设置范围只包括经营展示及市场基础配置")
     if kind == "theme_draft":
-        if (before.get("role") not in DRAFT_ROLES | {"new_unpublished"}
-                or desired.get("role") not in DRAFT_ROLES):
+        allowed_roles = (DRAFT_ROLES | LIVE_ROLES) if run.get("shop_use") == "new_store" else DRAFT_ROLES
+        if (before.get("role") not in allowed_roles | {"new_unpublished"}
+                or desired.get("role") not in allowed_roles):
             raise ValueError("主题草稿写入只可指向已核对的未发布主题")
+    elif kind == "theme_live":
+        if run.get("shop_use", "existing") == "existing":
+            if not evidence:
+                raise ValueError("此操作影响线上店铺全局资源，需保存该项明确授权")
+            store.evidence(evidence)
+        if before.get("role") not in LIVE_ROLES | DRAFT_ROLES or desired.get("role") not in LIVE_ROLES:
+            raise ValueError("在线 Dawn 主题写入须指向目标主主题（main/live）")
     elif kind != "publish" and run.get("shop_use", "existing") == "existing":
         if not evidence:
             raise ValueError("此操作影响线上店铺全局资源，需保存该项明确授权")

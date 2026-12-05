@@ -844,8 +844,8 @@ def require_product_sample(store, product_id):
     if review.get("catalog_hash") != product_hash(product) or review["product_id"] != key:
         raise ValueError("原商品目录已更新，请重新核对商品图")
     approved = review["approved_media"]
-    if not 5 <= len(approved) <= 25 or not isinstance(product.get("category"), str) or not product["category"].strip() or not product.get("shot_briefs"):
-        raise ValueError("每件商品需要品类镜头计划及 5–25 张合格图（多变体含各自变体主图 + 公共场景细节图），缺图时保留原件并补素材")
+    if not 5 <= len(approved) <= 40 or not isinstance(product.get("category"), str) or not product["category"].strip() or not product.get("shot_briefs"):
+        raise ValueError("每件商品需要品类镜头计划及 5–40 张合格图（主款 5–7 张 + 其余视觉变体各 1 张主图），缺图时保留原件并补素材")
     hashes, variant_roles, distinct_roles, proofs = set(), set(), set(), {}
     for media in approved:
         row = next(i for i in review["images"] if i["file"] == media["file"] and

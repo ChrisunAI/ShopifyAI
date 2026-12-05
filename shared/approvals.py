@@ -28,10 +28,12 @@ def design_record(store, target):
     selected = read_record(store, "design/selection.json")
     blueprint = read_record(store, "design/blueprint.json")
     manifest = read_record(store, "dawn-patch-manifest.json")
-    if (selected.get("theme_id") != target or selected.get("role") not in {"unpublished", "development"}
+    run = store.read("run-state.json")
+    allowed_roles = {"main", "live", "unpublished", "development"} if run.get("shop_use") == "new_store" else {"unpublished", "development"}
+    if (selected.get("theme_id") != target or selected.get("role") not in allowed_roles
             or selected.get("facts_version") != manifest.get("facts_version")
             or selected.get("facts_version") != blueprint.get("facts_version")):
-        raise ValueError("B 确认需要选中同一未发布草稿及其设计版本")
+        raise ValueError("B 确认需要选中同一目标主题及其设计版本")
     text_fields(selected, ("theme_snapshot", "product_id", "product_path", "direction", "logo"))
     if not re.fullmatch(r"/(?:[a-z]{2,3}(?:-[a-zA-Z0-9]+)*/)?products/[\w-]+/?", unquote(selected["product_path"])):
         raise ValueError("B 需要代表商品的实际路径")
@@ -85,8 +87,9 @@ def design_record(store, target):
     for name, ref in captures.items():
         info = goods.inspect_media(store, ref)
         width = int(name.split("_")[1])
-        if info["dimensions"][0] != width or info["dimensions"][1] < 320 or info["sha256"] in images.values():
-            raise ValueError("预览文件与页面或视口不符，按 1 倍像素分别截图")
+        # Support both 1x (1440/390) and macOS Retina 2x (2880/780) screenshots cleanly
+        if info["dimensions"][0] not in {width, width * 2} or info["dimensions"][1] < 320 or info["sha256"] in images.values():
+            raise ValueError("预览文件与页面或视口不符，请按 1440/390（或 Retina 2 倍像素）分别截图")
         images[name] = info["sha256"]
     return dict(selection=selected, manifest=manifest, resources=resources, previews=images)
 
@@ -127,9 +130,10 @@ def require_release(store, run, data, target):
     if (not all(approval_current(run, data, gate, store) for gate in ("B", "C"))
             or run["approvals"]["B"]["target"] != target):
         raise ValueError("发布受限：请复核当前主题的 B 设计预览及 C 商品样品")
-    observed = store.read("qa-draft.json").get("theme_snapshot")
+    qa_file = "qa-draft.json" if store.file("qa-draft.json").exists() else "qa-public.json"
+    observed = store.read(qa_file).get("theme_snapshot")
     if not observed or store.read("design/selection.json").get("theme_snapshot") != observed:
-        raise ValueError("发布受限：当前实测草稿版本与 B 预览不符，请更新预览并确认")
+        raise ValueError("发布受限：当前实测主题版本与 B 预览不符，请更新预览并确认")
     from .pages import require_market_policies
     policies = require_market_policies(store, data)
     ids = goods.require_catalog_complete(store)

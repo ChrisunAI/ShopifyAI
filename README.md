@@ -2,16 +2,16 @@
 
 适合已经注册 Shopify 店铺、绑定域名并上传真实商品的员工。打开 Codex 后全程中文使用。
 
-## 员工安装与开始（原生支持 Windows 与 macOS，无需 WSL / 无需重启电脑）
+## 员工安装与开始（主力适配 Mac mini M4 / macOS Apple Silicon，兼原生支持 Windows）
 
 1. **获取最新版本（推荐直接解压团队安装包，避免 GitHub 断连）**：
-   - 解压团队提供的 `ShopifyAI建站助手-v10.8.0.zip`，保留隐藏的 `.agents` 文件夹（支持含空格或中文的文件夹路径）；
+   - 解压团队提供的 `ShopifyAI建站助手-v10.9.0.zip`，保留隐藏的 `.agents` 文件夹（支持含空格或中文的文件夹路径）；
    - 已有仓库访问权限的员工也可以运行 `git clone https://github.com/ChrisunAI/ShopifyAI.git ShopifyAI建站助手`。
-2. **一键环境自检与补齐（首次安装仅需 1 分钟，无需安装 WSL/Ubuntu）**：
-   - **Windows 员工**：在项目文件夹内打开 PowerShell 运行 `powershell -ExecutionPolicy Bypass -File .\scripts\install.ps1`（或在 Codex 打开该文件夹后直接发送：`请运行 scripts/install.ps1 检查补齐本地原生 Windows 运行环境并执行 doctor 验证，不要安装 WSL`）。脚本会自动复用本机已有的 Google Chrome / Edge，免去下载 300MB Chromium。
-   - **macOS / Linux 员工**：运行 `bash scripts/install.sh`（或 `python3 scripts/factory.py doctor`）。
+2. **管理员首次装机自检（仅新机器首次执行 1 次，日常建站员工绝无需碰终端命令）**：
+   - **Mac mini M4 / macOS（主力推荐）**：运行 `bash scripts/install.sh`（自动补齐 `/opt/homebrew/bin` 路径、安装项目内 Playwright 与 Shopify CLI、固定复用本机 Google Chrome）。
+   - **Windows 兼容**：在项目文件夹内运行 `powershell -ExecutionPolicy Bypass -File scripts/install.ps1`（无需 WSL/Ubuntu）。
 3. **开始建站**：用 Codex 打开整个 **ShopifyAI建站助手** 文件夹，输入 **开始** 或 **开始建站**，或从技能选择器选「ShopifyAI建站助手」 / 输入 `$sf-guide`。
-4. 回复数字或选项名称。选择新店时，按提示在独立的授权浏览器会话登录对应店铺；准备企业登记资料、客服电话及邮箱，绑定域名、开通支付并提前上传本店商品和原图（已上架商品图内置默认合法使用/自拍授权，无需额外提交版权证明）；核对实际发货、退货信息（若店铺后台已存在旧运费规则或错误时效，确认后由助手自动覆盖纠偏，无需手动修改）。平时可说「查看进度」「继续」「暂停」「返回」，也可说「法国订单实际从中国发货」或「第 4 件商品主图改回原图」。
+4. 回复数字或选项名称。选择新店时，工具自动查企业与域名并汇报（不让员工手查政府网站、不阻塞流程），随后自动弹出本店铺独立 Google Chrome 窗口完成 **1 次登录**并常驻后台复用（零反复登录与验证码循环），自动安装并启用 **Dawn 为在线主题**全程在线装修（零草稿复制、零手动上传 ZIP）；员工只需配合确认经营资料、代表商品样板与首页视觉方案即可直达全站预审与《GMC 一键复制填写卡》交付。平时可说「查看进度」「继续」「暂停」「返回」。
 
 | 输入 | 工作 |
 | --- | --- |

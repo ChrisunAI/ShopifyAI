@@ -75,7 +75,12 @@ def initialize(store, primary, mode, shop_use=None):
             if (run["primary_domain"], run["mode"]) != (primary, mode):
                 raise ValueError("已有任务绑定到另一域名或模式")
             if shop_use is not None and shop_use != run.get("shop_use", "existing"):
-                raise ValueError("已有任务绑定到另一店铺用途")
+                # Allow upgrading an untouched default-existing record to new_store to avoid false permission deadlocks
+                if run.get("shop_use", "existing") == "existing" and shop_use == "new_store" and not run.get("phases"):
+                    run["shop_use"] = "new_store"
+                    store.write("run-state.json", run)
+                else:
+                    raise ValueError("已有任务绑定到另一店铺用途")
             return {key: value for key, value in run.items() if key != "shop_binding"}
         run = dict(shop_domain=store.shop, primary_domain=primary, mode=mode, menu="1",
                    paused=False, stepwise=False, phases={}, approvals={},
@@ -187,17 +192,17 @@ MENU_NAMES = {"企业与域名审核": "2", "开始建站": "1", "创建新店":
               "申诉": "6", "GMC 申诉": "6", "GMC申诉": "6", "GMC 拒审": "6", "GMC拒审": "6",
               "GMC 拒审排查与申诉整改": "6", "虚假陈述": "6", "GMC 被封": "6"}
 NEXT_STEP = {
-    "connect": "使用店铺独立隔离浏览器档案（stores-private/<SHOP>/.chrome-profile）核对完整域名与主域；首次登录后后续全程无头后台运行（零抢鼠标），并检测是否已安装 Dawn 主题。",
-    "check": "核验目标经营主体、同主体其他在线网站及重合风险、目标域名安全与历史索引、品牌商标初筛；无红灯风险时直接进入第 2 步，严禁在此停住抛假选项。",
+    "connect": "调用 admin-ensure 固定本机 Chrome 档案完成一次登录并开启常驻后台复用（未登录/遇验证自动弹窗，绝不向员工展示任何终端或 PowerShell 指令）；调用 theme-ensure-dawn 检查在线主题是否为 Dawn，若不是则自动安装并直接发布为在线主题，全程在线操作。",
+    "check": "由工具自动查询目标经营主体状态、同主体建站数量与目标域名 DNS/SSL/历史并输出体检卡汇报（绝不让员工手动开政府网站查询、绝不制造阻塞卡点），汇报完无致命风险直接自动进入第 2 步。",
     "facts": "读取后台已有信息，仅就缺项确认目标经营主体、客服、发货地/时效/运费与退货规则，员工确认 A。",
-    "setup": "在 Shopify 后台（无头后台模式）写入已确认的基础设置、自动修正/覆盖既有冲突的运费与时效规则并完成 verify 读回、同步内置政策，并盘点员工已上传商品（用 product-attrs 自动补全缺省属性，严禁逐款追问琐碎参数）。",
+    "setup": "在 Shopify 后台（复用常驻无头 Chrome 会话）写入已确认的基础设置、自动修正/覆盖既有冲突的运费与时效规则并完成 verify 读回、同步内置政策，并盘点员工已上传商品（用 product-attrs 自动补全缺省属性，严禁逐款追问琐碎参数）。",
     "sample": "先运行 media-plan 锁定配额：每款主色做完整 5–7 张套图（共享场景/细节图挂 variant_id: null），其余视觉变体仅做 1 张同影棚主图（严禁为次要变体做场景套图，纯尺码变体直接复用同色主图）。先交代表商品样板确认 C，通过后静默批量完成全店替换并用无头变体核验 + media-gallery 汇总，严禁每做 1 款停 1 次或在聊天刷屏贴图，完成后直接进入第 4 步。",
-    "design": "基于品类与原创商品图给出 2–3 套差异化视觉方案（含 Logo、配色、首页逐模块说明及双端预览，支持可选参考站），员工选定 B 后用 ImageGen 制作首页各模块素材并落地 Dawn 2.0 装修。",
+    "design": "基于品类与原创商品图给出 2–3 套差异化视觉方案（含 Logo、配色、首页逐模块说明及双端预览，支持可选参考站），员工选定 B 后用 ImageGen 制作首页各模块素材并通过 theme-cli 直接推送至在线 Dawn 主题（零草稿复制、零手动上传 ZIP）。",
     "build": "核验全量商品完成状态、落地全部必备独立页面（About/Contact/Payment/FAQ/政策页）、内置政策同步、3–5 篇高价值博文（/blogs/blog）及 Header/Footer 导航菜单配置。",
-    "qa": "运行全站自动化巡检与 GMC 政策预审（防后台注册主体泄露、无中文图、死链、政策双端一致与购买前流程），修复并复验。",
-    "publish": "展示最终桌面/手机效果与预审通过报告，员工确认 D 后正式发布主题。",
-    "public": "以未登录访客身份复查已上线公开站点、全部导航页与结账前流程。",
-    "gmc": "重读最新公开站点与后台信息，生成 4 步极简中文《GMC 一键复制填写卡》与资料包，并提醒员工注册完成后将 Shopify 店铺与 GMC 关联并同步产品。",
+    "qa": "直接对在线 Dawn 主题运行全站自动化巡检与 GMC 政策预审（防后台注册主体泄露、无中文图、死链、政策双端一致与购买前流程），自动修复至 P0/P1 清零。",
+    "publish": "新建站已全程在在线 Dawn 主题施工，无需再执行多余的草稿发布步骤；老店草稿模式在员工确认 D 后正式发布主题。",
+    "public": "以未登录访客身份复查当前在线站点、全部导航页与结账前流程。",
+    "gmc": "重读最新在线站点与后台信息，生成 4 步极简中文《GMC 一键复制填写卡》与资料包，并提醒员工注册完成后将 Shopify 店铺与 GMC 关联并同步产品。",
     "appeal": "接收 GMC 违规/拒审截图，定向全市场深度排查网站问题，员工一键确认后自动修站并公开复验清零，输出申诉说明与 1–2 个工作日复审提交建议。"
 }
 
@@ -292,16 +297,20 @@ def progress_map(store, run=None, data=None):
     has_proposals = store.file("design/proposals.json").is_file() or store.file("reference-spec.json").is_file()
     has_selection = store.file("design/selection.json").is_file()
     has_pages = any((store.path / "pages").glob("*.json")) if (store.path / "pages").is_dir() else False
-    qa_passed = store.file("qa-draft.json").is_file() and bool(store.read("qa-draft.json").get("passed"))
+    qa_passed = (
+        (store.file("qa-draft.json").is_file() and bool(store.read("qa-draft.json").get("passed")))
+        or (store.file("qa-public.json").is_file() and bool(store.read("qa-public.json").get("passed")))
+    )
+    direct_live_done = run.get("shop_use") == "new_store" and {"public", "gmc"} <= done_set
 
     steps = [
-        ("1", "企业与域名审核", "check" in done_set and store.file("research-report.json").is_file(), "check"),
-        ("2", "经营资料确认与后台基础设置", {"facts", "setup"} <= done_set and "A" in approvals, "facts"),
+        ("1", "企业与域名自动核验", "check" in done_set and store.file("research-report.json").is_file(), "check"),
+        ("2", "经营资料确认、在线 Dawn 启用与后台基础设置", {"facts", "setup"} <= done_set and "A" in approvals, "facts"),
         ("3", "商品 ImageGen 原创套图与亚马逊标准详情", "sample" in done_set and "C" in approvals and has_media, "sample"),
-        ("4", "网站 2–3 套视觉方案选型与 ImageGen 首页装修", "design" in done_set and "B" in approvals and has_proposals and has_selection, "design"),
+        ("4", "网站 2–3 套视觉方案选型与在线 Dawn 装修", "design" in done_set and "B" in approvals and has_proposals and has_selection, "design"),
         ("5", "必备政策/独立页面、3–5 篇高价值博文与顶部/页脚导航配置", "build" in done_set and has_pages, "build"),
         ("6", "GMC 全站自动预审与修复", "qa" in done_set and qa_passed, "qa"),
-        ("7", "最终发布、公开复查与 GMC 注册资料交付", {"publish", "public", "gmc"} <= done_set, "publish"),
+        ("7", "公开复查与 GMC 注册资料交付", direct_live_done or {"publish", "public", "gmc"} <= done_set, "public" if run.get("shop_use") == "new_store" else "publish"),
     ]
     lines = []
     first_open = None
@@ -398,10 +407,22 @@ def approve(store, gate, actor, evidence, revision, target, purpose="publish"):
             from .approvals import binding
             approval["artifact_hash"] = binding(store, store.read("store-facts.json"), gate, target, evidence)
         if gate == "D" and run["mode"] == "live":
-            if purpose not in {"publish", "existing_public"}:
-                raise ValueError("D 确认需指定发布或已经上线主题的只读交接")
+            if purpose not in {"publish", "existing_public", "live_ready"}:
+                raise ValueError("D 确认需指定发布（publish）、在线 Dawn 直交付（live_ready）或已上线主题只读交接（existing_public）")
             if purpose == "existing_public" and run["menu"] != "5":
                 raise ValueError("已上线店铺的交接确认由菜单 4 发起")
+            if purpose == "live_ready":
+                from .qa import fresh
+                from .rules import require_identity_clear
+                require_identity_clear(store)
+                qa_file = "qa-public.json" if store.file("qa-public.json").exists() else "qa-draft.json"
+                if not store.file(qa_file).exists():
+                    raise ValueError("交接确认前需先完成当前在线 Dawn 主题的自动预审")
+                report = store.read(qa_file)
+                if (not report["passed"] or report["theme_id"] != target or report["facts_version"] != revision
+                        or not fresh(report["completed_at"])):
+                    raise ValueError("交接确认应指向当前已通过预审的同一在线主题")
+                approval["capture_hash"] = report["capture_hash"]
             if purpose == "publish":
                 from .qa import fresh
                 from .facts import confirmed
@@ -461,18 +482,23 @@ def phase(store, key, status, actor, evidence=(), actions=(), issues=(), next_ac
                 from .pages import require_market_policies
                 require_market_policies(store, data)
             if run["mode"] == "live" and key == "publish":
-                target = run["approvals"]["D"]["target"]
-                writes = [store.read(f"actions/{item.name}") for item in (store.path / "actions").glob("*.json")]
-                if not any(item["kind"] == "publish" and item["target"] == target and item["status"] == "verified"
-                           and item.get("verified_facts_version") == revision for item in writes):
-                    raise ValueError("需要此主题的实际发布回读")
+                approval_d = run["approvals"]["D"]
+                if approval_d.get("purpose") != "live_ready":
+                    target = approval_d["target"]
+                    writes = [store.read(f"actions/{item.name}") for item in (store.path / "actions").glob("*.json")]
+                    if not any(item["kind"] == "publish" and item["target"] == target and item["status"] == "verified"
+                               and item.get("verified_facts_version") == revision for item in writes):
+                        raise ValueError("需要此主题的实际发布回读")
             if key == "gmc":
                 for name in ("GMC_一键复制填写卡.html", "GMC_商家资料.json", "GMC_填写指引.md", "GMC_预审报告.md"):
                     store.evidence(f"delivery/v{revision}/{name}")
             if key in {"public", "qa"}:
                 from .qa import fresh
                 from .storage import instant
-                filename = "qa-public.json" if key == "public" or run["menu"] == "4" else "qa-draft.json"
+                if key == "public" or run["menu"] == "4":
+                    filename = "qa-public.json"
+                else:
+                    filename = "qa-draft.json" if store.file("qa-draft.json").exists() else "qa-public.json"
                 report = store.read(filename)
                 requested = run.get("audit_requested_at") if run["menu"] in {"4", "5"} else None
                 if (not report["passed"] or report["facts_version"] != revision or not fresh(report["completed_at"])

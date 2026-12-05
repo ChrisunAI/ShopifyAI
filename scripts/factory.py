@@ -50,7 +50,10 @@ def parser():
         "catalog-check": ["shop"], "catalog-status": ["shop"], "goods": ["shop", "input"],
         "media-plan": ["shop"], "media-gallery": ["shop"],
         "media-review": ["shop", "input"], "media-inspect": ["shop", "file"],
-        "admin-status": ["shop"], "admin-login": ["shop"],
+        "admin-status": ["shop"], "admin-login": ["shop"], "admin-ensure": ["shop"],
+        "admin-daemon-start": ["shop"], "admin-daemon-stop": ["shop"],
+        "theme-list": ["shop"], "theme-ensure-dawn": ["shop"],
+        "theme-pull-live": ["shop", "out_dir"], "theme-push-live": ["shop", "theme_dir"],
         "design-proposals": ["shop", "input"], "reference": ["shop", "input", "mode"],
         "dawn": ["shop", "base", "input"], "pages": ["shop", "country", "input"],
         "pages-draft": ["shop", "country"],
@@ -83,7 +86,7 @@ def parser():
             cmd.add_argument("--forbidden", default="")
             cmd.add_argument("--use-myshopify", action="store_true")
         if job == "approve":
-            cmd.add_argument("--purpose", choices=["publish", "existing_public"], default="publish")
+            cmd.add_argument("--purpose", choices=["publish", "existing_public", "live_ready"], default="publish")
         if job == "route":
             cmd.add_argument("--menu", metavar="数字或名称")
             cmd.add_argument("--command")
@@ -98,8 +101,14 @@ def parser():
             cmd.add_argument("--variant", default="")
         if job == "appeal-diagnose":
             cmd.add_argument("--input", default="")
-        if job == "admin-login":
+        if job in {"admin-login", "admin-ensure"}:
             cmd.add_argument("--timeout", type=int, default=300)
+        if job == "theme-ensure-dawn":
+            cmd.add_argument("--dawn-dir", default="")
+        if job in {"theme-pull-live", "theme-push-live"}:
+            cmd.add_argument("--theme", default="")
+        if job == "theme-push-live":
+            cmd.add_argument("--skip-check", action="store_true")
         if job == "blog-check":
             cmd.add_argument("--allow-single", action="store_true")
     return top
@@ -111,7 +120,8 @@ def _read_version():
 
 
 def _tool_version(binary, args=("--version",), timeout=10):
-    path = shutil.which(binary)
+    env = audit.augmented_path_env()
+    path = audit.which_tool(binary, env)
     info = {"found": bool(path), "verified": False, "path": path or "", "version": ""}
     if not path:
         return info
@@ -122,6 +132,7 @@ def _tool_version(binary, args=("--version",), timeout=10):
             text=True,
             encoding="utf-8",
             errors="replace",
+            env=env,
             timeout=timeout,
         )
         lines = [line.strip() for line in (result.stdout or result.stderr or "").splitlines() if line.strip()]
@@ -140,10 +151,11 @@ def capabilities():
         version=_read_version(),
         root=str(ROOT),
         os=platform.system(),
+        arch=platform.machine(),
         python=sys.version.split()[0],
         lock_backend=LOCK_BACKEND,
         shopify_cli={"found": shopify["found"], "verified": shopify["verified"], "version": shopify["version"]},
-        git=bool(shutil.which("git")),
+        git=bool(audit.which_tool("git")),
         node=node["found"],
         node_version=node["version"],
         playwright={"ready": bool(pw_entry), "entry": pw_entry, "system_browser_channel": chrome_channel},
@@ -159,30 +171,39 @@ def doctor():
     missing_skills = sorted(set(EXPECTED_SKILLS) - set(discovered))
     running_in_wsl = bool(os.environ.get("WSL_DISTRO_NAME")) or "microsoft" in platform.release().lower()
     legacy_portable_runtime = (ROOT / "output/shopifyai-runtime").exists()
+    is_macos_arm = caps["os"] == "Darwin" and caps.get("arch", "").lower() in {"arm64", "aarch64"}
+    local_playwright_ready = (ROOT / "node_modules/playwright/index.mjs").is_file()
     issues = []
     warnings = []
     if sys.version_info < (3, 10):
         issues.append(f"Python 版本过低（当前 {caps['python']}），需 3.10+")
     if not caps["node"]:
-        issues.append("未检测到 Node.js，请安装 Node.js 20 LTS 或运行 scripts/install.ps1（Windows）")
+        issues.append("未检测到 Node.js，请由管理员运行 bash scripts/install.sh（macOS）补齐环境")
     if not caps["playwright"]["ready"]:
-        issues.append("未检测到 Playwright 或可用浏览器，请运行 npm install --no-save --no-package-lock playwright（可自动复用本机 Chrome/Edge，无需额外安装 WSL）")
+        issues.append("未检测到 Playwright 或本机 Chrome，请运行 bash scripts/install.sh 补齐项目内 Playwright")
     if not caps["shopify_cli"]["found"]:
-        issues.append("未检测到 Shopify CLI，请运行 npm install -g @shopify/cli")
+        issues.append("未检测到 Shopify CLI，请运行 bash scripts/install.sh 或 npm install -g @shopify/cli")
     if missing_skills:
         issues.append("工程 Skill 目录不完整，缺少：" + ", ".join(missing_skills))
+    if caps["playwright"]["ready"] and not local_playwright_ready:
+        warnings.append("Playwright 当前来自临时缓存，建议运行一次 bash scripts/install.sh 安装至项目 node_modules 以保证常驻稳定")
     if running_in_wsl:
-        warnings.append("检测到当前在 WSL/Ubuntu 中运行：V10.7+ 已支持原生 Windows 直接运行，建议切回原生 Windows PowerShell 执行（本机已装的 WSL 无需卸载，也不会冲突）")
+        warnings.append("检测到当前在 WSL/Ubuntu 中运行：建议切回原生系统环境直接运行")
     if legacy_portable_runtime:
-        warnings.append("检测到旧版便携环境目录 output/shopifyai-runtime：请勿再激活它，建议删除该旧目录并直接使用原生 Windows Python")
+        warnings.append("检测到旧版便携环境目录 output/shopifyai-runtime：请勿再激活它，建议删除该旧目录")
     return dict(
         ready=not issues,
         version=caps["version"],
         os=caps["os"],
+        arch=caps.get("arch", ""),
+        macos_apple_silicon=is_macos_arm,
         native_windows_supported=True,
         wsl_required=False,
         headless_background_mode=True,
+        direct_live_dawn_supported=True,
         admin_session_helper=(ROOT / "scripts/admin-session.mjs").is_file(),
+        theme_cli_helper=(ROOT / "scripts/theme-cli.mjs").is_file(),
+        local_playwright_ready=local_playwright_ready,
         running_in_wsl=running_in_wsl,
         legacy_portable_runtime=legacy_portable_runtime,
         python=caps["python"],
@@ -256,13 +277,20 @@ def run(args):
         return goods.media_plan(store)
     if args.job == "media-gallery":
         return goods.render_media_gallery(store)
-    if args.job in {"admin-status", "admin-login"}:
+    if args.job in {"admin-status", "admin-login", "admin-ensure", "admin-daemon-start", "admin-daemon-stop"}:
         admin_script = ROOT / "scripts/admin-session.mjs"
-        subcmd = "status" if args.job == "admin-status" else "login"
-        cmd = ["node", str(admin_script), subcmd, args.shop]
-        if args.job == "admin-login":
+        subcmd_map = {
+            "admin-status": "status",
+            "admin-login": "login",
+            "admin-ensure": "ensure",
+            "admin-daemon-start": "daemon-start",
+            "admin-daemon-stop": "daemon-stop",
+        }
+        env = audit.augmented_path_env()
+        node_bin = audit.which_tool("node", env) or "node"
+        cmd = [node_bin, str(admin_script), subcmd_map[args.job], args.shop]
+        if args.job in {"admin-login", "admin-ensure"}:
             cmd.extend(["--timeout", str(args.timeout)])
-        env = dict(os.environ)
         pw_entry = audit.find_playwright_entry()
         if pw_entry:
             env["FACTORY_PLAYWRIGHT"] = pw_entry
@@ -279,6 +307,35 @@ def run(args):
         )
         if proc.returncode != 0:
             raise ValueError((proc.stderr or proc.stdout or "后台静默会话调用失败").strip())
+        return json.loads(proc.stdout)
+    if args.job in {"theme-list", "theme-ensure-dawn", "theme-pull-live", "theme-push-live"}:
+        theme_script = ROOT / "scripts/theme-cli.mjs"
+        env = audit.augmented_path_env()
+        node_bin = audit.which_tool("node", env) or "node"
+        subcmd = args.job.removeprefix("theme-")
+        cmd = [node_bin, str(theme_script), subcmd, args.shop]
+        if args.job == "theme-ensure-dawn" and args.dawn_dir:
+            cmd.extend(["--dawn-dir", args.dawn_dir])
+        elif args.job == "theme-pull-live":
+            cmd.append(args.out_dir)
+            if args.theme:
+                cmd.extend(["--theme", args.theme])
+        elif args.job == "theme-push-live":
+            cmd.append(args.theme_dir)
+            if args.theme:
+                cmd.extend(["--theme", args.theme])
+            if args.skip_check:
+                cmd.append("--skip-check")
+        proc = subprocess.run(
+            cmd,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            env=env,
+        )
+        if proc.returncode != 0:
+            raise ValueError((proc.stderr or proc.stdout or "在线 Dawn 主题同步失败").strip())
         return json.loads(proc.stdout)
     if args.job == "pages-draft":
         return pages.auto_draft(store, args.country, market_path=args.market_path,

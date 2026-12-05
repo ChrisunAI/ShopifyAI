@@ -213,7 +213,10 @@ class V108VariantMediaAndHeadlessAdminTest(unittest.TestCase):
             capture_output=True, text=True, encoding="utf-8", check=True,
         )
         data = json.loads(proc.stdout)
-        self.assertEqual(data["version"], "10.8.0")
+        version_str = (ROOT / "VERSION").read_text(encoding="utf-8").strip()
+        self.assertEqual(data["version"], version_str)
+        major, minor, _ = (int(p) for p in version_str.split("."))
+        self.assertGreaterEqual((major, minor), (10, 8))
         self.assertTrue(data["headless_background_mode"])
         self.assertTrue(data["admin_session_helper"])
 
@@ -225,7 +228,7 @@ class V108VariantMediaAndHeadlessAdminTest(unittest.TestCase):
 
         self.assertIn("零抢鼠标", agents_md)
         self.assertIn("严禁只回「收到，即将开始…」就结束回合", agents_md)
-        self.assertIn("严禁在第 1 步审核绿灯后停住抛假选项", guide_md)
+        self.assertIn("严禁在第 1 步审核汇报后停住抛假选项", guide_md)
         self.assertIn("严禁手写编造单行简略进度条", guide_md)
         self.assertIn("严禁停下来抛「1. 进第 2 步 / 2. 返回主菜单」的假选项", check_md)
         self.assertIn("admin-session.mjs", setup_md)
@@ -235,14 +238,14 @@ class V108VariantMediaAndHeadlessAdminTest(unittest.TestCase):
         rel_paths = {p.relative_to(ROOT).as_posix() for p in release.sources()}
         self.assertIn("scripts/admin-session.mjs", rel_paths)
         with tempfile.TemporaryDirectory() as tmp:
-            archive = Path(tmp) / "v10.8.0.zip"
+            archive = Path(tmp) / f"v{version_str}.zip"
             with ZipFile(archive, "w") as zf:
                 for src_file in release.sources():
                     zf.write(src_file, f"{release.PROJECT_NAME}/{src_file.relative_to(ROOT).as_posix()}")
             with ZipFile(archive) as zf:
                 names = set(zf.namelist())
                 self.assertIn(f"{release.PROJECT_NAME}/scripts/admin-session.mjs", names)
-                self.assertEqual(zf.read(f"{release.PROJECT_NAME}/VERSION").decode("utf-8").strip(), "10.8.0")
+                self.assertEqual(zf.read(f"{release.PROJECT_NAME}/VERSION").decode("utf-8").strip(), version_str)
 
 
 if __name__ == "__main__":

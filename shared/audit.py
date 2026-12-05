@@ -80,6 +80,40 @@ def _auto_forbidden_terms(store, entity_name, extra_terms=None):
     return unique
 
 
+def augmented_path_env(base_env=None):
+    """Ensure macOS Apple Silicon (Mac mini M4 /opt/homebrew/bin) and common Node tool paths are in PATH."""
+    env = dict(os.environ if base_env is None else base_env)
+    if sys.platform == "darwin":
+        home = Path.home()
+        extras = [
+            "/opt/homebrew/bin",
+            "/opt/homebrew/sbin",
+            "/usr/local/bin",
+            str(home / ".volta/bin"),
+            str(home / ".fnm/current/bin"),
+            str(home / ".npm-global/bin"),
+        ]
+        nvm_versions = home / ".nvm/versions/node"
+        if nvm_versions.is_dir():
+            for ver_dir in sorted(nvm_versions.iterdir(), reverse=True):
+                bin_dir = ver_dir / "bin"
+                if bin_dir.is_dir():
+                    extras.append(str(bin_dir))
+                    break
+        existing = [p for p in env.get("PATH", "").split(os.pathsep) if p]
+        merged = []
+        for entry in extras + existing:
+            if entry and entry not in merged:
+                merged.append(entry)
+        env["PATH"] = os.pathsep.join(merged)
+    return env
+
+
+def which_tool(binary, env=None):
+    effective_env = augmented_path_env(env)
+    return shutil.which(binary, path=effective_env.get("PATH"))
+
+
 def detect_system_browser_channel():
     """Detect locally installed Google Chrome or Microsoft Edge for Playwright channel fallback."""
     explicit = os.environ.get("FACTORY_CHROME_CHANNEL", "").strip()
@@ -157,7 +191,7 @@ def _playwright_candidates():
         for pkg in ("playwright", "playwright-core"):
             add(Path(app_data) / "npm/node_modules" / pkg / "index.mjs")
 
-    npm_bin = shutil.which("npm")
+    npm_bin = which_tool("npm")
     if npm_bin:
         try:
             res = subprocess.run(
@@ -166,6 +200,7 @@ def _playwright_candidates():
                 text=True,
                 encoding="utf-8",
                 errors="replace",
+                env=augmented_path_env(),
                 timeout=8,
             )
             if res.returncode == 0:
@@ -180,11 +215,12 @@ def _playwright_candidates():
 
 
 def find_playwright_entry():
-    node_bin = shutil.which("node")
+    node_bin = which_tool("node")
     if not node_bin:
         return ""
     system_channel = detect_system_browser_channel()
     fallback_candidate = ""
+    env = augmented_path_env()
     for candidate in _playwright_candidates():
         probe = (
             f"import fs from 'node:fs'; const pw = await import({json.dumps(Path(candidate).as_uri())});"
@@ -199,6 +235,7 @@ def find_playwright_entry():
                 text=True,
                 encoding="utf-8",
                 errors="replace",
+                env=env,
                 timeout=15,
             )
         except (OSError, subprocess.TimeoutExpired):
@@ -374,7 +411,7 @@ def run_store_audit(
         use_myshopify=use_myshopify,
     )
     pw_entry = find_playwright_entry()
-    env = dict(os.environ)
+    env = augmented_path_env()
     if pw_entry:
         env["FACTORY_PLAYWRIGHT"] = pw_entry
 
@@ -401,7 +438,7 @@ def run_store_audit(
                 "} finally { await browser.close(); }"
             )
             proc = subprocess.run(
-                [shutil.which("node") or "node", "--input-type=module", "-e", runner],
+                [which_tool("node", env) or "node", "--input-type=module", "-e", runner],
                 env=env,
                 capture_output=True,
                 text=True,
@@ -411,7 +448,7 @@ def run_store_audit(
         else:
             cmd = list(target["command"])
             if cmd and cmd[0] == "node":
-                cmd[0] = shutil.which("node") or "node"
+                cmd[0] = which_tool("node", env) or "node"
             proc = subprocess.run(
                 cmd,
                 env=env,

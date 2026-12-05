@@ -1,16 +1,25 @@
 #!/usr/bin/env node
 /**
- * ShopifyAI建站助手 — 独立隔离浏览器档案与无头后台静默会话工具（彻底根治抢鼠标/抢焦点）
+ * ShopifyAI建站助手 — 独立隔离浏览器档案、常驻会话复用与无头静默工具（Mac mini M4 优化版）
  *
- * 原则：
- * 1. 每家店铺使用完全独立的 Chrome/Edge/Chromium 用户目录 `stores-private/<SHOP>/.chrome-profile`，
- *    绝不碰员工正在办公的主 Chrome 窗口。
- * 2. 仅首次未登录时以可见窗口打开 1 次供员工扫码/输入账号登录；登录完成后关闭可见窗口。
- * 3. 后续所有状态核验、页面采集、批量图片上传（`setInputFiles`，零系统文件弹窗）均在
- *    `headless: true` 无头后台模式下静默运行，绝不抢占鼠标或前台窗口焦点。
- * 4. 绝不向磁盘、标准输出或报告打印 Cookies、密码、令牌或 KYC 信息。
+ * 核心设计（彻底根治：不主动弹登录、登录完立刻关窗丢登录态、反复触发 Shopify 验证码、抢鼠标）：
+ * 1. 固定浏览器通道（Pin Channel）：优先使用本机真实 Google Chrome（channel: 'chrome'），并将选定通道与
+ *    真实 User-Agent 记录到 `.session-meta.json`（零密钥/零 Cookies），确保可见登录与后台无头永远使用
+ *    完全同一个 Chrome 内核与 macOS Keychain 加密密钥，绝不混用 Chromium 导致 Cookies 无法解密而掉登录！
+ * 2. 真实引擎一致（反反复验证）：全程移除 `--enable-automation`、屏蔽 `navigator.webdriver`，无头模式强制使用
+ *    Chrome `--headless=new` 并复用登录时的真实非 Headless User-Agent，杜绝 `HeadlessChrome` 指纹跳变触发验证。
+ * 3. 登录稳态落盘（不秒关浏览器）：检测到登录成功后，等待 Shopify Polaris 后台主体加载、排除 2FA/验证挑战页、
+ *    3 秒二次确认 URL 未弹回登录页，并等待磁盘 Cookie/Storage 刷新完成后才优雅退出。
+ * 4. 主动弹出 `ensure` + 常驻后台会话 `daemon`：
+ *    - `ensure <SHOP>`：先静默检查；若未登录或遇到 Shopify 验证码挑战，自动弹出可见 Chrome 窗口让员工登录 1 次。
+ *    - `daemon-start <SHOP>`：在无头后台常驻 1 个本店铺专属 Chrome 实例（绑定 127.0.0.1），后续几十次
+ *      商品/页面/政策/博文写入直接通过 CDP 复用同一会话，告别频繁冷启杀进程触发 Shopify 风控！
+ * 5. 安全底线：绝不向磁盘、标准输出或报告打印 Cookies、密码、令牌或 KYC 信息。
  */
-import { mkdir, writeFile } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { spawn } from 'node:child_process';
+import net from 'node:net';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
@@ -42,17 +51,40 @@ export function profileDirForShop(shop, privateRoot = PRIVATE_ROOT) {
   return path.join(privateRoot, clean, '.chrome-profile');
 }
 
+export function sessionMetaPath(shop, privateRoot = PRIVATE_ROOT) {
+  return path.join(profileDirForShop(shop, privateRoot), '.session-meta.json');
+}
+
+export function daemonMetaPath(shop, privateRoot = PRIVATE_ROOT) {
+  return path.join(profileDirForShop(shop, privateRoot), '.daemon.json');
+}
+
 export function adminHomeUrl(shop) {
   return `https://admin.shopify.com/store/${storeHandle(shop)}`;
+}
+
+export function isShopifyChallengeUrl(rawUrl) {
+  try {
+    const parsed = new URL(String(rawUrl || ''));
+    const host = parsed.hostname.toLowerCase();
+    const pathname = parsed.pathname.toLowerCase();
+    const full = `${host}${pathname}${parsed.search}`.toLowerCase();
+    if (host.includes('accounts.shopify.com')) return true;
+    if (pathname.includes('/challenge') || pathname.includes('/checkpoint') || pathname.includes('/verify')) return true;
+    if (pathname.includes('/login') || pathname.includes('/lookup') || pathname.includes('/auth/')) return true;
+    if (full.includes('captcha') || full.includes('hcaptcha') || full.includes('turnstile')) return true;
+    return false;
+  } catch {
+    return false;
+  }
 }
 
 export function isAdminLoggedInUrl(rawUrl, shop) {
   try {
     const parsed = new URL(String(rawUrl || ''));
+    if (isShopifyChallengeUrl(rawUrl)) return false;
     const host = parsed.hostname.toLowerCase();
     const pathname = parsed.pathname.toLowerCase();
-    if (host.includes('accounts.shopify.com')) return false;
-    if (pathname.includes('/login') || pathname.includes('/lookup') || pathname.includes('/auth/')) return false;
     const handle = storeHandle(shop);
     if (host === 'admin.shopify.com' && pathname.startsWith(`/store/${handle}`)) return true;
     if (host === normalizeShop(shop) && pathname.startsWith('/admin')) return true;
@@ -62,171 +94,566 @@ export function isAdminLoggedInUrl(rawUrl, shop) {
   }
 }
 
+export function cleanHeadlessUserAgent(ua) {
+  const text = String(ua || '').trim();
+  if (!text) return '';
+  return text.replace(/HeadlessChrome\//gi, 'Chrome/');
+}
+
+export function detectSystemBrowserPath() {
+  if (process.platform === 'darwin') {
+    const macCandidates = [
+      { channel: 'chrome', executablePath: '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome' },
+      { channel: 'msedge', executablePath: '/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge' },
+    ];
+    for (const c of macCandidates) {
+      if (existsSync(c.executablePath)) return c;
+    }
+  } else if (process.platform === 'win32') {
+    const bases = [process.env.PROGRAMFILES, process.env['PROGRAMFILES(X86)'], process.env.LOCALAPPDATA].filter(Boolean);
+    for (const base of bases) {
+      const chromeExe = path.join(base, 'Google', 'Chrome', 'Application', 'chrome.exe');
+      if (existsSync(chromeExe)) return { channel: 'chrome', executablePath: chromeExe };
+    }
+    for (const base of bases) {
+      const edgeExe = path.join(base, 'Microsoft', 'Edge', 'Application', 'msedge.exe');
+      if (existsSync(edgeExe)) return { channel: 'msedge', executablePath: edgeExe };
+    }
+  }
+  return { channel: '', executablePath: '' };
+}
+
+async function readSessionMeta(shop, privateRoot = PRIVATE_ROOT) {
+  try {
+    const raw = await readFile(sessionMetaPath(shop, privateRoot), 'utf-8');
+    return JSON.parse(raw);
+  } catch {
+    return {};
+  }
+}
+
+async function writeSessionMeta(shop, patch, privateRoot = PRIVATE_ROOT) {
+  const prev = await readSessionMeta(shop, privateRoot);
+  const next = {
+    ...prev,
+    ...patch,
+    updated_at: new Date().toISOString(),
+  };
+  await mkdir(profileDirForShop(shop, privateRoot), { recursive: true, mode: 0o700 });
+  await writeFile(sessionMetaPath(shop, privateRoot), JSON.stringify(next, null, 2), { mode: 0o600 });
+  return next;
+}
+
+async function resolvePlaywright() {
+  const explicit = (process.env.FACTORY_PLAYWRIGHT || '').trim();
+  if (explicit) {
+    return import(moduleSpecifier(explicit));
+  }
+  const localPw = path.join(ROOT, 'node_modules', 'playwright', 'index.mjs');
+  if (existsSync(localPw)) {
+    return import(pathToFileURL(localPw).href);
+  }
+  const localCore = path.join(ROOT, 'node_modules', 'playwright-core', 'index.mjs');
+  if (existsSync(localCore)) {
+    return import(pathToFileURL(localCore).href);
+  }
+  return import('playwright');
+}
+
+async function detectPageChallenge(page) {
+  try {
+    const url = page.url();
+    if (isShopifyChallengeUrl(url)) return { challenged: true, reason: 'auth_or_challenge_url' };
+    const signal = await page.evaluate(() => {
+      const title = (document.title || '').toLowerCase();
+      const text = (document.body?.innerText || '').slice(0, 3000).toLowerCase();
+      const hasCaptcha = Boolean(
+        document.querySelector('iframe[src*="hcaptcha"], iframe[src*="turnstile"], iframe[src*="recaptcha"], #captcha, [data-hcaptcha-widget-id]')
+      );
+      const hasVerifyPrompt = /verify you are human|are you human|enter the authentication code|two-step authentication|security check|confirm it'?s you|输入验证码|安全验证|身份验证/.test(`${title}\n${text}`);
+      const hasAdminShell = Boolean(
+        document.querySelector('[class*="Polaris"], #AppFrameMain, nav[aria-label], [data-polaris-top-bar], main')
+      );
+      return { hasCaptcha, hasVerifyPrompt, hasAdminShell };
+    });
+    if (signal.hasCaptcha || signal.hasVerifyPrompt) {
+      return { challenged: true, reason: signal.hasCaptcha ? 'captcha' : 'verification_prompt' };
+    }
+    return { challenged: false, hasAdminShell: signal.hasAdminShell };
+  } catch {
+    return { challenged: false, hasAdminShell: false };
+  }
+}
+
+async function applyStealth(context) {
+  await context.addInitScript(() => {
+    try {
+      Object.defineProperty(navigator, 'webdriver', { get: () => undefined });
+    } catch { /* ignore */ }
+  }).catch(() => null);
+}
+
+/**
+ * Resolve channel order with strict pinning:
+ * 1. Explicit FACTORY_CHROME_CHANNEL env var
+ * 2. Previously pinned channel saved in `.session-meta.json` (prevents Keychain cookie mismatch!)
+ * 3. Locally installed Google Chrome (`chrome`) -> Microsoft Edge (`msedge`) -> bundled Chromium (`''`)
+ */
+export async function resolveChannelOrder(shop, privateRoot = PRIVATE_ROOT) {
+  const order = [];
+  const push = (ch) => {
+    if (ch !== undefined && ch !== null && !order.includes(ch)) order.push(ch);
+  };
+  const explicit = (process.env.FACTORY_CHROME_CHANNEL || '').trim();
+  if (explicit) push(explicit);
+  const meta = await readSessionMeta(shop, privateRoot);
+  if (typeof meta.channel === 'string' && meta.channel) {
+    push(meta.channel);
+  }
+  const sysBrowser = detectSystemBrowserPath();
+  if (sysBrowser.channel) push(sysBrowser.channel);
+  push('chrome');
+  push('msedge');
+  push(''); // Bundled Playwright Chromium as last resort
+  return order;
+}
+
 export async function launchPersistentAdmin(shop, { headless = true, privateRoot = PRIVATE_ROOT } = {}) {
-  const profileDir = profileDirForShop(shop, privateRoot);
+  const cleanShop = normalizeShop(shop);
+  const profileDir = profileDirForShop(cleanShop, privateRoot);
   await mkdir(profileDir, { recursive: true, mode: 0o700 });
-  const module = process.env.FACTORY_PLAYWRIGHT;
-  const playwright = await import(moduleSpecifier(module));
-  const common = {
-    headless: Boolean(headless),
-    viewport: { width: 1440, height: 960 },
-    acceptDownloads: false,
-    args: [
+  const playwright = await resolvePlaywright();
+  const meta = await readSessionMeta(cleanShop, privateRoot);
+  const savedUa = cleanHeadlessUserAgent(meta.user_agent || '');
+  const channels = await resolveChannelOrder(cleanShop, privateRoot);
+
+  let lastErr = null;
+  for (const ch of channels) {
+    const args = [
       '--disable-blink-features=AutomationControlled',
       '--no-first-run',
       '--no-default-browser-check',
-    ],
-  };
-  const explicitChannel = (process.env.FACTORY_CHROME_CHANNEL || '').trim();
-  if (explicitChannel) {
-    return playwright.chromium.launchPersistentContext(profileDir, { ...common, channel: explicitChannel });
-  }
-  try {
-    return await playwright.chromium.launchPersistentContext(profileDir, common);
-  } catch (primaryErr) {
-    for (const fallbackChannel of ['chrome', 'msedge']) {
-      try {
-        return await playwright.chromium.launchPersistentContext(profileDir, { ...common, channel: fallbackChannel });
-      } catch {
-        // Try next available system browser channel.
-      }
+      '--disable-infobars',
+    ];
+    // Use real Chrome engine in headless mode (--headless=new) instead of old HeadlessShell
+    // so cookies, Safe Storage Keychain, WebGL & TLS fingerprints remain 100% consistent.
+    if (headless && (ch === 'chrome' || ch === 'msedge')) {
+      args.push('--headless=new');
     }
-    throw primaryErr;
+    const opts = {
+      headless: Boolean(headless),
+      viewport: { width: 1440, height: 960 },
+      acceptDownloads: false,
+      ignoreDefaultArgs: ['--enable-automation'],
+      args,
+    };
+    if (ch) opts.channel = ch;
+    if (savedUa) opts.userAgent = savedUa;
+    try {
+      const context = await playwright.chromium.launchPersistentContext(profileDir, opts);
+      await applyStealth(context);
+      // Pin chosen channel (never store cookies/secrets) so future calls use identical binary & Keychain key
+      if (ch !== (meta.channel || '')) {
+        await writeSessionMeta(cleanShop, { channel: ch || 'chromium' }, privateRoot);
+      }
+      return context;
+    } catch (err) {
+      lastErr = err;
+    }
   }
+  throw lastErr || new Error('无法启动本店铺独立 Chrome 档案，请确认已安装 Google Chrome 或 Playwright');
+}
+
+async function tryConnectDaemon(shop, { privateRoot = PRIVATE_ROOT } = {}) {
+  try {
+    const raw = await readFile(daemonMetaPath(shop, privateRoot), 'utf-8');
+    const info = JSON.parse(raw);
+    if (!info.port) return null;
+    const res = await fetch(`http://127.0.0.1:${info.port}/json/version`, { signal: AbortSignal.timeout(1500) });
+    if (!res.ok) return null;
+    const playwright = await resolvePlaywright();
+    const browser = await playwright.chromium.connectOverCDP(`http://127.0.0.1:${info.port}`);
+    const context = browser.contexts()[0];
+    if (!context) {
+      await browser.close();
+      return null;
+    }
+    return { browser, context, viaDaemon: true, port: info.port };
+  } catch {
+    return null;
+  }
+}
+
+async function openAdminContext(shop, { headless = true, privateRoot = PRIVATE_ROOT } = {}) {
+  if (headless) {
+    const reused = await tryConnectDaemon(shop, { privateRoot });
+    if (reused) {
+      return {
+        context: reused.context,
+        viaDaemon: true,
+        close: async () => {
+          // Disconnect CDP handle ONLY; keep warm background daemon running so we don't cold-restart Chrome!
+          await reused.browser.close().catch(() => null);
+        },
+      };
+    }
+  }
+  const context = await launchPersistentAdmin(shop, { headless, privateRoot });
+  return {
+    context,
+    viaDaemon: false,
+    close: async () => {
+      await context.close().catch(() => null);
+    },
+  };
+}
+
+function findFreePort() {
+  return new Promise((resolve, reject) => {
+    const srv = net.createServer();
+    srv.unref();
+    srv.on('error', reject);
+    srv.listen(0, '127.0.0.1', () => {
+      const addr = srv.address();
+      const port = typeof addr === 'object' && addr ? addr.port : 0;
+      srv.close(() => resolve(port));
+    });
+  });
+}
+
+export async function startAdminDaemon(shop, { privateRoot = PRIVATE_ROOT } = {}) {
+  const cleanShop = normalizeShop(shop);
+  const existing = await tryConnectDaemon(cleanShop, { privateRoot });
+  if (existing) {
+    await existing.browser.close().catch(() => null);
+    return {
+      shop_domain: cleanShop,
+      running: true,
+      reused: true,
+      port: existing.port,
+      profile_dir: profileDirForShop(cleanShop, privateRoot),
+      checked_at: new Date().toISOString(),
+    };
+  }
+  const sysBrowser = detectSystemBrowserPath();
+  if (!sysBrowser.executablePath) {
+    return {
+      shop_domain: cleanShop,
+      running: false,
+      reused: false,
+      reason: '未找到本机 Google Chrome/Edge 可执行文件，将自动使用按需无头上下文模式。',
+      checked_at: new Date().toISOString(),
+    };
+  }
+  const profileDir = profileDirForShop(cleanShop, privateRoot);
+  await mkdir(profileDir, { recursive: true, mode: 0o700 });
+  const port = await findFreePort();
+  const meta = await readSessionMeta(cleanShop, privateRoot);
+  const savedUa = cleanHeadlessUserAgent(meta.user_agent || '');
+  const args = [
+    '--headless=new',
+    `--user-data-dir=${profileDir}`,
+    '--remote-debugging-address=127.0.0.1',
+    `--remote-debugging-port=${port}`,
+    '--disable-blink-features=AutomationControlled',
+    '--no-first-run',
+    '--no-default-browser-check',
+    '--window-size=1440,960',
+  ];
+  if (savedUa) args.push(`--user-agent=${savedUa}`);
+  const child = spawn(sysBrowser.executablePath, args, {
+    detached: true,
+    stdio: 'ignore',
+  });
+  child.unref();
+
+  const deadline = Date.now() + 12000;
+  let ready = false;
+  while (Date.now() < deadline) {
+    try {
+      const res = await fetch(`http://127.0.0.1:${port}/json/version`, { signal: AbortSignal.timeout(1000) });
+      if (res.ok) {
+        ready = true;
+        break;
+      }
+    } catch { /* wait */ }
+    await new Promise((r) => setTimeout(r, 300));
+  }
+  if (!ready) {
+    try { process.kill(child.pid); } catch { /* ignore */ }
+    throw new Error('常驻后台 Chrome 启动超时，请重试');
+  }
+  const info = {
+    shop_domain: cleanShop,
+    pid: child.pid,
+    port,
+    channel: sysBrowser.channel,
+    started_at: new Date().toISOString(),
+  };
+  await writeFile(daemonMetaPath(cleanShop, privateRoot), JSON.stringify(info, null, 2), { mode: 0o600 });
+  await writeSessionMeta(cleanShop, { channel: sysBrowser.channel }, privateRoot);
+  return {
+    ...info,
+    running: true,
+    reused: false,
+    profile_dir: profileDir,
+  };
+}
+
+export async function stopAdminDaemon(shop, { privateRoot = PRIVATE_ROOT } = {}) {
+  const cleanShop = normalizeShop(shop);
+  const metaFile = daemonMetaPath(cleanShop, privateRoot);
+  let stopped = false;
+  try {
+    const info = JSON.parse(await readFile(metaFile, 'utf-8'));
+    if (info.pid) {
+      try {
+        process.kill(info.pid, 'SIGTERM');
+        stopped = true;
+      } catch { /* already dead */ }
+    }
+  } catch { /* no daemon */ }
+  await rm(metaFile, { force: true }).catch(() => null);
+  return {
+    shop_domain: cleanShop,
+    stopped,
+    checked_at: new Date().toISOString(),
+  };
+}
+
+async function saveStatusEvidence(cleanShop, result, privateRoot = PRIVATE_ROOT) {
+  const evidenceDir = path.join(privateRoot, cleanShop, 'evidence');
+  await mkdir(evidenceDir, { recursive: true, mode: 0o700 });
+  await writeFile(
+    path.join(evidenceDir, 'admin-session-status.json'),
+    JSON.stringify(result, null, 2),
+    { mode: 0o600 },
+  );
 }
 
 export async function checkAdminSessionStatus(shop, { privateRoot = PRIVATE_ROOT } = {}) {
   const cleanShop = normalizeShop(shop);
   const profileDir = profileDirForShop(cleanShop, privateRoot);
-  const context = await launchPersistentAdmin(cleanShop, { headless: true, privateRoot });
+  const handle = await openAdminContext(cleanShop, { headless: true, privateRoot });
   try {
-    const page = context.pages()[0] || await context.newPage();
+    const page = handle.context.pages()[0] || await handle.context.newPage();
     await page.goto(adminHomeUrl(cleanShop), { waitUntil: 'domcontentloaded', timeout: 30000 });
-    await page.waitForTimeout(1800);
+    await page.waitForTimeout(2200);
     const currentUrl = page.url();
-    const loggedIn = isAdminLoggedInUrl(currentUrl, cleanShop);
+    const challenge = await detectPageChallenge(page);
+    const loggedIn = isAdminLoggedInUrl(currentUrl, cleanShop) && !challenge.challenged;
     const title = await page.title().catch(() => '');
     const result = {
       shop_domain: cleanShop,
       logged_in: loggedIn,
+      challenge_detected: Boolean(challenge.challenged),
+      challenge_reason: challenge.reason || '',
       headless: true,
+      via_daemon: handle.viaDaemon,
       url: currentUrl,
       title,
       profile_dir: profileDir,
       checked_at: new Date().toISOString(),
       next_hint: loggedIn
-        ? '后台静默会话有效：所有读写、传图与验收均可直接在 headless 无头后台运行，不会抢占员工鼠标。'
-        : `独立档案尚未登录 Shopify 后台，请运行 node scripts/admin-session.mjs login ${cleanShop} 完成一次性登录。`,
+        ? '后台静默会话有效：已固定本机 Chrome 档案，后续读写与传图可直接静默执行，零抢鼠标、无需重复登录。'
+        : challenge.challenged
+          ? '检测到 Shopify 登录或安全验证挑战，工具将自动弹出本店铺独立 Chrome 窗口供员工完成一次验证。'
+          : '独立店铺档案尚未登录 Shopify 后台，工具将自动弹出本店铺独立 Chrome 窗口供员工一次性登录。',
     };
-    const evidenceDir = path.join(privateRoot, cleanShop, 'evidence');
-    await mkdir(evidenceDir, { recursive: true, mode: 0o700 });
-    await writeFile(
-      path.join(evidenceDir, 'admin-session-status.json'),
-      JSON.stringify(result, null, 2),
-      { mode: 0o600 },
-    );
+    await saveStatusEvidence(cleanShop, result, privateRoot);
     return result;
   } finally {
-    await context.close();
+    await handle.close();
   }
 }
 
-export async function interactiveLoginOnce(shop, { timeoutSeconds = 300, privateRoot = PRIVATE_ROOT } = {}) {
+export async function interactiveLoginOnce(shop, { timeoutSeconds = 300, privateRoot = PRIVATE_ROOT, startDaemonAfter = true } = {}) {
   const cleanShop = normalizeShop(shop);
   const profileDir = profileDirForShop(cleanShop, privateRoot);
+  // Stop any headless daemon holding the profile lock before launching visible Chrome window
+  await stopAdminDaemon(cleanShop, { privateRoot });
   const context = await launchPersistentAdmin(cleanShop, { headless: false, privateRoot });
   try {
     const page = context.pages()[0] || await context.newPage();
+    // Capture real non-headless User-Agent so subsequent headless calls match 100% identically
+    const realUa = cleanHeadlessUserAgent(await page.evaluate(() => navigator.userAgent).catch(() => ''));
+    if (realUa) {
+      await writeSessionMeta(cleanShop, { user_agent: realUa }, privateRoot);
+    }
     await page.goto(adminHomeUrl(cleanShop), { waitUntil: 'domcontentloaded', timeout: 30000 });
     const deadline = Date.now() + Math.max(30, Number(timeoutSeconds) || 300) * 1000;
-    let loggedIn = isAdminLoggedInUrl(page.url(), cleanShop);
-    while (!loggedIn && Date.now() < deadline) {
+    let settledLoggedIn = false;
+    while (Date.now() < deadline) {
+      const url = page.url();
+      if (isAdminLoggedInUrl(url, cleanShop)) {
+        const challenge = await detectPageChallenge(page);
+        if (!challenge.challenged) {
+          // Wait for Polaris admin shell & session cookies to fully settle (NEVER close immediately!)
+          await page.waitForLoadState('networkidle', { timeout: 10000 }).catch(() => null);
+          await page.waitForTimeout(3000);
+          const recheckUrl = page.url();
+          const recheckChallenge = await detectPageChallenge(page);
+          if (isAdminLoggedInUrl(recheckUrl, cleanShop) && !recheckChallenge.challenged) {
+            // Extra flush window so Chrome commits SQLite Cookies & LocalStorage cleanly before close
+            await page.waitForTimeout(2000);
+            settledLoggedIn = true;
+            break;
+          }
+        }
+      }
       await page.waitForTimeout(1500);
-      loggedIn = isAdminLoggedInUrl(page.url(), cleanShop);
     }
     const result = {
       shop_domain: cleanShop,
-      logged_in: loggedIn,
+      logged_in: settledLoggedIn,
       headless: false,
+      session_settled: settledLoggedIn,
       url: page.url(),
       profile_dir: profileDir,
       checked_at: new Date().toISOString(),
-      next_hint: loggedIn
-        ? '一次性登录已完成并保存至独立店铺档案，可见窗口已关闭；后续全程使用无头后台静默执行，零抢鼠标。'
-        : '等待登录超时，请重新运行 login 命令并完成 Shopify 后台登录。',
+      next_hint: settledLoggedIn
+        ? '一次性登录已完成并等待会话稳态落盘至本店铺独立 Chrome 档案，后续将自动复用同一会话，无需反复登录。'
+        : '等待登录超时，请重新触发一次登录窗口并完成 Shopify 后台登录。',
     };
-    const evidenceDir = path.join(privateRoot, cleanShop, 'evidence');
-    await mkdir(evidenceDir, { recursive: true, mode: 0o700 });
-    await writeFile(
-      path.join(evidenceDir, 'admin-session-status.json'),
-      JSON.stringify(result, null, 2),
-      { mode: 0o600 },
-    );
+    await saveStatusEvidence(cleanShop, result, privateRoot);
     return result;
   } finally {
     await context.close();
+    // Optionally spin up warm background daemon immediately after login succeeds so all subsequent ops reuse it
+    if (startDaemonAfter) {
+      await startAdminDaemon(cleanShop, { privateRoot }).catch(() => null);
+    }
   }
 }
 
-export async function batchUploadFilesHeadless(shop, targetUrl, files, { selector = 'input[type="file"]', privateRoot = PRIVATE_ROOT } = {}) {
+/**
+ * One-step smart login assurance:
+ * 1. Checks silently in headless Chrome first (reusing warm daemon if running).
+ * 2. If not logged in OR Shopify triggered a challenge/CAPTCHA, AUTOMATICALLY pops up
+ *    the visible Chrome window once, waits for full session settlement, and resumes!
+ */
+export async function ensureAdminSession(shop, { timeoutSeconds = 300, privateRoot = PRIVATE_ROOT } = {}) {
+  const cleanShop = normalizeShop(shop);
+  const status = await checkAdminSessionStatus(cleanShop, { privateRoot });
+  if (status.logged_in && !status.challenge_detected) {
+    // Ensure warm daemon is running so subsequent operations stay in one session
+    const daemon = await startAdminDaemon(cleanShop, { privateRoot }).catch(() => ({ running: false }));
+    return {
+      ...status,
+      action_taken: 'reused_existing_session',
+      daemon_running: Boolean(daemon.running),
+    };
+  }
+  const loginRes = await interactiveLoginOnce(cleanShop, {
+    timeoutSeconds,
+    privateRoot,
+    startDaemonAfter: true,
+  });
+  return {
+    ...loginRes,
+    action_taken: status.challenge_detected ? 'auto_popup_challenge_recovery' : 'auto_popup_login',
+  };
+}
+
+export async function batchUploadFilesHeadless(shop, targetUrl, files, { selector = 'input[type="file"]', privateRoot = PRIVATE_ROOT, autoLogin = false } = {}) {
   const cleanShop = normalizeShop(shop);
   const resolvedFiles = files.map((f) => path.resolve(f));
   if (!resolvedFiles.length) {
     throw new Error('至少需要提供 1 个待上传的本地文件路径');
   }
-  const context = await launchPersistentAdmin(cleanShop, { headless: true, privateRoot });
-  try {
-    const page = context.pages()[0] || await context.newPage();
-    await page.goto(targetUrl, { waitUntil: 'domcontentloaded', timeout: 35000 });
-    await page.waitForTimeout(2000);
-    if (!isAdminLoggedInUrl(page.url(), cleanShop)) {
-      throw new Error(`独立店铺档案未登录或会话已失效，请先执行一次 admin-session.mjs login ${cleanShop}`);
+  const attemptUpload = async () => {
+    const handle = await openAdminContext(cleanShop, { headless: true, privateRoot });
+    try {
+      const page = handle.viaDaemon ? await handle.context.newPage() : (handle.context.pages()[0] || await handle.context.newPage());
+      try {
+        await page.goto(targetUrl, { waitUntil: 'domcontentloaded', timeout: 35000 });
+        await page.waitForTimeout(2200);
+        const challenge = await detectPageChallenge(page);
+        if (!isAdminLoggedInUrl(page.url(), cleanShop) || challenge.challenged) {
+          return { needsLogin: true, url: page.url(), challenge: challenge.reason || 'not_logged_in' };
+        }
+        const input = page.locator(selector).first();
+        await input.waitFor({ state: 'attached', timeout: 15000 });
+        // 直接通过 Playwright setInputFiles 一次性批量注入，绝不触发系统原生文件选择弹窗
+        await input.setInputFiles(resolvedFiles);
+        await page.waitForTimeout(Math.min(12000, 2500 + resolvedFiles.length * 1000));
+        return {
+          needsLogin: false,
+          shop_domain: cleanShop,
+          url: page.url(),
+          headless: true,
+          via_daemon: handle.viaDaemon,
+          uploaded_count: resolvedFiles.length,
+          files: resolvedFiles.map((f) => path.basename(f)),
+          completed_at: new Date().toISOString(),
+        };
+      } finally {
+        if (handle.viaDaemon) await page.close().catch(() => null);
+      }
+    } finally {
+      await handle.close();
     }
-    const input = page.locator(selector).first();
-    await input.waitFor({ state: 'attached', timeout: 15000 });
-    // 直接通过 Playwright setInputFiles 一次性批量注入，严禁触发 Windows 原生文件选择弹窗！
-    await input.setInputFiles(resolvedFiles);
-    await page.waitForTimeout(Math.min(12000, 2500 + resolvedFiles.length * 1000));
-    return {
-      shop_domain: cleanShop,
-      url: page.url(),
-      headless: true,
-      uploaded_count: resolvedFiles.length,
-      files: resolvedFiles.map((f) => path.basename(f)),
-      completed_at: new Date().toISOString(),
-    };
-  } finally {
-    await context.close();
+  };
+
+  let res = await attemptUpload();
+  if (res.needsLogin && autoLogin) {
+    const login = await interactiveLoginOnce(cleanShop, { privateRoot, startDaemonAfter: true });
+    if (!login.logged_in) {
+      throw new Error('等待员工完成 Shopify 登录超时，无法继续批量上传图片');
+    }
+    res = await attemptUpload();
   }
+  if (res.needsLogin) {
+    throw new Error(`本店铺登录态已失效或触发验证（${res.challenge}），请先由工具执行一次 ensure 自动弹窗登录后重试`);
+  }
+  return res;
 }
 
-export async function captureAdminPageHeadless(shop, targetUrl, outDir, { privateRoot = PRIVATE_ROOT } = {}) {
+export async function captureAdminPageHeadless(shop, targetUrl, outDir, { privateRoot = PRIVATE_ROOT, autoLogin = false } = {}) {
   const cleanShop = normalizeShop(shop);
   await mkdir(outDir, { recursive: true, mode: 0o700 });
-  const context = await launchPersistentAdmin(cleanShop, { headless: true, privateRoot });
-  try {
-    const page = context.pages()[0] || await context.newPage();
-    await page.goto(targetUrl, { waitUntil: 'domcontentloaded', timeout: 35000 });
-    await page.waitForTimeout(2200);
-    const loggedIn = isAdminLoggedInUrl(page.url(), cleanShop);
-    const screenshotPath = path.join(outDir, 'admin-capture-1440.png');
-    await page.screenshot({ path: screenshotPath, fullPage: true, timeout: 25000 });
-    const text = await page.evaluate(() => (document.body?.innerText || '').trim().slice(0, 12000)).catch(() => '');
-    const meta = {
-      shop_domain: cleanShop,
-      logged_in: loggedIn,
-      headless: true,
-      url: page.url(),
-      title: await page.title().catch(() => ''),
-      screenshot: screenshotPath,
-      text_excerpt: text,
-      captured_at: new Date().toISOString(),
-    };
-    await writeFile(path.join(outDir, 'admin-capture.json'), JSON.stringify(meta, null, 2), { mode: 0o600 });
-    return meta;
-  } finally {
-    await context.close();
+  const runCapture = async () => {
+    const handle = await openAdminContext(cleanShop, { headless: true, privateRoot });
+    try {
+      const page = handle.viaDaemon ? await handle.context.newPage() : (handle.context.pages()[0] || await handle.context.newPage());
+      try {
+        await page.goto(targetUrl, { waitUntil: 'domcontentloaded', timeout: 35000 });
+        await page.waitForTimeout(2200);
+        const challenge = await detectPageChallenge(page);
+        const loggedIn = isAdminLoggedInUrl(page.url(), cleanShop) && !challenge.challenged;
+        const screenshotPath = path.join(outDir, 'admin-capture-1440.png');
+        await page.screenshot({ path: screenshotPath, fullPage: true, timeout: 25000 });
+        const text = await page.evaluate(() => (document.body?.innerText || '').trim().slice(0, 12000)).catch(() => '');
+        const meta = {
+          shop_domain: cleanShop,
+          logged_in: loggedIn,
+          challenge_detected: Boolean(challenge.challenged),
+          challenge_reason: challenge.reason || '',
+          headless: true,
+          via_daemon: handle.viaDaemon,
+          url: page.url(),
+          title: await page.title().catch(() => ''),
+          screenshot: screenshotPath,
+          text_excerpt: text,
+          captured_at: new Date().toISOString(),
+        };
+        await writeFile(path.join(outDir, 'admin-capture.json'), JSON.stringify(meta, null, 2), { mode: 0o600 });
+        return meta;
+      } finally {
+        if (handle.viaDaemon) await page.close().catch(() => null);
+      }
+    } finally {
+      await handle.close();
+    }
+  };
+  let meta = await runCapture();
+  if ((!meta.logged_in || meta.challenge_detected) && autoLogin) {
+    const login = await interactiveLoginOnce(cleanShop, { privateRoot, startDaemonAfter: true });
+    if (login.logged_in) {
+      meta = await runCapture();
+    }
   }
+  return meta;
 }
 
 function isMainEntry() {
@@ -242,11 +669,14 @@ if (isMainEntry()) {
   const [command, shop, ...rest] = argv;
   if (!command || ['--help', '-h', 'help'].includes(command)) {
     console.log([
-      '用法: node scripts/admin-session.mjs <status|login|upload-files|capture> <SHOP.myshopify.com> [参数]',
+      '用法: node scripts/admin-session.mjs <ensure|status|login|daemon-start|daemon-stop|upload-files|capture> <SHOP.myshopify.com> [参数]',
+      '  ensure <SHOP> [--timeout 300]                智能确保登录：先静默检查并启动常驻会话，未登录/遇验证时自动弹出独立窗口（推荐）',
       '  status <SHOP>                                无头静默检查独立店铺档案登录态（零抢鼠标）',
-      '  login <SHOP> [--timeout 300]                 仅首次登录时弹出独立窗口，登录后自动关闭并保存会话',
-      '  upload-files <SHOP> <ADMIN_URL> <F1> [F2..]  无头批量注入上传图片（不弹 Windows 文件框、零抢鼠标）',
-      '  capture <SHOP> <ADMIN_URL> <OUT_DIR>         无头静默读取后台页面原文与截图（零抢鼠标）',
+      '  login <SHOP> [--timeout 300]                 弹出独立 Chrome 窗口完成一次性登录，稳态落盘后自动切入常驻后台会话',
+      '  daemon-start <SHOP>                          启动本店铺专属无头常驻 Chrome 会话（单进程复用，杜绝反复冷启触发验证）',
+      '  daemon-stop <SHOP>                           优雅关闭本店铺无头常驻 Chrome 会话',
+      '  upload-files <SHOP> <ADMIN_URL> <F1> [F2..]  无头批量注入上传图片（零系统文件弹窗、零抢鼠标，支持 --auto-login）',
+      '  capture <SHOP> <ADMIN_URL> <OUT_DIR>         无头静默读取后台页面原文与截图（零抢鼠标，支持 --auto-login）',
     ].join('\n'));
     process.exit(0);
   }
@@ -254,17 +684,26 @@ if (isMainEntry()) {
     const idx = rest.indexOf(name);
     return idx >= 0 && idx + 1 < rest.length ? rest[idx + 1] : '';
   };
+  const hasFlag = (name) => rest.includes(name);
   let output;
-  if (command === 'status') {
+  if (command === 'ensure') {
+    output = await ensureAdminSession(shop, { timeoutSeconds: Number(flag('--timeout') || 300) });
+  } else if (command === 'status') {
     output = await checkAdminSessionStatus(shop);
   } else if (command === 'login') {
     output = await interactiveLoginOnce(shop, { timeoutSeconds: Number(flag('--timeout') || 300) });
+  } else if (command === 'daemon-start') {
+    output = await startAdminDaemon(shop);
+  } else if (command === 'daemon-stop') {
+    output = await stopAdminDaemon(shop);
   } else if (command === 'upload-files') {
-    const [targetUrl, ...files] = rest;
-    output = await batchUploadFilesHeadless(shop, targetUrl, files);
+    const positional = rest.filter((a) => a !== '--auto-login');
+    const [targetUrl, ...files] = positional;
+    output = await batchUploadFilesHeadless(shop, targetUrl, files, { autoLogin: hasFlag('--auto-login') });
   } else if (command === 'capture') {
-    const [targetUrl, outDir] = rest;
-    output = await captureAdminPageHeadless(shop, targetUrl, outDir);
+    const positional = rest.filter((a) => a !== '--auto-login');
+    const [targetUrl, outDir] = positional;
+    output = await captureAdminPageHeadless(shop, targetUrl, outDir, { autoLogin: hasFlag('--auto-login') });
   } else {
     throw new Error(`未知子命令：${command}`);
   }
