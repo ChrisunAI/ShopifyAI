@@ -181,3 +181,26 @@ def private_reference(store, data, key):
     if record.get("referenced_sha256") != hashlib.sha256(content).hexdigest():
         raise ValueError("私有地址/仓库资料已修改，请重新确认：" + key)
     return content
+
+
+FREE_WEBMAIL_RE = re.compile(r"@(?:gmail|yahoo|hotmail|outlook|live|qq|163|126|icloud|foxmail|sina|sohu)\.com\b", re.I)
+PO_BOX_RE = re.compile(r"\bP\.?\s*O\.?\s*Box\b", re.I)
+CJK_RE = re.compile(r"[\u4e00-\u9fff\u3400-\u4dbf]")
+
+
+def audit_fact_risks(data):
+    """Detect common employee input GMC traps EARLY (at Step 2 before generating pages/footer)."""
+    values = confirmed(data) if isinstance(data, dict) and "fields" in data else dict(data or {})
+    warnings = []
+    email = str(values.get("company.support_email") or "").strip()
+    if email and FREE_WEBMAIL_RE.search(email):
+        warnings.append(f"客服邮箱 {email} 为免费个人邮箱，极易触发 GMC 虚假陈述拒审，建议改用主域名企业邮箱（如 support@主域名）")
+    addr = str(values.get("company.public_contact_address") or "").strip()
+    if addr and PO_BOX_RE.search(addr):
+        warnings.append("公开商业地址包含 P.O. Box（邮政信箱），易触发 GMC 实体地址核验失败，请填写真实街道地址")
+    brand = str(values.get("brand.display_name") or "").strip()
+    markets = market_countries(values)
+    non_zh = any(not str(values.get(f"market.{m}.language") or "").lower().startswith("zh") for m in markets)
+    if non_zh and brand and CJK_RE.search(brand):
+        warnings.append(f"非中文市场品牌名（{brand}）含中文字符，请改为目标市场英文/本地化品牌名")
+    return warnings

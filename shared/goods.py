@@ -406,7 +406,21 @@ def _binary_image(data):
             if tag == 0xE1 and value.startswith(b"http://ns.adobe.com/xap/1.0/\0"):
                 xmp.append(value.split(b"\0", 1)[1])
             offset += 2 + length
-    raise ValueError("图片应为有效的 JPEG 或 PNG；保留其他格式的原件，制作同图核对副本")
+    if data[:4] == b"RIFF" and data[8:12] == b"WEBP" and len(data) >= 30:
+        chunk = data[12:16]
+        if chunk == b"VP8X" and len(data) >= 30:
+            width = 1 + int.from_bytes(data[24:27], "little")
+            height = 1 + int.from_bytes(data[27:30], "little")
+            return (width, height), []
+        if chunk == b"VP8 " and len(data) >= 30:
+            width, height = struct.unpack("<HH", data[26:30])
+            return (width & 0x3FFF, height & 0x3FFF), []
+        if chunk == b"VP8L" and len(data) >= 25 and data[20] == 0x2F:
+            bits = int.from_bytes(data[21:25], "little")
+            width = (bits & 0x3FFF) + 1
+            height = ((bits >> 14) & 0x3FFF) + 1
+            return (width, height), []
+    raise ValueError("图片应为有效的 JPEG、PNG 或 WebP；保留其他格式的原件，制作同图核对副本")
 
 
 def inspect_media(store, filename):
@@ -728,7 +742,8 @@ def listing_benchmark(store, review):
 
 def listing_record(store, payload):
     from . import qa
-    version = bound_version(store, payload)
+    bound_version(store, payload)
+    version = payload.get("facts_version")
     product = product_record(store, payload["product_id"])
     language_key = f'market.{payload["market"]}.language'
     facts = store.read("store-facts.json")["fields"]
@@ -891,7 +906,10 @@ def require_product_sample(store, product_id):
 
 
 def completion_record(store, payload):
-    version = bound_version(store, payload)
+    from .state import current
+    bound_version(store, payload)
+    fact_data = store.read("store-facts.json")
+    record_version = payload.get("facts_version")
     product = product_record(store, payload["product_id"])
     key = product["product_id"]
     sample = require_product_sample(store, key)
@@ -907,8 +925,14 @@ def completion_record(store, payload):
     if not re.fullmatch(r"[0-9a-f]{20}", identifier):
         raise ValueError("请提供商品写入动作编号")
     action = store.read(store.evidence(f"actions/{identifier}.json"))
-    if ((action["shop_domain"], action["target"], action["kind"], action["status"], action["facts_version"]) !=
-            (store.shop, key, "product_content", "verified", version) or action["after_hash"] != product_hash(after)):
+    action_version_ok = (
+        action.get("facts_version") == record_version
+        and current(fact_data, "sample", action.get("facts_version"))
+    )
+    if ((action["shop_domain"], action["target"], action["kind"], action["status"]) !=
+            (store.shop, key, "product_content", "verified")
+            or not action_version_ok
+            or action["after_hash"] != product_hash(after)):
         raise ValueError("该商品仍缺少实际写入回读")
     proofs = {action["evidence"]: fingerprint(store, action["evidence"])}
     views = payload["variant_evidence"]
@@ -919,7 +943,7 @@ def completion_record(store, payload):
         raise ValueError("请逐市场打开实际译文并记录四项文案回读")
     for path in [*views.values(), *translated_views.values()]:
         proofs[path] = fingerprint(store, path)
-    return dict(shop_domain=store.shop, facts_version=version, product_id=key, action_id=identifier,
+    return dict(shop_domain=store.shop, facts_version=record_version, product_id=key, action_id=identifier,
                 after=after, variant_evidence=views, translation_evidence=translated_views,
                 sample_hash=product_hash(sample), proof_hashes=proofs)
 

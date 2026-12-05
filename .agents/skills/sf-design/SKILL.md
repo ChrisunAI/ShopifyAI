@@ -10,7 +10,7 @@ description: 建站助手内部的首页 ImageGen 素材定制、Dawn 2.0 组件
 ## 1. 先建页面、商品系列与多品类导航（消除默认菜单、Products 标题和 404）
 
 - 在推送在线 Dawn 主题前，先按 [页面与导航](../sf-pages/SKILL.md) 完成独立页面、内置政策同步及顶部/页脚原生菜单配置；
-- 按商品品类创建 **2–4 个有意义的 Shopify Collection**（如服饰的 Tops / Dresses / New Arrivals；3C 的 Chargers / Cables / Travel Kits；家居的 Blackout Curtains / Pleated Shades），彻底告别干瘪的默认 `"Products"` 列表页；当系列超过 1 个时，顶部 Header 菜单同步挂载核心主分类入口。
+- 按商品品类创建 **2–4 个有意义的 Shopify Collection**（如服饰的 Tops / Dresses / New Arrivals；3C 的 Chargers / Cables / Travel Kits；家居的 Blackout Curtains / Pleated Shades），彻底告别干瘪的默认 `"Products"` 列表页；当系列超过 1 个时，顶部 Header 菜单同步挂载核心主分类入口；**若为单品店或仅 1–2 款商品的少品店**，跳过 `sf-category-grid`（避免重复或空分类卡），直接使用 `single_hero_deep_dive` 首页编排。
 
 ## 2. 强制使用 ImageGen 按本品类调性定制全站视觉素材
 

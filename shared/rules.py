@@ -217,13 +217,23 @@ def source_report(queries, findings, linked_domains=(), identity=None):
                                for scope in ("domain", "domain_safety", "domain_history", "brand_trademark")})
 
 
+def _is_fake_ip_proxy(addr):
+    """Detect Clash/Surge/Shadowrocket TUN Fake-IP benchmark range 198.18.0.0/15."""
+    try:
+        parts = [int(p) for p in str(addr).split(".")]
+        return len(parts) == 4 and parts[0] == 198 and parts[1] in (18, 19)
+    except ValueError:
+        return False
+
+
 def domain_probe(hostname):
     import json
     from ipaddress import ip_address
     from urllib.request import Request, urlopen
     host = domain(hostname)
     addresses = sorted({row[4][0] for row in socket.getaddrinfo(host, 443, type=socket.SOCK_STREAM)})
-    if not addresses or any(not ip_address(addr).is_global for addr in addresses):
+    via_proxy = bool(addresses) and all(_is_fake_ip_proxy(addr) for addr in addresses)
+    if not addresses or (not via_proxy and any(not ip_address(addr).is_global for addr in addresses)):
         raise ValueError("域名必须解析到公开可访问地址")
     with socket.create_connection((addresses[0], 443), timeout=8) as connection:
         with ssl.create_default_context().wrap_socket(connection, server_hostname=host) as secured:
@@ -254,6 +264,7 @@ def domain_probe(hostname):
     return dict(
         host=host,
         addresses=addresses,
+        via_proxy=via_proxy,
         tls=tls_version,
         http_status=http_status,
         final_url=final_url,

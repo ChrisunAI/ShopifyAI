@@ -5,7 +5,7 @@
 ## 员工安装与开始（主力适配 Mac mini M4 / macOS Apple Silicon，兼原生支持 Windows）
 
 1. **获取最新版本（推荐直接解压团队安装包，避免 GitHub 断连）**：
-   - 解压团队提供的 `ShopifyAI建站助手-v10.9.3.zip`，保留隐藏的 `.agents` 文件夹（支持含空格或中文的文件夹路径）；
+   - 解压团队提供的 `ShopifyAI建站助手-v10.9.4.zip`，保留隐藏的 `.agents` 文件夹（支持含空格或中文的文件夹路径）；
    - 已有仓库访问权限的员工也可以运行 `git clone https://github.com/ChrisunAI/ShopifyAI.git ShopifyAI建站助手`。
 2. **管理员首次装机自检（仅新机器首次执行 1 次，日常建站员工绝无需碰终端命令）**：
    - **Mac mini M4 / macOS（主力推荐）**：运行 `bash scripts/install.sh`（自动补齐 `/opt/homebrew/bin` 路径、安装项目内 Playwright 与 Shopify CLI、固定复用本机 Google Chrome）。

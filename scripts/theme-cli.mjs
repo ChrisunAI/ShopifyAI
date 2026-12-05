@@ -29,9 +29,24 @@ const SHOP_RE = /^[a-z0-9][a-z0-9-]*\.myshopify\.com$/i;
 const AUTH_ERROR_RE = /don'?t have permission|not authorized|unauthorized|invalid session|expired|access denied|forbidden|store .* not found|failed to authenticate|login required|re-?authenticate|different account/i;
 
 export function normalizeShop(shop) {
-  const clean = String(shop || '').trim().toLowerCase();
+  let raw = String(shop || '').trim();
+  if (/^https?:\/\//i.test(raw) || raw.includes('/')) {
+    try {
+      const parsed = new URL(/^https?:\/\//i.test(raw) ? raw : `https://${raw}`);
+      const host = parsed.hostname.toLowerCase();
+      if (host === 'admin.shopify.com') {
+        const m = parsed.pathname.match(/^\/store\/([a-z0-9-]+)/i);
+        if (m) raw = `${m[1].toLowerCase()}.myshopify.com`;
+      } else {
+        raw = host;
+      }
+    } catch {
+      // fall through
+    }
+  }
+  const clean = raw.trim().toLowerCase();
   if (!SHOP_RE.test(clean)) {
-    throw new Error(`店铺域名必须为完整的 myshopify.com 格式，收到：${shop}`);
+    throw new Error(`店铺域名必须为完整的 myshopify.com 格式（或 admin.shopify.com/store/<店铺> 网址），收到：${shop}`);
   }
   return clean;
 }

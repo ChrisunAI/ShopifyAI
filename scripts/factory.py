@@ -372,7 +372,11 @@ def run(args):
     if args.job == "sync":
         return state.sync_snapshot(store, data, data.get("binding_id"))
     if args.job == "update-facts":
-        return facts.update(store, data, args.revision)
+        updated = facts.update(store, data, args.revision)
+        risk_warnings = facts.audit_fact_risks(updated)
+        if risk_warnings:
+            return {**updated, "gmc_risk_warnings": risk_warnings}
+        return updated
     if args.job == "phase":
         return state.phase(store, args.phase, args.status, args.actor, **data)
     if args.job == "research":

@@ -7,15 +7,15 @@ from pathlib import Path
 from zipfile import ZipFile
 
 from scripts import demo, release
-from shared import actions, approvals, audit, delivery, design, facts, pages, qa, rules, state
+from shared import actions, approvals, audit, delivery, design, facts, goods, pages, qa, rules, state
 from shared.storage import now
 
 try:
     from tests.approval_fixture import install_design
-    from tests.test_media_quality import write_png
+    from tests.test_media_quality import install_product_samples, write_png
 except ImportError:
     from approval_fixture import install_design
-    from test_media_quality import write_png
+    from test_media_quality import install_product_samples, write_png
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -399,6 +399,80 @@ class V109FrictionlessMacLiveDawnTest(unittest.TestCase):
 
         browser_src = (ROOT / "scripts/browser.mjs").read_text(encoding="utf-8")
         self.assertIn("welcome to our store", browser_src)
+
+    def test_employee_chaos_scenarios_webp_logo_version_bump_fake_ip_and_pasted_urls(self):
+        # 1. WebP product images (VP8X) parse cleanly without crashing
+        with tempfile.TemporaryDirectory() as tmp:
+            store, proof, binding_id = self._make_new_live_store(tmp)
+            # Minimal valid RIFF WEBP VP8X header for 1200x1200 image
+            w_m1 = (1200 - 1).to_bytes(3, "little")
+            h_m1 = (1200 - 1).to_bytes(3, "little")
+            webp_bytes = b"RIFF" + (26).to_bytes(4, "little") + b"WEBPVP8X" + (10).to_bytes(4, "little") + b"\x00\x00\x00\x00" + w_m1 + h_m1
+            webp_path = store.file("media/source-item.webp")
+            webp_path.parent.mkdir(parents=True, exist_ok=True)
+            webp_path.write_bytes(webp_bytes)
+            info = goods.inspect_media(store, "media/source-item.webp")
+            self.assertEqual(info["dimensions"], [1200, 1200])
+
+            # 2. Saving brand.logo_asset in Step 4 (bumping facts_version 1 -> 2) MUST NOT invalidate Step 3 completed products!
+            fr_store = demo.make_shop(Path(tmp), "FR")
+            demo.install_facts(fr_store, "FR")
+            fr_proof = "evidence/merchant-fixture.txt"
+            install_product_samples(fr_store, ids=("42",))
+            version_before = fr_store.read("store-facts.json")["version"]
+            sample = goods.require_product_sample(fr_store, "42")
+            desired = dict(sample["listing"], media=sample["approved_media"], replace_media=True)
+            state.approve(fr_store, "C", "employee", fr_proof, version_before, "sample-1")
+            act = actions.prepare(fr_store, "product_content", "42", {"title": "Old", "media": []}, desired, "product", fr_proof)
+            actions.verify(fr_store, act["id"], desired, fr_proof, now())
+            goods.complete_product(fr_store, {
+                "shop_domain": fr_store.shop,
+                "facts_version": version_before,
+                "product_id": "42",
+                "action_id": act["id"],
+                "after": desired,
+                "variant_evidence": {"v-42": fr_proof},
+            })
+            # Now bump facts_version by adding brand.logo_asset (Step 4!)
+            facts.update(fr_store, {
+                "brand.logo_asset": facts.make_record("shopify://shop_images/logo.png", "merchant", "confirmed", fr_proof, actor="employee"),
+            }, version_before)
+            self.assertEqual(fr_store.read("store-facts.json")["version"], version_before + 1)
+            # Step 3 completed product MUST remain valid!
+            self.assertEqual(goods.require_catalog_complete(fr_store), ["42"])
+
+        # 3. Clash/Surge Fake-IP 198.18.x.x detected accurately
+        self.assertTrue(rules._is_fake_ip_proxy("198.18.0.42"))
+        self.assertTrue(rules._is_fake_ip_proxy("198.19.12.1"))
+        self.assertFalse(rules._is_fake_ip_proxy("127.0.0.1"))
+        self.assertFalse(rules._is_fake_ip_proxy("23.227.38.65"))
+
+        # 4. Early GMC fact risk warnings catch gmail, P.O. Box, and Chinese brand name on US store
+        risks = facts.audit_fact_risks({
+            "company.support_email": "owner@gmail.com",
+            "company.public_contact_address": "P.O. Box 123, Austin, TX 78701",
+            "brand.display_name": "测试家居",
+            "market.US.language": "en",
+        })
+        self.assertEqual(len(risks), 3)
+
+        # 5. normalizeShop accepts pasted Shopify admin URLs and full https URLs
+        admin_script = ROOT / "scripts/admin-session.mjs"
+        theme_script = ROOT / "scripts/theme-cli.mjs"
+        probe = (
+            f"import * as adm from {json.dumps(admin_script.as_uri())};"
+            f"import * as thm from {json.dumps(theme_script.as_uri())};"
+            "console.log(JSON.stringify({"
+            "  a1: adm.normalizeShop('https://admin.shopify.com/store/my-cool-store/products'),"
+            "  a2: adm.normalizeShop('https://MY-COOL-STORE.myshopify.com/admin'),"
+            "  t1: thm.normalizeShop('https://admin.shopify.com/store/my-cool-store/themes'),"
+            "}));"
+        )
+        res = subprocess.run(["node", "--input-type=module", "-e", probe], capture_output=True, text=True, check=True)
+        parsed = json.loads(res.stdout)
+        self.assertEqual(parsed["a1"], "my-cool-store.myshopify.com")
+        self.assertEqual(parsed["a2"], "my-cool-store.myshopify.com")
+        self.assertEqual(parsed["t1"], "my-cool-store.myshopify.com")
 
 
 if __name__ == "__main__":

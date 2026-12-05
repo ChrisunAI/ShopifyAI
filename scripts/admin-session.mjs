@@ -35,9 +35,24 @@ function moduleSpecifier(entry) {
 }
 
 export function normalizeShop(shop) {
-  const clean = String(shop || '').trim().toLowerCase();
+  let raw = String(shop || '').trim();
+  if (/^https?:\/\//i.test(raw) || raw.includes('/')) {
+    try {
+      const parsed = new URL(/^https?:\/\//i.test(raw) ? raw : `https://${raw}`);
+      const host = parsed.hostname.toLowerCase();
+      if (host === 'admin.shopify.com') {
+        const m = parsed.pathname.match(/^\/store\/([a-z0-9-]+)/i);
+        if (m) raw = `${m[1].toLowerCase()}.myshopify.com`;
+      } else {
+        raw = host;
+      }
+    } catch {
+      // fall through to validation error
+    }
+  }
+  const clean = raw.trim().toLowerCase();
   if (!SHOP_RE.test(clean)) {
-    throw new Error(`店铺域名必须为完整的 myshopify.com 格式，收到：${shop}`);
+    throw new Error(`店铺域名必须为完整的 myshopify.com 格式（或 admin.shopify.com/store/<店铺> 网址），收到：${shop}`);
   }
   return clean;
 }
@@ -664,7 +679,9 @@ export async function batchUploadFilesHeadless(shop, targetUrl, files, { selecto
         await input.waitFor({ state: 'attached', timeout: 15000 });
         // 直接通过 Playwright setInputFiles 一次性批量注入，绝不触发系统原生文件选择弹窗
         await input.setInputFiles(resolvedFiles);
-        await page.waitForTimeout(Math.min(12000, 2500 + resolvedFiles.length * 1000));
+        const waitMs = Math.min(45000, 4000 + resolvedFiles.length * 2500);
+        await page.waitForLoadState('networkidle', { timeout: Math.min(20000, waitMs) }).catch(() => null);
+        await page.waitForTimeout(Math.min(12000, 2000 + resolvedFiles.length * 800));
         return {
           needsLogin: false,
           shop_domain: cleanShop,
