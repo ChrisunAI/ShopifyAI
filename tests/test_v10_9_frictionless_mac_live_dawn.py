@@ -326,6 +326,80 @@ class V109FrictionlessMacLiveDawnTest(unittest.TestCase):
             ]
             design.check_home(store, entries)
 
+    def test_single_free_standard_shipping_and_auto_announcement_logo_favicon_og(self):
+        for origin, market, cur in (("US", "US", "USD"), ("DE", "DE", "EUR"), ("CN", "GB", "GBP")):
+            prop = rules.shipping_proposal(origin, market, cur)
+            self.assertEqual(prop["rate_name"], "Standard Shipping")
+            self.assertTrue(prop["single_rate_only"])
+            self.assertEqual(prop["fee_amount"], "0")
+            self.assertEqual(prop["shopify_rate_spec"]["amount"], "0")
+            self.assertEqual(prop["shopify_rate_spec"]["currency"], cur)
+            self.assertTrue(prop["shopify_rate_spec"]["cleanup_extra_rates"])
+
+        with tempfile.TemporaryDirectory() as tmp:
+            store, proof, _ = self._make_new_live_store(tmp)
+            base = Path(tmp) / "dawn-base"
+            (base / "config").mkdir(parents=True)
+            (base / "layout").mkdir()
+            (base / "sections").mkdir()
+            (base / "templates").mkdir()
+            (base / "config/settings_schema.json").write_text(json.dumps([{"name": "theme_info", "theme_name": "Dawn", "theme_version": "15.4.1"}]), encoding="utf-8")
+            (base / "config/settings_data.json").write_text(json.dumps({"current": {}}), encoding="utf-8")
+            (base / "layout/theme.liquid").write_text("<html><head></head><body></body></html>", encoding="utf-8")
+            (base / "sections/main-product.liquid").write_text("<div>product</div>", encoding="utf-8")
+            (base / "sections/footer.liquid").write_text("{%- for type in shop.enabled_payment_types -%}{%- endfor -%}", encoding="utf-8")
+            (base / "sections/footer-group.json").write_text(json.dumps({"type": "footer", "sections": {"footer": {"type": "footer", "blocks": {}, "block_order": [], "settings": {}}}, "order": ["footer"]}), encoding="utf-8")
+            (base / "sections/header-group.json").write_text(json.dumps({
+                "type": "header",
+                "sections": {
+                    "announcement-bar": {"type": "announcement-bar", "blocks": {"a1": {"type": "announcement", "settings": {"text": "Welcome to our store"}}}, "block_order": ["a1"]},
+                    "header": {"type": "header", "settings": {"logo_position": "middle-left", "menu": "main-menu"}},
+                },
+                "order": ["announcement-bar", "header"],
+            }), encoding="utf-8")
+            (base / "templates/product.json").write_text(json.dumps({"sections": {"main": {"type": "main-product", "blocks": {"buy": {"type": "buy_buttons"}}, "block_order": ["buy"], "settings": {}}}, "order": ["main"]}), encoding="utf-8")
+            (base / "templates/collection.json").write_text(json.dumps({"sections": {"grid": {"type": "main-collection-product-grid", "settings": {}}}, "order": ["grid"]}), encoding="utf-8")
+            (base / "templates/search.json").write_text(json.dumps({"sections": {"grid": {"type": "main-search", "settings": {}}}, "order": ["grid"]}), encoding="utf-8")
+
+            blueprint = {
+                "shop_domain": store.shop,
+                "facts_version": 1,
+                "mode": "original",
+                "storefront": True,
+                "product_gallery": "thumbnail_slider",
+                "logo": "shopify://shop_images/brand-logo.png",
+                "favicon": "shopify://shop_images/brand-favicon.png",
+                "social_sharing_image": "shopify://shop_images/brand-og.jpg",
+                "header_menu": "main-menu",
+                "visual_system": {
+                    "archetype": "flagship_immersive",
+                    "paper": "#FFFFFF", "surface": "#F5F5F3", "ink": "#161917",
+                    "accent": "#1E3A2F", "on_accent": "#FFFFFF",
+                },
+                "home": [
+                    {"role": "hero", "layout": "full", "heading": "Refined Everyday", "image": "shopify://shop_images/hero.jpg",
+                     "background": "#161917", "foreground": "#FFFFFF",
+                     "links": [{"label": "Shop All", "url": "/collections/all"}], "scope_evidence": proof},
+                    {"role": "collection", "collection": "all", "heading": "Featured", "scope_evidence": proof},
+                    {"role": "faq_guide", "heading": "Guide", "faqs": [{"question": "Q", "answer": "A"}], "scope_evidence": proof},
+                ],
+                "discovery": {"columns_desktop": 4, "columns_mobile": "2", "image_ratio": "square"},
+            }
+            manifest = design.build(store, base, blueprint)
+            self.assertEqual(manifest["purpose"], "live_dawn")
+            self.assertEqual(manifest["brand_assets_wired"], {"logo": True, "favicon": True, "social_sharing_image": True})
+            settings_out = store.read("dawn-patch/config/settings_data.json")["current"]
+            self.assertEqual(settings_out["logo"], "shopify://shop_images/brand-logo.png")
+            self.assertEqual(settings_out["favicon"], "shopify://shop_images/brand-favicon.png")
+            self.assertEqual(settings_out["share_image"], "shopify://shop_images/brand-og.jpg")
+            header_out = store.read("dawn-patch/sections/header-group.json")
+            ann_text = header_out["sections"]["announcement-bar"]["blocks"]["a1"]["settings"]["text"]
+            self.assertNotIn("Welcome to our store", ann_text)
+            self.assertIn("Free Standard Shipping", ann_text)
+
+        browser_src = (ROOT / "scripts/browser.mjs").read_text(encoding="utf-8")
+        self.assertIn("welcome to our store", browser_src)
+
 
 if __name__ == "__main__":
     unittest.main()

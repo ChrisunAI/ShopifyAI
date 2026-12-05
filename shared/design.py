@@ -1700,17 +1700,21 @@ def build(store, base, blueprint):
         files[layout_name] = layout
         files[asset] = (ROOT / asset).read_text(encoding="utf-8")
 
-    # 自动把品牌 Logo、浏览器 Favicon、Shopify 原生品牌字体以及高转化全局主题开关写入 config/settings_data.json
+    # 自动把品牌 Logo、浏览器 Favicon、社交分享图、Shopify 原生品牌字体以及高转化全局主题开关写入 config/settings_data.json
     settings_path = base / "config/settings_data.json"
     brand_assets = blueprint.get("brand_assets") or {}
     favicon_ref = str(blueprint.get("favicon") or brand_assets.get("favicon") or "").strip()
     logo_ref = str(blueprint.get("logo") or brand_assets.get("logo") or "").strip()
+    og_ref = str(blueprint.get("social_sharing_image") or brand_assets.get("social_sharing_image") or "").strip()
     if not logo_ref:
         fact_logo = str(confirmed.get("brand.logo_asset") or "").strip()
         if fact_logo.startswith("shopify://shop_images/"):
             logo_ref = fact_logo
+    for label, ref in (("favicon", favicon_ref), ("logo", logo_ref), ("social_sharing_image", og_ref)):
+        if ref and not SHOP_IMAGE.fullmatch(ref):
+            raise ValueError(f"品牌视觉素材 {label} 须先上传至 Shopify Files（shopify://shop_images/...）")
     design_profile = resolve_design_profile(system)
-    if settings_path.is_file() and (storefront or favicon_ref or logo_ref or design_profile["has_shopify_fonts"]):
+    if settings_path.is_file() and (storefront or favicon_ref or logo_ref or og_ref or design_profile["has_shopify_fonts"]):
         settings_doc = shopify_json(settings_path)
         current = settings_doc.get("current")
         if isinstance(current, dict):
@@ -1722,6 +1726,9 @@ def build(store, base, blueprint):
                 current["logo"] = logo_ref
                 if not current.get("logo_width") or int(current.get("logo_width", 0) or 0) < 100:
                     current["logo_width"] = 130
+                changed_settings = True
+            if og_ref:
+                current["share_image"] = og_ref
                 changed_settings = True
             if design_profile["shopify_header_font"]:
                 current["type_header_font"] = design_profile["shopify_header_font"]
@@ -1739,21 +1746,55 @@ def build(store, base, blueprint):
             if changed_settings:
                 files["config/settings_data.json"] = dump(settings_doc)
 
-    # 按设计原型自动配置 Dawn 原生 Header 页眉布局（居左 / 居中大 Logo 等），避免千站一面同一页眉
+    # 按设计原型自动配置 Dawn 原生 Header 页眉布局、粘性页眉、主菜单，并自动替换默认 "Welcome to our store" 公告栏
     header_group_path = base / "sections/header-group.json"
     if header_group_path.is_file() and (storefront or design_profile["explicit_header_layout"]):
         header_doc = shopify_json(header_group_path)
         header_changed = False
+        default_announcement = {
+            "fr": "Livraison standard offerte · Retours sous 30 jours",
+            "de": "Kostenloser Standardversand · 30 Tage Rückgaberecht",
+            "pl": "Darmowa dostawa standardowa · 30 dni na zwrot",
+            "es": "Envío estándar gratuito · Devoluciones en 30 días",
+            "it": "Spedizione standard gratuita · Resi entro 30 giorni",
+            "nl": "Gratis standaardverzending · 30 dagen retourrecht",
+        }.get(lang, "Free Standard Shipping on All Orders · 30-Day Easy Returns")
+        custom_announcement = str(blueprint.get("announcement") or "").strip() or default_announcement
+        header_menu_handle = str(blueprint.get("header_menu") or "").strip()
         for sec in (header_doc.get("sections") or {}).values():
-            if isinstance(sec, dict) and sec.get("type") == "header":
+            if not isinstance(sec, dict):
+                continue
+            if sec.get("type") == "header":
                 sec_settings = sec.setdefault("settings", {})
                 sec_settings["logo_position"] = design_profile["header_layout"]
+                if storefront:
+                    sec_settings.setdefault("sticky_header_type", "on-scroll-up")
+                if header_menu_handle and HANDLE.fullmatch(header_menu_handle):
+                    sec_settings["menu"] = header_menu_handle
                 header_changed = True
+            elif sec.get("type") == "announcement-bar" and storefront:
+                for blk in (sec.get("blocks") or {}).values():
+                    if isinstance(blk, dict) and blk.get("type") == "announcement":
+                        bset = blk.setdefault("settings", {})
+                        cur_text = str(bset.get("text") or "").strip()
+                        if not cur_text or re.search(r"welcome to our store", cur_text, re.I) or blueprint.get("announcement"):
+                            bset["text"] = custom_announcement
+                            header_changed = True
         if header_changed:
             files["sections/header-group.json"] = dump(header_doc)
 
-    manifest = dict(shop_domain=store.shop, facts_version=blueprint["facts_version"],
-                    base_version=theme_info.get("theme_version"), files=list(files), purpose="unpublished_dawn")
+    manifest = dict(
+        shop_domain=store.shop,
+        facts_version=blueprint["facts_version"],
+        base_version=theme_info.get("theme_version"),
+        files=list(files),
+        purpose="live_dawn" if run.get("shop_use") == "new_store" else "unpublished_dawn",
+        brand_assets_wired=dict(
+            logo=bool(logo_ref),
+            favicon=bool(favicon_ref),
+            social_sharing_image=bool(og_ref),
+        ),
+    )
     manifest["blueprint_sha256"] = sha256(dump(blueprint).encode()).hexdigest()
     manifest["file_hashes"] = {path: sha256(content.encode()).hexdigest() for path, content in files.items()}
     with store.locked():

@@ -114,6 +114,14 @@ def shipping_proposal(origin, market, currency):
     return dict(
         status="proposed",
         fulfillment_mode=fulfillment_mode,
+        rate_name="Standard Shipping",
+        single_rate_only=True,
+        shopify_rate_spec=dict(
+            name="Standard Shipping",
+            amount="0",
+            currency=currency,
+            cleanup_extra_rates=True,
+        ),
         ship_from_country=origin,
         market=market,
         handling_days=handling,
