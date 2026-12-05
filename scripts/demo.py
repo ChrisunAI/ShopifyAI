@@ -352,6 +352,45 @@ document.querySelectorAll('[data-image]').forEach(button => button.addEventListe
     return base
 
 
+def fixture_browser_audit(store, capture):
+    """Provide browser readbacks for local tests simulating the live workflow."""
+    state_data = store.read("run-state.json")
+    version = store.read("store-facts.json")
+    assert store.shop.startswith("test-") and state_data["primary_domain"].endswith(".example")
+    ref_base = f"evidence/audit/fixture-{capture['scope']}"
+    markets = []
+    for market in capture["enabled_markets"]:
+        report = f"{ref_base}/{market.lower()}.json"
+        values = facts.confirmed(version)
+        prefix = str(values.get(f"market.{market}.market_path") or "").rstrip("/")
+        if store.file(f"pages/{market}.json").is_file():
+            prefix = store.read(f"pages/{market}.json").get("market_path") or prefix
+        refund = values.get(f"market.{market}.returns.refund_timeline", "")
+        receipt = values.get(f"market.{market}.returns.refund_receipt_timeline", "")
+        entries = []
+        for row in capture["pages"]:
+            if row["market"] == market and row["page"] in {"shipping", "returns"}:
+                if row["page"] == "returns":
+                    body = f"{row['raw']}. Refund processing: {refund}. {receipt}"
+                    native = "refund-policy"
+                else:
+                    h_min, h_max = values[f"market.{market}.shipping.handling_days"]
+                    t_min, t_max = values[f"market.{market}.shipping.transit_days"]
+                    body = f"{row['raw']}. Handling {h_min}–{h_max} days. Transit {t_min}–{t_max} days."
+                    native = "shipping-policy"
+                source = {"url": row["url"], "status": 200, "market_verified": True, "policy_text": body}
+                entries.extend([source, dict(source, url=f"https://{state_data['primary_domain']}{prefix}/policies/{native}")])
+        store.write(report, {"pages": entries})
+        markets.append({"market": market, "report_json": report})
+    ref = f"{ref_base}/audit-summary.json"
+    store.write(ref, dict(shop_domain=store.shop, primary_domain=state_data["primary_domain"],
+                          facts_version=version["version"], content_generation=state_data.get("content_generation", 0),
+                          scope="public" if capture["scope"] == "public" else "preview",
+                          checked_at=capture["completed_at"], markets=markets,
+                          passed=True, all_markets_verified=True, blocking_issues=[]))
+    capture["browser_audit"] = ref
+
+
 def capture(store, country, scope, browser=None, corrupt=False):
     shop = STORES[country]
     host = shop["domain"]
@@ -390,7 +429,8 @@ def capture(store, country, scope, browser=None, corrupt=False):
     ])
     for row in checks:
         if row["check"] == "checkout":
-            row.update(area="checkout", payment_step_reached=True, blocking_errors=[])
+            row.update(area="checkout", payment_step_reached=True, blocking_errors=[],
+                       checkout_logo_ok=True, checkout_policies_verified=True)
         if row["check"] in {"collection", "search"}:
             row.update(result_variant_id="variant-demo-1", opened_product=True)
             if row["check"] == "search":
@@ -416,10 +456,13 @@ def capture(store, country, scope, browser=None, corrupt=False):
     offers = [dict(proof(surface, shop["price"]), market=country, variant_id=variant, surface=surface,
                    price={"amount": shop["price"], "currency": shop["currency"]}, availability="in stock")
               for surface in surfaces]
-    return dict(shop_domain=store.shop, facts_version=version, mode="demo", scope=scope, theme_id=f"demo-{country}",
+    result = dict(shop_domain=store.shop, facts_version=version, mode="demo", scope=scope, theme_id=f"demo-{country}",
                 enabled_markets=[country], started_at=stamp, completed_at=stamp, observations=observations, checks=checks, pages=pages_seen,
                 offers=offers, catalog={country: dict(proof("admin", variant), variants=[variant], total=1)},
                 required_pages_by_market={country: ["legal", "withdrawal"] if country == "FR" else []})
+    if store.read("run-state.json")["mode"] == "live":
+        fixture_browser_audit(store, result)
+    return result
 
 
 def rehearsal(store, country, browser=None):

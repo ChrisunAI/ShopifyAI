@@ -156,6 +156,7 @@ def research_queries(country, region, entity_type, markets, origin, category, le
         dict(scope="operator_sites", query=f'"{name}" 店铺条款、隐私政策、联系页；另查 "{number}"、原名和已公开客服联系方式；查出其他站时一并核查是否在线及与新站品类/模板重合度'),
         dict(scope="domain_safety", query=f"在 Google Safe Browsing 网站状态查询 {host}；记录实际返回及日期"),
         dict(scope="domain_history", query=f"核实 {host} 的公开注册、Wayback 历史快照、Google site:{host} 索引残留及现有跳转"),
+        dict(scope="gmc_history", query=f'查询 "{host}" 与 Merchant Center suspension、misrepresentation、拒审或处罚有关的可核实公开记录；结果缺失时标为无法公开核实'),
         dict(scope="brand_trademark", query=f"检索品牌名 {brand_name or host.split('.')[0]} 在目标市场官方商标库（如 USPTO/EUIPO）及公开商用的初步冲突"),
     ])
     for market in markets:
@@ -167,7 +168,7 @@ def research_queries(country, region, entity_type, markets, origin, category, le
     return search
 
 
-INFO_ONLY_SCOPES = {"shop_entity", "shopify_account_entity", "brand_trademark"}
+INFO_ONLY_SCOPES = {"shop_entity", "shopify_account_entity", "brand_trademark", "gmc_history"}
 
 
 def source_report(queries, findings, linked_domains=(), identity=None):
@@ -189,11 +190,11 @@ def source_report(queries, findings, linked_domains=(), identity=None):
     expected = ({query["scope"] for query in queries} | {"operator_sites", "domain_safety", "domain_history"}) - INFO_ONLY_SCOPES
     unknown = sorted(expected - verified)
     # Shopify 账号注册主体与对外经营主体不一致属于常见合规运营模式，仅作前台防泄露提醒，不阻断建站或 GMC。
-    blocking_findings = [item for item in findings if item["scope"] not in {"shop_entity", "shopify_account_entity"}]
+    blocking_findings = [item for item in findings if item["scope"] not in {"shop_entity", "shopify_account_entity", "gmc_history"}]
     outcomes = {item["result"] for item in blocking_findings}
     result = "stop" if "stop" in outcomes else "fix" if "conflict" in outcomes else "review" if unknown else "pass"
     target = domain(identity["primary_domain"]).removeprefix("www.") if identity and identity.get("primary_domain") else None
-    confirmed, possible = set(), set()
+    confirmed, possible, online = set(), set(), set()
     for entry in linked_domains:
         host = domain(entry["domain"]).removeprefix("www.")
         public_url(entry["url"])
@@ -203,7 +204,12 @@ def source_report(queries, findings, linked_domains=(), identity=None):
         strong = "registration_id" in match or {"legal_name", "registered_address"} <= set(match)
         if entry.get("status") == "confirmed" and not (strong and entry.get("basis")):
             raise ValueError("确认同主体网站需要登记号或完整法定名与注册地址，以及页面证据摘录")
-        (confirmed if entry.get("status") == "confirmed" else possible).add(host)
+        if entry.get("status") == "confirmed":
+            confirmed.add(host)
+            if entry.get("online") is True:
+                online.add(host)
+        else:
+            possible.add(host)
     searched = "operator_sites" in verified
     # Old records may have no target. An 'other sites' count would include the shop itself.
     count = len(confirmed) if target and (searched or confirmed) else None
@@ -212,9 +218,12 @@ def source_report(queries, findings, linked_domains=(), identity=None):
                 related_domains=list(linked_domains), identity=identity,
                 account_entity_notes=account_notes,
                 other_sites=dict(confirmed_count=count, confirmed=sorted(confirmed), candidates=sorted(possible-confirmed),
-                                 search_completed=searched),
+                                 online_verified=sorted(online), search_completed=searched),
+                gmc_history_status=("public_evidence_found" if any(
+                    row["scope"] == "gmc_history" and row["result"] in {"verified", "conflict", "stop"}
+                    for row in findings) else "not_publicly_verifiable"),
                 domain_checks={scope: [row for row in findings if row["scope"] == scope]
-                               for scope in ("domain", "domain_safety", "domain_history", "brand_trademark")})
+                               for scope in ("domain", "domain_safety", "domain_history", "gmc_history", "brand_trademark")})
 
 
 def _is_fake_ip_proxy(addr):
@@ -229,18 +238,30 @@ def _is_fake_ip_proxy(addr):
 def domain_probe(hostname):
     import json
     from ipaddress import ip_address
-    from urllib.request import Request, urlopen
+    from urllib.error import HTTPError
+    from urllib.parse import urljoin, urlsplit
+    from urllib.request import HTTPRedirectHandler, Request, build_opener, urlopen
+
+    class NoRedirect(HTTPRedirectHandler):
+        def redirect_request(self, req, fp, code, msg, headers, newurl):
+            return None
     host = domain(hostname)
-    addresses = sorted({row[4][0] for row in socket.getaddrinfo(host, 443, type=socket.SOCK_STREAM)})
+    dns_error = ""
+    try:
+        addresses = sorted({row[4][0] for row in socket.getaddrinfo(host, 443, type=socket.SOCK_STREAM)})
+    except OSError as error:
+        addresses = []
+        dns_error = str(error)
     via_proxy = bool(addresses) and all(_is_fake_ip_proxy(addr) for addr in addresses)
-    if not addresses or (not via_proxy and any(not ip_address(addr).is_global for addr in addresses)):
+    if addresses and not via_proxy and any(not ip_address(addr).is_global for addr in addresses):
         raise ValueError("域名必须解析到公开可访问地址")
     tls_version = None
-    tls_error = ""
+    tls_error = dns_error
     try:
-        with socket.create_connection((addresses[0], 443), timeout=8) as connection:
-            with ssl.create_default_context().wrap_socket(connection, server_hostname=host) as secured:
-                tls_version = secured.version()
+        if addresses and not via_proxy:
+            with socket.create_connection((addresses[0], 443), timeout=8) as connection:
+                with ssl.create_default_context().wrap_socket(connection, server_hostname=host) as secured:
+                    tls_version = secured.version()
     except (OSError, ssl.SSLError) as err:
         # Never block Step 1 when a newly purchased domain hasn't finished SSL issuance or raw TCP needs system HTTP proxy
         tls_error = str(err)
@@ -249,13 +270,26 @@ def domain_probe(hostname):
     final_url = ""
     try:
         req = Request(f"https://{host}/", headers={"User-Agent": "ShopifyAI-DomainProbe/1.0"}, method="HEAD")
-        with urlopen(req, timeout=8) as resp:
-            http_status = getattr(resp, "status", None)
-            final_url = resp.geturl() or ""
-            if tls_version is None:
-                tls_version = "HTTPS-via-proxy"
-                tls_error = ""
-    except Exception:
+        if addresses:
+            with build_opener(NoRedirect).open(req, timeout=8) as resp:
+                http_status = getattr(resp, "status", None)
+                final_url = resp.geturl() or ""
+                if tls_version is None:
+                    tls_version = "HTTPS-via-proxy"
+                    tls_error = ""
+    except HTTPError as error:
+        http_status = error.code
+        final_url = req.full_url
+        redirect = error.headers.get("Location")
+        if redirect:
+            target = urlsplit(urljoin(final_url, redirect))
+            if target.scheme in {"http", "https"} and target.hostname and not target.username:
+                final_url = target._replace(query="", fragment="").geturl()
+        if tls_version is None:
+            tls_version = "HTTPS-response"
+            tls_error = ""
+        error.close()
+    except OSError:
         pass
     rdap = {}
     try:
@@ -273,6 +307,7 @@ def domain_probe(hostname):
     return dict(
         host=host,
         addresses=addresses,
+        dns_status="resolved" if addresses else "unresolved",
         via_proxy=via_proxy,
         tls=tls_version,
         tls_error=tls_error,

@@ -12,6 +12,12 @@ def file_hash(store, ref):
     return sha256(store.file(store.evidence(ref)).read_bytes()).hexdigest()
 
 
+def matches_generated_text(store, ref, expected):
+    content = store.file(store.evidence(ref)).read_bytes()
+    return (sha256(content).hexdigest() == expected
+            or (b"\r\n" in content and sha256(content.replace(b"\r\n", b"\n")).hexdigest() == expected))
+
+
 def read_record(store, name):
     record = store.read(store.evidence(name))
     if not isinstance(record, dict) or record.get("shop_domain") != store.shop:
@@ -22,6 +28,39 @@ def read_record(store, name):
 def text_fields(record, names):
     if not isinstance(record, dict) or any(not isinstance(record.get(key), str) or not record[key].strip() for key in names):
         raise ValueError("样稿缺少内容：" + "、".join(names))
+
+
+def chosen_design(store, data, blueprint):
+    from .state import current
+    if blueprint.get("mode") != "original" or not store.file("design/proposals.json").is_file():
+        return None
+    proposals = read_record(store, "design/proposals.json")
+    if store.file("design/brand-selection.json").is_file() and not proposals.get("brand_choice_sha256"):
+        raise ValueError("请先使用已选 Logo 和 Favicon 更新网站风格预览")
+    if (not proposals.get("options") or not proposals.get("needs_employee_choice")
+            and not store.file("design/employee-selection.json").is_file()):
+        return None  # Historic choices are already bound through design/selection.json.
+    if not store.file("design/employee-selection.json").is_file():
+        raise ValueError("收到员工选择 B 后先保存对应方案，再推送在线主题")
+    choice = read_record(store, "design/employee-selection.json")
+    option = next((item for item in proposals["options"] if item["id"] == choice["option_id"]), None)
+    if (not option or not current(data, "design", choice["facts_version"])
+            or sha256(dump(option).encode()).hexdigest() != choice["option_sha256"]
+            or file_hash(store, choice["evidence"]) != choice["evidence_sha256"]):
+        raise ValueError("B 方案或员工选择证据已变更，需恢复与原选择一致的版本")
+    if option.get("archetype") and (blueprint.get("visual_system") or {}).get("archetype") != option["archetype"]:
+        raise ValueError("Dawn 蓝图与员工选定的网站设计原型不一致")
+    if proposals.get("brand_choice_sha256"):
+        brand = design.confirmed_brand_assets(store, data)
+        assets = blueprint.get("brand_assets") or {}
+        if brand["choice_sha256"] != proposals["brand_choice_sha256"]:
+            raise ValueError("当前网站方案使用了旧标识，请按已确认的标识更新网站预览")
+        if not brand.get("shopify_assets") or any(
+                (blueprint.get(key) or assets.get(key)) != brand["shopify_assets"].get(key)
+                for key in ("logo", "favicon")):
+            raise ValueError("Dawn 蓝图须使用已选 Logo 和 Favicon 的 Shopify 上传读回")
+        choice = dict(choice, brand=brand)
+    return choice
 
 
 def design_record(store, target):
@@ -41,14 +80,14 @@ def design_record(store, target):
     text_fields(brief, ("audience", "category", "art_direction", "navigation", "product_focus", "mobile"))
     design.brand_styles(blueprint.get("visual_system"), strict_canvas=(blueprint.get("storefront") is True))
     if (selected.get("blueprint_sha256") != manifest.get("blueprint_sha256")
-            or manifest.get("blueprint_sha256") != file_hash(store, "design/blueprint.json")):
+            or not matches_generated_text(store, "design/blueprint.json", manifest.get("blueprint_sha256"))):
         raise ValueError("草稿与选中的设计蓝图版本不符")
     files = manifest.get("file_hashes", {})
     required = {"templates/index.json", "templates/product.json", "assets/sf-brand.css", "layout/theme.liquid",
                 "templates/collection.json", "templates/search.json"}
     if (not required <= set(files)
             or set(files) != set(manifest.get("files", []))
-            or any(file_hash(store, f"dawn-patch/{path}") != digest for path, digest in files.items())):
+            or any(not matches_generated_text(store, f"dawn-patch/{path}", digest) for path, digest in files.items())):
         raise ValueError("草稿补丁已变更，请按当前设计重新生成并预览")
     if blueprint.get("storefront") is not True or not {
             "sections/footer-group.json", "sections/sf-footer-contact.liquid"} <= set(files):
@@ -67,6 +106,30 @@ def design_record(store, target):
     else:
         goods.inspect_media(store, selected["logo"])
     resources = {selected["logo"]: file_hash(store, selected["logo"])}
+    if run.get("shop_use") == "new_store":
+        choice = chosen_design(store, store.read("store-facts.json"), blueprint)
+        if choice:
+            if selected.get("option_id") != choice["option_id"]:
+                raise ValueError("双端验收证据须属于员工选定的 B 方案")
+            settings_path = "config/settings_data.json"
+            if not selected.get("favicon") or settings_path not in files or not {"logo", "favicon"} <= {
+                    name for name, wired in manifest.get("brand_assets_wired", {}).items() if wired}:
+                raise ValueError("第 4 步须读取已落地的 Logo 和 Favicon，并保留实际素材")
+            settings = store.read(f"dawn-patch/{settings_path}")["current"]
+            if any(not design.SHOP_IMAGE.fullmatch(str(settings.get(key, ""))) for key in ("logo", "favicon")):
+                raise ValueError("Dawn 品牌素材需要有效的 Shopify Files 引用")
+            if brand := choice.get("brand"):
+                if any(selected[key] != brand[key] or settings[key] != brand["shopify_assets"][key]
+                       for key in ("logo", "favicon")):
+                    raise ValueError("最终品牌资产与员工确认的版本不一致")
+                resources[brand["evidence"]] = brand["evidence_sha256"]
+                resources[brand["upload_evidence"]] = brand["upload_sha256"]
+            icon = goods.inspect_media(store, selected["favicon"])
+            width, height = icon["dimensions"]
+            if width != height or width < 32:
+                raise ValueError("Favicon 须为清晰的方形图标")
+            resources[selected["favicon"]] = icon["sha256"]
+            resources[choice["evidence"]] = choice["evidence_sha256"]
     if selected.get("logo_rights"):
         resources[selected["logo_rights"]] = file_hash(store, selected["logo_rights"])
     for ref in ("reference_spec", "rights_ref"):

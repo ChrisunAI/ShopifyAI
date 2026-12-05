@@ -74,6 +74,94 @@ def check_settings(data, desired):
             match(key, value)
 
 
+CONTACT_FIELDS = {"public_contact_address": "company.public_contact_address",
+                  "phone": "company.phone", "support_email": "company.support_email"}
+
+
+def setup_plan(store, snapshot, binding_id):
+    from .facts import confirmed, market_countries
+    with store.locked():
+        run = store.read("run-state.json")
+        data = store.read("store-facts.json")
+        values = confirmed(data)
+        if snapshot.get("shop_domain") != store.shop:
+            raise ValueError("设置快照属于另一店铺")
+        if run["mode"] == "live":
+            check_admin(store, run, binding_id, snapshot.get("admin_check"), require_fresh=True)
+        evidence = store.evidence(snapshot["evidence"])
+        observed = snapshot["contacts"]
+        if not isinstance(observed, dict) or observed.keys() != CONTACT_FIELDS.keys():
+            raise ValueError("请先读回地址、客服邮箱与电话，空字段也须记录")
+        contacts = {}
+        for field, key in CONTACT_FIELDS.items():
+            value = values.get(key)
+            before = observed[field]
+            status = ("needs_fact" if not value else "fill" if not before else
+                      "matches" if qa.normalize(key, before) == qa.normalize(key, value) else "compare_in_a")
+            contacts[field] = dict(before=before, desired=value, status=status)
+        countries = market_countries(values)
+        actual = snapshot["markets"]
+        if not isinstance(actual, dict) or set(actual) != set(countries) or not countries:
+            raise ValueError("请逐个读回已确认目标市场实际命中的配送规则，空区也须记录")
+        desired = standard_shipping(values)
+        shipping = {country: dict(before=actual[country], desired=desired.get(country),
+                                 matches=country in desired and shipping_matches(actual[country], desired[country]))
+                    for country in countries}
+        result = dict(shop_domain=store.shop, facts_version=data["version"], contacts=contacts,
+                      shipping=shipping, observed_at=now(), evidence=evidence)
+        store.write("setup-plan.json", result)
+        return result
+
+
+def standard_shipping(values):
+    from .facts import market_countries
+    result = {}
+    for country in market_countries(values):
+        prefix = f"market.{country}."
+        fields = ("currency", "shipping.handling_days", "shipping.transit_days", "shipping.fee")
+        if any(prefix + key not in values for key in fields):
+            continue
+        currency, handling, transit, fee = (values[prefix + key] for key in fields)
+        if qa.money(fee) != ("0", currency):
+            continue
+        result[country] = dict(rates=[dict(name="Standard Shipping", amount="0", currency=currency, condition=None)],
+                               handling_days=list(qa.normalize(prefix + "shipping.handling_days", handling)),
+                               transit_days=list(qa.normalize(prefix + "shipping.transit_days", transit)))
+    return result
+
+
+def shipping_matches(actual, expected):
+    if not isinstance(actual, dict) or not isinstance(actual.get("rates"), list) or len(actual["rates"]) != 1:
+        return False
+    rate = actual["rates"][0]
+    if not isinstance(rate, dict) or rate.get("name") != "Standard Shipping" or rate.get("condition") is not None:
+        return False
+    try:
+        return (qa.money(rate) == ("0", expected["rates"][0]["currency"]) and
+                all(qa.normalize(f"market.US.shipping.{field}", actual.get(field)) == tuple(expected[field])
+                    for field in ("handling_days", "transit_days")))
+    except ValueError:
+        return False
+
+
+def require_setup_readback(store, data):
+    from .facts import confirmed, market_countries
+    values = confirmed(data)
+    if not store.file("setup-plan.json").is_file():
+        raise ValueError("缺少本店最新的地址、联系方式和配送规则读回")
+    plan = store.read("setup-plan.json")
+    desired = standard_shipping(values)
+    if (not desired or set(desired) != set(market_countries(values))
+            or set(plan["shipping"]) != set(desired)):
+        raise ValueError("第 2 步需要各目标市场完整的免费标准配送及实际履约时效")
+    if any(not shipping_matches(plan["shipping"][country]["before"], rate) for country, rate in desired.items()):
+        raise ValueError("第 2 步须刷新 Shopify 并读回每个市场唯一的免费 Standard Shipping")
+    if any(qa.normalize(key, plan["contacts"][field]["before"]) != qa.normalize(key, values.get(key))
+           for field, key in CONTACT_FIELDS.items()) or any(not values.get(key) for key in CONTACT_FIELDS.values()):
+        raise ValueError("第 2 步须刷新 Shopify 并读回已确认的地址、电话与邮箱")
+    store.evidence(plan["evidence"])
+
+
 def check_product_draft_import(before, desired):
     if set(before) != {"products"} or set(desired) != {"products"}:
         raise ValueError("商品导入须记录导入前后的商品清单")

@@ -3,6 +3,7 @@ import json
 import re
 from hashlib import sha256
 from pathlib import Path
+from unicodedata import normalize
 from . import facts, state
 from .storage import public_url, dump
 
@@ -376,34 +377,130 @@ def resolve_palette(system, *, strict_canvas=False):
     )
 
 
+def propose_brand_assets(store, payload):
+    from .goods import inspect_media
+    with store.locked():
+        data = store.read("store-facts.json")
+        if payload.get("shop_domain") != store.shop or not state.current(data, "design", payload.get("facts_version")):
+            raise ValueError("品牌标识方案不属于当前店铺或事实版本")
+        options = payload.get("options")
+        if not isinstance(options, list) or len(options) != 2:
+            raise ValueError("请先提供两套 Logo 和 Favicon")
+        proposals = []
+        for index, option in enumerate(options, 1):
+            if not isinstance(option, dict) or any(not isinstance(option.get(key), str) or not option[key].strip()
+                                                  for key in ("name", "logo", "favicon")):
+                raise ValueError("每套标识须有名称、Logo 原图和 Favicon 图标")
+            logo, favicon = (inspect_media(store, option[key]) for key in ("logo", "favicon"))
+            width, height = favicon["dimensions"]
+            if width != height or width < 32:
+                raise ValueError("Favicon 须为清晰的方形图标")
+            proposals.append(dict(id=f"L{index}", name=option["name"], logo=option["logo"], favicon=option["favicon"],
+                                  logo_sha256=logo["sha256"], favicon_sha256=favicon["sha256"]))
+        if any(proposals[0][key] == proposals[1][key] for key in ("logo_sha256", "favicon_sha256")):
+            raise ValueError("两套 Logo 和 Favicon 都须有各自的设计")
+        result = dict(shop_domain=store.shop, facts_version=data["version"], options=proposals)
+        store.write("design/brand-proposals.json", result)
+        return result
+
+
+def confirmed_brand_assets(store, data):
+    from .approvals import file_hash, read_record
+    if not store.file("design/brand-selection.json").is_file():
+        raise ValueError("请先让员工从两套 Logo 和 Favicon 中确认一套")
+    selection = read_record(store, "design/brand-selection.json")
+    proposals = read_record(store, "design/brand-proposals.json")
+    option = next((item for item in proposals["options"] if item["id"] == selection["option_id"]), None)
+    if (not option or not state.current(data, "design", selection["facts_version"])
+            or not state.current(data, "design", proposals["facts_version"])
+            or file_hash(store, selection["evidence"]) != selection["evidence_sha256"]
+            or any(file_hash(store, option[key]) != option[f"{key}_sha256"] for key in ("logo", "favicon"))):
+        raise ValueError("标识图或确认记录已变更，请恢复员工选定的版本")
+    if selection["option_sha256"] != sha256(dump(option).encode()).hexdigest():
+        raise ValueError("标识方案已变更，请保留员工选定的版本")
+    if selection.get("upload_evidence") and file_hash(store, selection["upload_evidence"]) != selection["upload_sha256"]:
+        raise ValueError("标识上传读回证据已变更，请重新核对")
+    digest = sha256(dump([selection["option_sha256"], selection["evidence_sha256"]]).encode()).hexdigest()
+    return {**option, **selection, "choice_sha256": digest}
+
+
+def choose_brand_assets(store, payload):
+    from .approvals import file_hash, read_record
+    with store.locked():
+        run = store.read("run-state.json")
+        if run["mode"] == "live":
+            state.require_binding(store, run, payload.get("binding_id"))
+        proposals = read_record(store, "design/brand-proposals.json")
+        data = store.read("store-facts.json")
+        if not state.current(data, "design", proposals["facts_version"]):
+            raise ValueError("请按当前品牌资料重新展示标识")
+        choice = normalize("NFKC", str(payload.get("option_id") or "")).strip().upper()
+        option = next((item for item in proposals["options"] if item["id"] == choice), None)
+        if not option:
+            raise ValueError("请选择已经展示的 L1 或 L2")
+        if any(file_hash(store, option[key]) != option[f"{key}_sha256"] for key in ("logo", "favicon")):
+            raise ValueError("员工选择的标识图片已变更")
+        evidence = store.evidence(payload["evidence"])
+        result = dict(shop_domain=store.shop, facts_version=data["version"], option_id=choice,
+                      option_sha256=sha256(dump(option).encode()).hexdigest(),
+                      evidence=evidence, evidence_sha256=file_hash(store, evidence))
+        previous = store.read("design/brand-selection.json") if store.file("design/brand-selection.json").is_file() else {}
+        same_choice = all(previous.get(key) == result[key] for key in ("option_id", "option_sha256", "evidence_sha256"))
+        if same_choice:
+            result = dict(previous, **result)
+        if "shopify_assets" in payload:
+            assets = payload["shopify_assets"]
+            if (not isinstance(assets, dict) or set(assets) != {"logo", "favicon"}
+                    or any(not SHOP_IMAGE.fullmatch(str(value)) for value in assets.values())):
+                raise ValueError("请记录同一套已上传的 Logo 和 Favicon 的 Shopify Files 引用")
+            upload_evidence = store.evidence(payload["upload_evidence"])
+            result.update(shopify_assets=assets, upload_evidence=upload_evidence,
+                          upload_sha256=file_hash(store, upload_evidence))
+        store.write("design/brand-selection.json", result)
+        phase = run["phases"].get("design", {})
+        if not same_choice and phase.get("status") == "needs_approval":
+            phase.update(status="running", next_action="")
+            store.write("run-state.json", run)
+        return result
+
+
 def propose_designs(store, payload):
     """Validate and save 2–3 structured visual design options (with module breakdown & ImageGen banner plan)
     for employee selection before any Dawn theme code is edited. Enforces genuine cross-option visual
     & structural diversity so stores never look cookie-cutter."""
     fact_data = store.read("store-facts.json")
-    run_mode = store.read("run-state.json").get("mode", "demo") if store.file("run-state.json").exists() else "demo"
+    run = store.read("run-state.json") if store.file("run-state.json").exists() else {}
+    run_mode = run.get("mode", "demo")
+    new_store = run_mode == "live" and run.get("shop_use") == "new_store"
     if payload.get("shop_domain") != store.shop or not state.current(fact_data, "design", payload.get("facts_version")):
         raise ValueError("设计提案不属于当前店铺或事实版本")
     options = payload.get("options")
     if not isinstance(options, list) or not 2 <= len(options) <= 3:
         raise ValueError("请提供 2–3 套有明显差异的网站视觉设计方案供员工选择")
+    brand = confirmed_brand_assets(store, fact_data) if new_store or store.file("design/brand-selection.json").is_file() else None
     seen_ids = set()
     seen_archetypes = set()
     seen_accents = set()
     seen_typographies = set()
     seen_hero_layouts = set()
+    preview_hashes = set()
     cleaned = []
     for index, option in enumerate(options, start=1):
         if not isinstance(option, dict):
             raise ValueError("每个设计方案须为结构化对象")
         opt_id = str(option.get("id") or f"option-{index}").strip()
-        if not opt_id or opt_id in seen_ids:
+        choice_key = normalize("NFKC", opt_id).casefold()
+        if not choice_key or choice_key in seen_ids:
             raise ValueError("设计方案编号重复或为空")
-        seen_ids.add(opt_id)
-        for key in ("name", "style_summary", "typography", "logo_concept"):
+        seen_ids.add(choice_key)
+        for key in ("name", "style_summary", "typography", *(() if brand else ("logo_concept",))):
             if not isinstance(option.get(key), str) or not option[key].strip():
                 raise ValueError(f"设计方案 {opt_id} 缺少 {key}")
         archetype = option.get("archetype")
+        if new_store and (archetype is None or not option.get("preview_image")):
+            raise ValueError(f"设计方案 {opt_id} 须提供独立原型及员工可查看的预览")
+        if brand and any(option.get(key) != brand[key] for key in ("logo", "favicon")):
+            raise ValueError(f"网站方案 {opt_id} 须沿用员工已选的 Logo 和 Favicon")
         if archetype is not None:
             if archetype not in DESIGN_ARCHETYPES:
                 raise ValueError(f"设计方案 {opt_id} 的设计原型 archetype 无效，可选：{', '.join(DESIGN_ARCHETYPES)}")
@@ -434,7 +531,11 @@ def propose_designs(store, payload):
         if not has_hero_image:
             raise ValueError(f"设计方案 {opt_id} 的 Hero 首屏须说明 ImageGen 定制横幅素材方案")
         if option.get("preview_image"):
-            store.evidence(option["preview_image"])
+            preview = store.file(store.evidence(option["preview_image"]))
+            preview_content = sha256(preview.read_bytes()).hexdigest()
+            if new_store and preview_content in preview_hashes:
+                raise ValueError("不同设计方案须提供内容各自独立的预览")
+            preview_hashes.add(preview_content)
         cleaned.append(dict(option, id=opt_id))
     if run_mode == "live" or seen_archetypes or seen_hero_layouts:
         if len(seen_accents) < 2 and len(seen_typographies) < 2 and len(seen_archetypes) < 2 and len(seen_hero_layouts) < 2:
@@ -442,11 +543,46 @@ def propose_designs(store, payload):
     record = dict(shop_domain=store.shop, facts_version=fact_data["version"],
                   dawn_detected=bool(payload.get("dawn_detected", True)),
                   options=cleaned)
+    if new_store:
+        record["needs_employee_choice"] = True
+    if brand:
+        record["brand_choice_sha256"] = brand["choice_sha256"]
+        record["confirmed_logo_asset"] = brand.get("shopify_assets", {}).get("logo") or brand["logo"]
     logo_rec = fact_data.get("fields", {}).get("brand.logo_asset")
-    if isinstance(logo_rec, dict) and logo_rec.get("status") == "confirmed" and logo_rec.get("value"):
+    if not brand and isinstance(logo_rec, dict) and logo_rec.get("status") == "confirmed" and logo_rec.get("value"):
         record["confirmed_logo_asset"] = logo_rec["value"]
     store.write("design/proposals.json", record)
     return record
+
+
+def choose_design(store, payload):
+    with store.locked():
+        run = store.read("run-state.json")
+        if run["mode"] == "live":
+            state.require_binding(store, run, payload.get("binding_id"))
+        proposals = store.read(store.evidence("design/proposals.json"))
+        data = store.read("store-facts.json")
+        if (proposals["shop_domain"] != store.shop
+                or not state.current(data, "design", proposals["facts_version"])):
+            raise ValueError("请按当前店铺资料重新展示视觉方案")
+        if proposals.get("brand_choice_sha256") and proposals["brand_choice_sha256"] != confirmed_brand_assets(store, data)["choice_sha256"]:
+            raise ValueError("品牌标识选择已变更，请用已选标识更新网站预览")
+        choice_key = normalize("NFKC", str(payload.get("option_id") or "")).strip().casefold()
+        option = next((item for item in proposals["options"]
+                       if normalize("NFKC", item["id"]).casefold() == choice_key), None)
+        if not option:
+            raise ValueError("员工选择须对应已展示的 B 方案")
+        from .approvals import file_hash
+        evidence = store.evidence(payload["evidence"])
+        record = dict(shop_domain=store.shop, facts_version=data["version"], option_id=option["id"],
+                      option_sha256=sha256(dump(option).encode()).hexdigest(),
+                      evidence=evidence, evidence_sha256=file_hash(store, evidence))
+        store.write("design/employee-selection.json", record)
+        phase = run["phases"].get("design", {})
+        if phase.get("status") == "needs_approval":
+            phase.update(status="running", next_action="")
+            store.write("run-state.json", run)
+        return record
 
 
 def hero_section(entry):
@@ -1571,6 +1707,37 @@ def build_product(store, source, options, confirmed, live):
     return product
 
 
+def store_announcement(confirmed, lang):
+    from .qa import money
+
+    markets = facts.market_countries(confirmed)
+    languages = {str(confirmed.get(f"market.{market}.language", lang)).lower().split("-", 1)[0] for market in markets}
+    brand = confirmed.get("brand.display_name", "")
+    messages = {
+        "en": ("Free Standard Shipping", "{days}-Day Returns"),
+        "fr": ("Livraison standard offerte", "Retours sous {days} jours"),
+        "de": ("Kostenloser Standardversand", "{days} Tage Rückgaberecht"),
+        "pl": ("Darmowa dostawa standardowa", "{days} dni na zwrot"),
+        "es": ("Envío estándar gratuito", "Devoluciones en {days} días"),
+        "it": ("Spedizione standard gratuita", "Resi entro {days} giorni"),
+        "nl": ("Gratis standaardverzending", "{days} dagen retourrecht"),
+    }
+    language = next(iter(languages), "")
+    if len(languages) != 1 or language not in messages:
+        return brand
+    shipping, returns = messages[language]
+    fees = [confirmed.get(f"market.{market}.shipping.fee") for market in markets]
+    windows = {confirmed.get(f"market.{market}.returns.window_days") for market in markets}
+    parts = []
+    if all(fee is not None and money(fee)[0] == "0" for fee in fees):
+        parts.append(shipping)
+    if len(windows) == 1:
+        days = windows.pop()
+        if type(days) is int and days > 0:
+            parts.append(returns.format(days=days))
+    return " · ".join(parts) or brand
+
+
 def build(store, base, blueprint):
     run = store.read("run-state.json")
     base = Path(base).resolve()
@@ -1751,15 +1918,8 @@ def build(store, base, blueprint):
     if header_group_path.is_file() and (storefront or design_profile["explicit_header_layout"]):
         header_doc = shopify_json(header_group_path)
         header_changed = False
-        default_announcement = {
-            "fr": "Livraison standard offerte · Retours sous 30 jours",
-            "de": "Kostenloser Standardversand · 30 Tage Rückgaberecht",
-            "pl": "Darmowa dostawa standardowa · 30 dni na zwrot",
-            "es": "Envío estándar gratuito · Devoluciones en 30 días",
-            "it": "Spedizione standard gratuita · Resi entro 30 giorni",
-            "nl": "Gratis standaardverzending · 30 dagen retourrecht",
-        }.get(lang, "Free Standard Shipping on All Orders · 30-Day Easy Returns")
-        custom_announcement = str(blueprint.get("announcement") or "").strip() or default_announcement
+        specified_announcement = str(blueprint.get("announcement") or "").strip()
+        announcement = specified_announcement or store_announcement(confirmed, lang)
         header_menu_handle = str(blueprint.get("header_menu") or "").strip()
         for sec in (header_doc.get("sections") or {}).values():
             if not isinstance(sec, dict):
@@ -1777,8 +1937,9 @@ def build(store, base, blueprint):
                     if isinstance(blk, dict) and blk.get("type") == "announcement":
                         bset = blk.setdefault("settings", {})
                         cur_text = str(bset.get("text") or "").strip()
-                        if not cur_text or re.search(r"welcome to our store", cur_text, re.I) or blueprint.get("announcement"):
-                            bset["text"] = custom_announcement
+                        if (run.get("shop_use") == "new_store" or not cur_text
+                                or re.search(r"welcome to our store", cur_text, re.I) or specified_announcement):
+                            bset["text"] = announcement
                             header_changed = True
         if header_changed:
             files["sections/header-group.json"] = dump(header_doc)

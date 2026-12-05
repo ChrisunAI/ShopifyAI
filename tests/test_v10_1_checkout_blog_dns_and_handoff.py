@@ -94,8 +94,8 @@ console.log(JSON.stringify(out));
 
     def test_qa_checkout_blocks_when_checkout_logo_or_policies_marked_false(self):
         qa_src = (ROOT / "shared/qa.py").read_text(encoding="utf-8")
-        self.assertIn('row.get("checkout_logo_ok") is not False', qa_src)
-        self.assertIn('row.get("checkout_policies_verified") is not False', qa_src)
+        self.assertIn('row.get("checkout_logo_ok") is True', qa_src)
+        self.assertIn('row.get("checkout_policies_verified") is True', qa_src)
 
     def test_skills_enforce_zero_gap_handoff_checkout_logo_and_top_nav_blog(self):
         guide = (ROOT / ".agents/skills/sf-guide/SKILL.md").read_text(encoding="utf-8")
@@ -147,6 +147,7 @@ console.log(JSON.stringify(out));
                     "target_country": "US", "return_policy_url": "https://dozeveil.com/pages/return-refund-policy",
                     "return_window_days": 30, "return_label_source": "", "return_shipping_cost": "Customer covers change-of-mind",
                     "restocking_fee": "0 (No restocking fee)",
+                    "choices": delivery._return_setup_choices({"returns.method": "By mail", "returns.conditions": "New only"}),
                     "refund_processing_time": "We will email you after inspection.",
                     "refund_processing_days": "",
                 }
@@ -157,13 +158,24 @@ console.log(JSON.stringify(out));
         self.assertIn("网站政策一致性提醒", card)
         self.assertIn("USA Shipping Policy", card)
         self.assertIn("手动输入具体送货时长", card)
-        self.assertIn("是，我接受有缺陷和无缺陷商品的退货", card)
+        self.assertIn("核对公开退货政策是否同时接受有缺陷商品和无缺陷商品", card)
+        self.assertIn("待补齐", card)
         self.assertIn("将 Shopify 店铺与 GMC 关联并同步产品", card)
         self.assertNotIn("Google Shopping Feed", card)
 
         pages_src = (ROOT / "shared/pages.py").read_text(encoding="utf-8")
         self.assertIn("Restocking fee: No restocking fee ($0).", pages_src)
         self.assertIn("Return shipping label: Customers arrange return shipping labels", pages_src)
+
+    def test_receipt_and_merchant_refund_time_are_independent(self):
+        from shared import delivery
+
+        issue = "We issue the refund within 5 business days. The bank may take up to 10 days to post it."
+        values = {"returns.refund_timeline": issue}
+        self.assertEqual(delivery.refund_timings(values)["refund_issue_days"], "5")
+        self.assertIsNone(delivery.refund_timings(values)["refund_receipt_days"])
+        values["returns.refund_receipt_timeline"] = "Customers receive their refund within 12 calendar days of approval."
+        self.assertEqual(delivery.refund_timings(values)["refund_receipt_days"], "12")
 
     def test_facts_rejects_refund_timeline_without_numeric_days(self):
         from shared import facts

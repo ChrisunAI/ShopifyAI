@@ -2,12 +2,12 @@
 """Package the employee workspace and optionally test recognition using Codex."""
 import argparse
 import json
-import os
 from pathlib import Path
 import queue
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 from threading import Thread
 from zipfile import ZIP_DEFLATED, ZipFile
@@ -21,7 +21,7 @@ def sources():
     for name in ("AGENTS.md", "README.md", "VERSION", ".gitignore"):
         yield ROOT / name
     for folder, extensions in {
-        ".agents/skills": {".md", ".yaml"}, "shared": {".py"}, "scripts": {".py", ".mjs", ".ps1", ".sh"},
+        ".agents/skills": {".md", ".yaml"}, "shared": {".py"}, "scripts": {".py", ".mjs", ".cjs", ".ps1", ".sh"},
         "templates": {".liquid", ".css", ".json"}, "docs": {".md"}, "tests": {".py"},
     }.items():
         for item in sorted((ROOT / folder).rglob("*")):
@@ -107,7 +107,7 @@ def main():
         if discovered != EXPECTED or (installed / "stores-private").exists():
             raise ValueError(f"版本包中的 Skill 或私有目录异常：{sorted(discovered)}")
         result = subprocess.check_output(
-            [os.sys.executable, "scripts/factory.py", "menu"],
+            [sys.executable, "scripts/factory.py", "menu"],
             cwd=installed,
             text=True,
             encoding="utf-8",
@@ -120,4 +120,7 @@ def main():
 
 
 if __name__ == "__main__":
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8", errors="replace")
     main()

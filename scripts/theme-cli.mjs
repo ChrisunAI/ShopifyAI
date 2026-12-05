@@ -4,8 +4,7 @@
  *
  * 核心能力：
  * 1. 自动补齐 Mac mini M4 (Apple Silicon /opt/homebrew/bin) 与常见 Node/CLI PATH，杜绝找不到 shopify 命令。
- * 2. 自动检测 Shopify CLI 是否因切换新店铺出现「无权限 / 账户不匹配」报错；一旦命中，自动执行
- *    `shopify auth logout` 后重新拉起当前目标店铺的标准登录授权，严禁把 PowerShell 或终端命令丢给员工。
+ * 2. 优先复用可用授权。新店授权冲突时使用本店独立 CLI 配置，避免清除其他店铺的会话。
  * 3. `ensure-dawn <SHOP>`：
  *    - 若当前在线主题（role: main）已是 Dawn → 直接返回其主题 ID，全程在线操作；
  *    - 若主题库已有未发布的 Dawn → 直接将其发布为在线主题并返回 ID；
@@ -14,19 +13,21 @@
  * 5. `push-live <SHOP> <DIR> [--theme <ID>]`：运行 Theme Check 后直接推送到在线 Dawn 主题（--allow-live --nodelete），
  *    彻底杜绝「编辑被后台拦截 → 让员工手动上传 ZIP 传草稿 → 卡在无法发布」的死循环。
  */
-import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { mkdir, rm, writeFile } from 'node:fs/promises';
 import { spawnSync } from 'node:child_process';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { withAdminStartupLock } from './admin-session.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const ROOT = path.resolve(__dirname, '..');
 const PRIVATE_ROOT = path.join(ROOT, 'stores-private');
+const LOCAL_SHOPIFY_ENTRY = path.join(ROOT, 'node_modules', '@shopify', 'cli', 'bin', 'run.js');
 const SHOP_RE = /^[a-z0-9][a-z0-9-]*\.myshopify\.com$/i;
-const AUTH_ERROR_RE = /don'?t have permission|not authorized|unauthorized|invalid session|expired|access denied|forbidden|store .* not found|failed to authenticate|login required|re-?authenticate|different account/i;
+const AUTH_ERROR_RE = /don'?t have permission|not authorized|unauthorized|invalid session|session (?:has )?expired|access denied|forbidden|failed to authenticate|authorization is required|login required|re-?authenticate|different account|no authenticated account found/i;
 
 export function normalizeShop(shop) {
   let raw = String(shop || '').trim();
@@ -133,10 +134,27 @@ export function authAliasForShop(shop) {
   return normalizeShop(shop).replace(/\.myshopify\.com$/i, '');
 }
 
-function runShopify(args, { cwd = ROOT, timeoutMs = 180000 } = {}) {
+function npmShopifyEntry(searchPath) {
+  if (existsSync(LOCAL_SHOPIFY_ENTRY)) return LOCAL_SHOPIFY_ENTRY;
+  if (process.platform === 'win32') return windowsShopifyEntry(searchPath);
+  for (const directory of searchPath.split(path.delimiter)) {
+    const executable = path.join(directory, 'shopify');
+    if (!directory || !existsSync(executable)) continue;
+    const entry = realpathSync(executable);
+    if (entry.endsWith('/@shopify/cli/bin/run.js')) return entry;
+  }
+  return '';
+}
+
+function runShopify(args, { cwd = ROOT, timeoutMs = 180000, profileDir = '', privateEntry = '' } = {}) {
   const env = buildAugmentedEnv();
-  const cmd = process.platform === 'win32' ? 'shopify.cmd' : 'shopify';
-  const res = spawnSync(cmd, args, {
+  const entry = profileDir ? privateEntry : npmShopifyEntry(env.PATH);
+  if (process.platform === 'win32' && !entry) {
+    return { status: 1, stdout: '', stderr: '', error: '未找到 npm 安装的 Shopify CLI，请自动修复运行环境后重试' };
+  }
+  const profileArgs = profileDir ? ['--require', path.join(__dirname, 'shopify-cli-profile.cjs')] : [];
+  if (profileDir) env.SHOPIFYAI_THEME_PROFILE_DIR = profileDir;
+  const res = spawnSync(entry ? process.execPath : 'shopify', entry ? [...profileArgs, entry, ...args] : args, {
     cwd,
     env,
     encoding: 'utf-8',
@@ -144,6 +162,7 @@ function runShopify(args, { cwd = ROOT, timeoutMs = 180000 } = {}) {
     input: '\n',
     timeout: timeoutMs,
     maxBuffer: 20 * 1024 * 1024,
+    windowsHide: true,
   });
   return {
     status: res.status ?? 1,
@@ -153,27 +172,47 @@ function runShopify(args, { cwd = ROOT, timeoutMs = 180000 } = {}) {
   };
 }
 
-/**
- * Execute a Shopify CLI command with per-store `--auth-alias` isolation + automatic auth recovery:
- * 1. Every store uses its own `--auth-alias <store_handle>` so switching between stores on the same
- *    Mac mini M4 never invalidates or clashes with another store's login!
- * 2. If CLI still fails with permission/account mismatch, automatically runs `shopify auth logout`
- *    and retries once so browser OAuth opens cleanly — NEVER dumping CLI/PowerShell commands to employees.
- */
-function runShopifyWithAuthRecovery(args, opts = {}) {
-  const shop = opts.shop ? normalizeShop(opts.shop) : '';
-  const effectiveArgs = shop && !args.includes('--auth-alias')
-    ? [...args, '--auth-alias', authAliasForShop(shop)]
-    : args;
-  let res = runShopify(effectiveArgs, opts);
-  if (res.status === 0) return { ...res, auth_recovered: false };
-  const combined = `${res.stderr}\n${res.stdout}\n${res.error}`;
-  if (isAuthOrPermissionError(combined)) {
-    runShopify(['auth', 'logout'], { cwd: opts.cwd || ROOT, timeoutMs: 30000 });
-    res = runShopify(effectiveArgs, opts);
-    return { ...res, auth_recovered: true };
+export function windowsShopifyEntry(searchPath) {
+  for (const folder of String(searchPath || '').split(';').filter(Boolean)) {
+    const entry = path.join(folder.replace(/^"|"$/g, ''), 'node_modules', '@shopify', 'cli', 'bin', 'run.js');
+    if (existsSync(entry)) return entry;
   }
-  return { ...res, auth_recovered: false };
+  return '';
+}
+
+export function runShopifyWithAuthRecovery(args, opts = {}, run = runShopify) {
+  const shop = opts.shop ? normalizeShop(opts.shop) : '';
+  if (!shop) throw new Error('主题操作需要明确绑定目标店铺');
+  const storeIndex = args.indexOf('--store');
+  if (storeIndex < 0 || normalizeShop(args[storeIndex + 1]) !== shop) throw new Error('主题操作的目标店铺与授权范围不符');
+  const alias = authAliasForShop(shop);
+  const shopDir = path.join(opts.privateRoot || PRIVATE_ROOT, shop);
+  const profiles = path.join(shopDir, '.theme-cli-profile');
+  const activeFile = path.join(profiles, 'active');
+  const privateEntry = opts.privateEntry ?? npmShopifyEntry(buildAugmentedEnv().PATH);
+  const permission = (result) => result.status !== 0 && isAuthOrPermissionError(`${result.stderr}\n${result.stdout}\n${result.error}`);
+  const noInput = [...args, '--no-input'];
+  const startIsolatedAuthorization = () => {
+    mkdirSync(profiles, { recursive: true, mode: 0o700 });
+    const profileDir = mkdtempSync(path.join(profiles, 'session-'));
+    const result = run(args.filter((arg, index) => arg !== '--auth-alias' && args[index - 1] !== '--auth-alias'),
+      { ...opts, profileDir, privateEntry });
+    if (result.status === 0) writeFileSync(activeFile, path.basename(profileDir), { mode: 0o600 });
+    return { ...result, auth_recovered: result.status === 0 };
+  };
+  if (existsSync(activeFile) && privateEntry) {
+    const active = readFileSync(activeFile, 'utf-8').trim();
+    if (!/^session-[A-Za-z0-9]+$/.test(active)) throw new Error('本店主题授权目录记录无效');
+    const profileDir = path.join(profiles, active);
+    const reused = run(noInput, { ...opts, profileDir, privateEntry });
+    if (!permission(reused)) return { ...reused, auth_recovered: false };
+    return startIsolatedAuthorization();
+  }
+  const aliased = run(args.includes('--auth-alias') ? noInput : [...noInput, '--auth-alias', alias], opts);
+  if (!permission(aliased)) return { ...aliased, auth_recovered: false };
+  const existing = args.includes('--auth-alias') ? aliased : run(noInput, opts);
+  if (!permission(existing) || !privateEntry) return { ...existing, auth_recovered: false };
+  return startIsolatedAuthorization();
 }
 
 export function listThemes(shop) {
@@ -397,14 +436,19 @@ export function stageThemeForPush(shop, themeDir, { privateRoot = PRIVATE_ROOT }
   if (!patchFiles.length) {
     throw new Error(`补丁目录为空，无文件可推送：${resolvedDir}`);
   }
-  const stageDir = path.join(privateRoot, normalizeShop(shop), '.theme-push-stage');
-  rmSync(stageDir, { recursive: true, force: true });
-  mkdirSync(stageDir, { recursive: true, mode: 0o700 });
-  cpSync(baseDir, stageDir, {
-    recursive: true,
-    filter: (src) => path.basename(src) !== '.git',
-  });
-  cpSync(resolvedDir, stageDir, { recursive: true, force: true });
+  const shopDir = path.join(privateRoot, normalizeShop(shop));
+  mkdirSync(shopDir, { recursive: true, mode: 0o700 });
+  const stageDir = mkdtempSync(path.join(shopDir, '.theme-push-stage-'));
+  try {
+    cpSync(baseDir, stageDir, {
+      recursive: true,
+      filter: (src) => path.basename(src) !== '.git',
+    });
+    cpSync(resolvedDir, stageDir, { recursive: true, force: true });
+  } catch (error) {
+    rmSync(stageDir, { recursive: true, force: true });
+    throw error;
+  }
   return {
     pushDir: stageDir,
     isPartialPatch: true,
@@ -464,14 +508,6 @@ export function pushLiveTheme(shop, themeDir, { themeId = '', skipCheck = false,
   if (!existsSync(resolvedDir)) {
     throw new Error(`待推送主题目录不存在：${resolvedDir}`);
   }
-  let targetId = String(themeId || '').trim();
-  if (!targetId) {
-    const info = listThemes(cleanShop);
-    if (!info.live_theme?.id) {
-      throw new Error('未能读取当前在线主题 ID');
-    }
-    targetId = info.live_theme.id;
-  }
   const staged = stageThemeForPush(cleanShop, resolvedDir, { privateRoot });
   try {
     if (!skipCheck) {
@@ -488,6 +524,8 @@ export function pushLiveTheme(shop, themeDir, { themeId = '', skipCheck = false,
         }
       }
     }
+    // The live role may change while Theme Check runs or while an employee is working in Shopify.
+    const targetId = resolveLivePushTarget(listThemes(cleanShop), themeId);
     const pushArgs = [
       'theme', 'push', '--store', cleanShop, '--theme', targetId, '--allow-live', '--nodelete', '--path', staged.pushDir,
     ];
@@ -518,6 +556,18 @@ export function pushLiveTheme(shop, themeDir, { themeId = '', skipCheck = false,
   }
 }
 
+export function resolveLivePushTarget(info, expectedId = '') {
+  const liveId = info.live_theme?.id;
+  if (!liveId || !info.live_is_dawn) {
+    throw new Error('当前在线主题未识别为 Dawn。请重新读取主题状态后继续装修。');
+  }
+  const requested = String(expectedId || '').trim();
+  if (requested && requested !== liveId) {
+    throw new Error(`在线主题已切换（原主题 ${requested}，当前 ${liveId}），请重新读取当前在线 Dawn 后继续装修。`);
+  }
+  return liveId;
+}
+
 function isMainEntry() {
   if (!process.argv[1]) return false;
   const resolved = pathToFileURL(path.resolve(process.argv[1])).href;
@@ -543,17 +593,12 @@ if (isMainEntry()) {
     const idx = rest.indexOf(name);
     return idx >= 0 && idx + 1 < rest.length ? rest[idx + 1] : '';
   };
-  let output;
-  if (command === 'list') {
-    output = listThemes(shop);
-  } else if (command === 'ensure-dawn') {
-    output = await ensureLiveDawnTheme(shop, { dawnDir: flag('--dawn-dir') });
-  } else if (command === 'pull-live') {
-    output = await pullLiveTheme(shop, rest[0], { themeId: flag('--theme') });
-  } else if (command === 'push-live') {
-    output = pushLiveTheme(shop, rest[0], { themeId: flag('--theme'), skipCheck: rest.includes('--skip-check') });
-  } else {
+  const output = await withAdminStartupLock(shop, PRIVATE_ROOT, 390000, () => {
+    if (command === 'list') return listThemes(shop);
+    if (command === 'ensure-dawn') return ensureLiveDawnTheme(shop, { dawnDir: flag('--dawn-dir') });
+    if (command === 'pull-live') return pullLiveTheme(shop, rest[0], { themeId: flag('--theme') });
+    if (command === 'push-live') return pushLiveTheme(shop, rest[0], { themeId: flag('--theme'), skipCheck: rest.includes('--skip-check') });
     throw new Error(`未知子命令：${command}`);
-  }
+  });
   console.log(JSON.stringify(output, null, 2));
 }

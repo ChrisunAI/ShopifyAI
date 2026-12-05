@@ -47,6 +47,7 @@ MARKET = {
     "returns.conditions": ("text", "admin returns"),
     "returns.exclusions": ("text", "returns"),
     "returns.refund_timeline": ("text", "returns faq"),
+    "returns.refund_receipt_timeline": ("text", "returns"),
     "returns.refund_method": ("text", "returns"),
 }
 SOURCES = {"official", "shopify", "merchant", "ai"}
@@ -74,8 +75,15 @@ def validate_value(key, value):
         raise ValueError(f"{key} 需要截单时间与时区")
     if kind in {"text", "country", "currency", "language", "market_path"} and not isinstance(value, str):
         raise ValueError(f"{key} 必须是文本")
-    if key.endswith(".returns.refund_timeline") and not re.search(r"\d+", str(value)):
-        raise ValueError(f"{key} 必须包含具体退款处理天数数字（如 5 business days），以便与 GMC 退货政策一致")
+    if key.endswith((".returns.refund_timeline", ".returns.refund_receipt_timeline")):
+        from .delivery import _refund_days_number, refund_timings
+        if key.endswith(".refund_receipt_timeline"):
+            days = _refund_days_number(value)
+        else:
+            timings = refund_timings({"returns.refund_timeline": value})
+            days = timings["refund_issue_days"] or timings["refund_receipt_days"]
+        if days is None:
+            raise ValueError(f"{key} 必须包含具体退款处理天数数字及单位（如 5 business days），以便与 GMC 退货政策一致")
     normalize(key, value)
 
 
@@ -146,6 +154,7 @@ OPTIONAL_GMC_EXTRA_FIELDS = {
     "shipping.transit_business_days",
     "returns.label_source",
     "returns.restocking_fee",
+    "returns.refund_receipt_timeline",
 }
 
 BUILD_OPTIONAL_MARKET_FIELDS = {

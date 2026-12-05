@@ -173,7 +173,9 @@ function getGeometry() {
 async function settleImages(page) {
   await page.evaluate(async () => {
     const step = Math.max(window.innerHeight, 600);
-    for (let y = 0; y <= document.body.scrollHeight; y += step) {
+    const height = document.body.scrollHeight;
+    const scrollDeadline = performance.now() + 1600;
+    for (let y = 0; y <= height && performance.now() < scrollDeadline; y += step) {
       window.scrollTo(0, y);
       await new Promise((r) => setTimeout(r, 80));
     }
@@ -494,7 +496,9 @@ export async function auditStorefront(browser, baseUrl, output, { pages = DEFAUL
           .filter((item) => /(?:facebook\.com|instagram\.com|twitter\.com|x\.com|tiktok\.com|pinterest\.com|youtube\.com)\/(?:shopify|yourstore|example|username)?\/?$/i.test(item.href))
           .map((item) => item.href);
         const fakeUrgencyMatch = text.match(/(?:only\s+\d+\s+left\s+in\s+stock\s*!?\s*order\s+now|someone\s+in\s+[A-Za-z\s]+\s+just\s+bought|flash\s+sale\s+ends\s+in\s+\d+:\d+|hurry!?\s+sale\s+ends\s+soon|people\s+are\s+viewing\s+this\s+right\s+now)/i);
-        const hasFavicon = Boolean(document.querySelector('link[rel*="icon"][href]'));
+        const favicon = document.querySelector('link[rel~="icon"][href]');
+        const faviconUrl = favicon?.href || '';
+        const hasFavicon = Boolean(faviconUrl);
         const hasHeaderLogo = [...document.querySelectorAll('header img[src]')].some((img) => img.complete && img.naturalWidth > 0);
         const footerEl = document.querySelector('footer');
         const footerEmails = footerEl
@@ -577,7 +581,7 @@ export async function auditStorefront(browser, baseUrl, output, { pages = DEFAUL
           if (!hreflang || hreflang.toLowerCase() === 'x-default') continue;
           try {
             const u = new URL(link.href);
-            if (u.origin === location.origin) {
+            if (['https:', 'http:'].includes(u.protocol)) {
               alternateMarkets.push({ url: `${u.origin}${u.pathname}`, pathname: u.pathname, source: `hreflang:${hreflang}` });
             }
           } catch { /* ignore invalid alternate link */ }
@@ -597,7 +601,7 @@ export async function auditStorefront(browser, baseUrl, output, { pages = DEFAUL
         return {
           overflow, scrollHeight, smallMobileInputs, h1FontSize, hasCjk, text, brokenImgs, deadHashLinks, placeholderSocialLinks,
           fakeUrgency: fakeUrgencyMatch ? fakeUrgencyMatch[0] : '',
-          hasFavicon, hasHeaderLogo,
+          hasFavicon, faviconUrl, hasHeaderLogo,
           robotsMeta, canonicalHref,
           footerHasContactInBlocks, footerEmails, contactOutsideFooter, footerPoweredBy, paymentIcons, footerFontMismatch,
           fontVarBroken, lookbookTopOverlay, lookbookHasHole, singularPluralBug, duplicateSectionImages,
@@ -620,6 +624,15 @@ export async function auditStorefront(browser, baseUrl, output, { pages = DEFAUL
         status: homeStatus,
         passwordGate: isPasswordGate,
       });
+      const faviconLoaded = metrics.hasFavicon && (width !== 1440 || localFixture || !homeMarketEval.market_verified
+        || await page.evaluate(async (url) => {
+          const image = new Image();
+          image.src = url;
+          return Promise.race([
+            image.decode().then(() => image.naturalWidth > 0, () => false),
+            new Promise((resolve) => setTimeout(() => resolve(false), 2600)),
+          ]);
+        }, metrics.faviconUrl));
       results.viewports[width] = {
         requested_url: stripQuery(baseUrl),
         url: actualHomeUrl,
@@ -633,7 +646,7 @@ export async function auditStorefront(browser, baseUrl, output, { pages = DEFAUL
         password_gate: isPasswordGate,
         overflow: metrics.overflow,
         has_cjk: metrics.hasCjk,
-        has_favicon: metrics.hasFavicon,
+        has_favicon: faviconLoaded,
         footer_contact_in_grid: metrics.footerHasContactInBlocks,
         footer_emails: metrics.footerEmails || [],
         contact_outside_footer: metrics.contactOutsideFooter,
@@ -674,7 +687,7 @@ export async function auditStorefront(browser, baseUrl, output, { pages = DEFAUL
         const altSeen = new Set();
         for (const alt of metrics.alternateMarkets || []) {
           const prefix = extractMarketPrefix(alt.pathname);
-          if (prefix === expectedMarketPrefix) continue;
+          if (prefix === expectedMarketPrefix && new URL(alt.url).origin === originUrl.origin) continue;
           const cleanUrl = stripQuery(alt.url);
           const key = `${prefix}|${cleanUrl}`;
           if (altSeen.has(key)) continue;
@@ -732,11 +745,11 @@ export async function auditStorefront(browser, baseUrl, output, { pages = DEFAUL
       if (metrics.lookbookTopOverlay) results.issues.push({ severity: 'P1', area: `lookbook-${width}`, reason: 'Lookbook 卡片标题与按钮漂浮在图片顶部，未锚定在底部暗角区' });
       if (width === 1440 && metrics.singularPluralBug) results.issues.push({ severity: 'P2', area: 'category-grid', reason: '品类卡片角标存在单复数语法错误（1 items）' });
       if (width === 1440 && metrics.duplicateSectionImages.length) results.issues.push({ severity: 'P2', area: 'home-1440', reason: `首页多个模块重复使用了相同图片：${metrics.duplicateSectionImages.slice(0, 4).join('; ')}` });
-      if (width === 1440 && !metrics.hasFavicon) {
+      if (width === 1440 && !faviconLoaded) {
         results.issues.push({
           severity: localFixture ? 'P2' : 'P1',
           area: 'brand',
-          reason: '未检测到浏览器 Favicon 图标（请在 config/settings_data.json 或主题设置中写入已生成的 512×512 品牌 Favicon）',
+          reason: '浏览器 Favicon 缺失或图片无法加载，请核对主题里实际绑定的品牌图标',
         });
       }
       if (width === 1440 && !isPasswordGate && !localFixture && !metrics.hasHeaderLogo) {
@@ -746,7 +759,7 @@ export async function auditStorefront(browser, baseUrl, output, { pages = DEFAUL
           reason: '页眉未检测到有效品牌 Logo 图片（或图片加载失败），请确认 config/settings_data.json 已统一写入品牌 Logo',
         });
       }
-      if (width === 1440 && !isPasswordGate && /\bnoindex\b/i.test(metrics.robotsMeta || '')) {
+      if (width === 1440 && !isPasswordGate && !previewThemeId && !password && /\bnoindex\b/i.test(metrics.robotsMeta || '')) {
         results.issues.push({ severity: 'P0', area: 'seo-robots', reason: `首页检测到 meta robots="${metrics.robotsMeta}"（含 noindex），将阻断 Google 与 GMC 抓取` });
       }
       if (width === 1440 && !isPasswordGate && !originUrl.hostname.endsWith('.myshopify.com')
@@ -882,11 +895,23 @@ export async function auditStorefront(browser, baseUrl, output, { pages = DEFAUL
         const isContact = contactPageMatcher.test(canonicalPath);
         const isFaq = faqPageMatcher.test(canonicalPath);
         const isPayment = paymentPageMatcher.test(canonicalPath);
-        const isTrustPage = isAbout || isCorePolicy || isContact || isFaq || legalExtraMatcher.test(canonicalPath);
-        if (marketEval.market_verified && ((isCollection && !checkedMobileCollection) || (isTrustPage && !savedAboutShot && isAbout) || isContact || isFaq)) {
+        const isTrustPage = isAbout || isCorePolicy || isContact || isFaq || isPayment || legalExtraMatcher.test(canonicalPath);
+        let contentLayout = null;
+        if (marketEval.market_verified && ((isCollection && !checkedMobileCollection) || isTrustPage)) {
           if (isCollection) checkedMobileCollection = true;
+          const desktopLayout = isTrustPage ? await page.evaluate(inspectContentLayout) : null;
           await page.setViewportSize({ width: 390, height: 844 });
-          mobileOverflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 2);
+          const mobileLayout = await page.evaluate(inspectContentLayout);
+          mobileOverflow = mobileLayout.overflow;
+          if (desktopLayout) {
+            contentLayout = { desktop: desktopLayout, mobile: mobileLayout };
+            if (desktopLayout.overflow) {
+              results.issues.push({ severity: 'P1', area: `${rel}-1440`, reason: '政策或信任页面桌面端（1440px）存在横向溢出' });
+            }
+            if (desktopLayout.nested || mobileLayout.nested) {
+              results.issues.push({ severity: 'P1', area: rel, reason: '正文出现重复页面框架或多层可见边框。请将对应 Shopify 编辑器恢复为单层正文容器，并复验桌面与手机。' });
+            }
+          }
           if (mobileOverflow) results.issues.push({ severity: 'P1', area: `${rel}-390`, reason: '该页面手机端（390px）存在横向溢出' });
           await page.setViewportSize({ width: 1440, height: 1000 });
         }
@@ -939,10 +964,12 @@ export async function auditStorefront(browser, baseUrl, output, { pages = DEFAUL
           bg_luminance: body.bgLuminance,
           bg_spread: body.bgSpread,
           mobile_overflow: mobileOverflow,
+          ...(contentLayout ? { content_layout: contentLayout } : {}),
           placeholder: placeholderMatch ? placeholderMatch[0] : '',
           leaked_terms: leaked,
           text_length: body.text.length,
           excerpt: body.text.slice(0, 400),
+          ...(isCorePolicy || isFaq ? { policy_text: body.text } : {}),
         });
         if (status !== 200 || isPasswordPage) {
           results.issues.push({ severity: 'P1', area: rel, reason: `页面不可访问 HTTP ${status}` });
@@ -1111,14 +1138,14 @@ export async function auditStorefront(browser, baseUrl, output, { pages = DEFAUL
     const cardIconSet = new Set(['visa', 'master', 'mastercard', 'american_express', 'discover', 'maestro', 'jcb', 'diners_club', 'unionpay']);
     const hasCardIcon = footerPaymentIcons.some((icon) => cardIconSet.has(icon));
     const hasPayPalIcon = footerPaymentIcons.some((icon) => icon.includes('paypal'));
-    if ((expectCards || (paymentPolicyMentionsCards && !noCards)) && footerPaymentIcons.length > 0 && !hasCardIcon) {
+    if ((expectCards || (paymentPolicyMentionsCards && !noCards && footerPaymentIcons.length > 0)) && !hasCardIcon) {
       results.issues.push({
         severity: 'P1',
         area: 'footer',
         reason: `店铺后台或付款政策支持信用卡/借记卡收款，但页脚仅显示 [${footerPaymentIcons.join(', ')}]，缺失 Visa/Mastercard 等信用卡图标`,
       });
     }
-    if (expectPayPal && footerPaymentIcons.length > 0 && !hasPayPalIcon) {
+    if (expectPayPal && !hasPayPalIcon) {
       results.issues.push({
         severity: 'P1',
         area: 'footer',
@@ -1330,6 +1357,9 @@ export async function auditStorefront(browser, baseUrl, output, { pages = DEFAUL
 
     // 抽查 1–2 个商品页（破图、中文残留、变体按钮中文、划线原价、Tab 详情结构、JSON-LD、市场一致性与 390px 手机端溢出）
     const sampleProducts = [...discoveredProductPaths].slice(0, 2);
+    if (!localFixture && sampleProducts.length === 0) {
+      results.issues.push({ severity: 'P1', area: 'products', reason: '此市场未从首页或导航找到商品详情页，无法验证购买入口' });
+    }
     let savedProductShot = false;
     for (let pIdx = 0; pIdx < sampleProducts.length; pIdx++) {
       const prodPath = sampleProducts[pIdx];
@@ -1414,8 +1444,10 @@ export async function auditStorefront(browser, baseUrl, output, { pages = DEFAUL
         if (!savedProductShot && marketEval.market_verified) {
           await page.screenshot({ path: path.join(output, 'product-1440.png'), fullPage: true, timeout: 20000 }).catch(() => null);
         }
+        const desktopContent = await page.evaluate(inspectContentLayout, { product: true });
         await page.setViewportSize({ width: 390, height: 844 });
-        const mobileOverflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 2);
+        const mobileContent = await page.evaluate(inspectContentLayout, { product: true });
+        const mobileOverflow = mobileContent.overflow;
         if (!savedProductShot && marketEval.market_verified) {
           savedProductShot = true;
           await page.screenshot({ path: path.join(output, 'product-390.png'), fullPage: true, timeout: 20000 }).catch(() => null);
@@ -1454,6 +1486,9 @@ export async function auditStorefront(browser, baseUrl, output, { pages = DEFAUL
           if (!allowCjk && info.hasCjk) results.issues.push({ severity: 'P1', area: prodPath, reason: '非中文站点商品页检测到中文残留字符' });
           if (!allowCjk && info.variantHasCjk) results.issues.push({ severity: 'P1', area: prodPath, reason: '商品页变体选项按钮存在未翻译的中文字符' });
           if (mobileOverflow) results.issues.push({ severity: 'P1', area: `${prodPath}-390`, reason: '商品页手机端（390px）存在横向溢出' });
+          if (desktopContent.nested || mobileContent.nested) {
+            results.issues.push({ severity: 'P1', area: prodPath, reason: '商品详情正文出现重复页面框架或多层可见边框' });
+          }
           if (!info.ldProduct) {
             results.issues.push({ severity: 'P2', area: prodPath, reason: '商品页未检测到 Schema.org Product JSON-LD 结构化数据（建议保持 Dawn 原生 structured_data 以辅助 GMC 价格库存校验）' });
           } else {
@@ -1504,7 +1539,7 @@ export async function auditStorefront(browser, baseUrl, output, { pages = DEFAUL
       expected_market: expectedMarket,
       actual_home_market: results.actual_home_market,
       actual_home_url: results.actual_home_url,
-      home_verified: Boolean(home1440.market_verified),
+      home_verified: Boolean(home1440.market_verified && results.viewports[390]?.market_verified),
       pages_total: results.pages.length,
       pages_verified: results.pages.length - unverifiedPages.length,
       pages_unverified: unverifiedPages.length,
@@ -1526,7 +1561,68 @@ export async function auditStorefront(browser, baseUrl, output, { pages = DEFAUL
   }
 }
 
-export async function verifyProductVariants(browser, productUrl, output, { password = '', maxVariants = 30 } = {}) {
+export async function readPublicPolicies(browser, urls, { localFixture = false } = {}) {
+  const context = await browser.newContext({ serviceWorkers: 'block', acceptDownloads: false });
+  try {
+    const output = [];
+    const pinned = new Set();
+    const page = await context.newPage();
+    for (const address of urls) {
+      const target = new URL(address);
+      if (!localFixture && !pinned.has(target.origin)) {
+        await referencePin(target, { allowFakeIpFallback: true });
+        pinned.add(target.origin);
+      }
+      const response = await page.goto(target.href, { waitUntil: 'domcontentloaded', timeout: 15000 });
+      if (response?.status() !== 200 || stripQuery(page.url()).replace(/\/$/, '') !== target.href.replace(/\/$/, '')) {
+        throw new Error('公开政策无法访问或重定向到了其他地址');
+      }
+      const body = await page.locator('main').innerText({ timeout: 5000 });
+      if (!body.trim()) throw new Error('公开政策正文为空');
+      output.push({ url: address, text: body.trim() });
+    }
+    return output;
+  } finally {
+    await context.close();
+  }
+}
+
+export function inspectContentLayout({ product = false } = {}) {
+  const main = document.querySelector('main') || document.body;
+  const scope = product
+    ? main.querySelector('.product__description, [data-product-description], .sf-pdp-tabs') || main
+    : main;
+  const shellClasses = new Set(['sf-doc', 'shopify-policy__body', 'shopify-policy__container', 'rte']);
+  const shell = [...shellClasses].map((name) => `.${name}`).join(', ');
+  const designedBlocks = '.sf-summary-card, .sf-faq-item, .sf-entity-box';
+  const nestedDocument = Boolean(main.querySelector('main')) || [...scope.querySelectorAll(shell)].some((el) =>
+    [...el.classList].some((name) => shellClasses.has(name)
+      && el.parentElement?.closest(`.${CSS.escape(name)}`)));
+  let decoratedDepth = 0;
+  for (const paragraph of scope.querySelectorAll('p, li')) {
+    if (!paragraph.getClientRects().length || paragraph.textContent.trim().length < 25
+        || paragraph.closest(designedBlocks)) continue;
+    let depth = 0;
+    for (let box = paragraph.parentElement; box && scope.contains(box); box = box.parentElement) {
+      if (!box.matches('div, section, article, aside') || box.getBoundingClientRect().width < 190) continue;
+      const style = getComputedStyle(box);
+      const framed = style.boxShadow !== 'none' || ['Top', 'Bottom', 'Left', 'Right'].some((side) =>
+        parseFloat(style[`border${side}Width`]) > 0 && style[`border${side}Style`] !== 'none'
+        && !['transparent', 'rgba(0, 0, 0, 0)'].includes(style[`border${side}Color`]));
+      const coloredCard = parseFloat(style.borderTopLeftRadius) >= 5 && parseFloat(style.paddingLeft) >= 10
+        && !['transparent', 'rgba(0, 0, 0, 0)', 'rgb(255, 255, 255)'].includes(style.backgroundColor);
+      if (framed || coloredCard) depth += 1;
+    }
+    decoratedDepth = Math.max(decoratedDepth, depth);
+  }
+  return {
+    overflow: document.documentElement.scrollWidth > window.innerWidth + 2,
+    nested: nestedDocument || decoratedDepth >= 2,
+    decorated_depth: decoratedDepth,
+  };
+}
+
+export async function verifyProductVariants(browser, productUrl, output, { password = '', expectedVariantIds = [] } = {}) {
   await mkdir(output, { recursive: true, mode: 0o700 });
   const context = await browser.newContext({ serviceWorkers: 'block', acceptDownloads: false });
   try {
@@ -1556,114 +1652,88 @@ export async function verifyProductVariants(browser, productUrl, output, { passw
       }
     }
     await page.locator('body').waitFor();
-    await settleImages(page);
-
-    const readVariantState = async (label = 'default') => page.evaluate((optionLabel) => {
-      const form = document.querySelector('form[action*="/cart/add"]') || document;
-      const idInput = form.querySelector('input[name="id"], select[name="id"]');
-      const urlVariant = new URLSearchParams(window.location.search).get('variant') || '';
-      const variantId = (idInput?.value || urlVariant || 'default').trim();
-      const h1 = (document.querySelector('h1')?.innerText || '').trim();
-      const priceEl = document.querySelector('.price__regular .price-item--regular, .price-item--sale, .price-item, [data-product-price]');
-      const price = (priceEl?.innerText || '').trim();
-      const addBtn = form.querySelector('button[type="submit"], button[name="add"]');
-      const disabled = Boolean(addBtn?.disabled || addBtn?.getAttribute('aria-disabled') === 'true');
-      const activeImg = document.querySelector('.product__media-item.is-active img, .product__media img, [data-product-media] img, main img');
-      const imageSrc = activeImg?.currentSrc || activeImg?.getAttribute('src') || '';
-      const imageOk = Boolean(activeImg && activeImg.complete && activeImg.naturalWidth > 0);
-      const optionTexts = [...document.querySelectorAll('variant-radios label, variant-selects option, .product-form__input label')]
-        .map((el) => (el.innerText || el.textContent || '').trim())
-        .filter(Boolean);
-      const hasCjkOptions = optionTexts.some((t) => /[\u4e00-\u9fff]/.test(t));
+    const productPage = new URL(page.url());
+    if (!/(?:^|\/)products\/[^/]+\/?$/.test(productPage.pathname)) {
+      throw new Error('未进入实际商品页，请复核店铺密码或商品链接');
+    }
+    const productJson = new URL(productPage);
+    productJson.pathname = productJson.pathname.replace(/\/$/, '') + '.js';
+    productJson.search = '';
+    const inventory = await context.request.get(productJson.href, { timeout: 10000 })
+      .then((response) => response.ok() ? response.json() : null).catch(() => null);
+    const apiVariants = new Map((Array.isArray(inventory?.variants) ? inventory.variants : [])
+      .filter((variant) => /^\d+$/.test(String(variant.id)))
+      .map((variant) => [String(variant.id), variant]));
+    const authoritativeIds = [...new Set(expectedVariantIds.map(String))];
+    if (authoritativeIds.some((id) => !/^\d+$/.test(id))) throw new Error('Shopify 变体 ID 须为数字');
+    const expected = authoritativeIds.length ? authoritativeIds : [...apiVariants.keys()];
+    // Shopify's Ajax endpoint returns at most 250 variants. At that limit require the backend list.
+    const inventoryVerified = authoritativeIds.length > 0 || (expected.length > 0 && expected.length < 250);
+    const variantImage = '.product__media-item.is-active img';
+    const fallbackImage = '[data-product-media] img, .product__media img';
+    const readState = (target, label) => target.evaluate(({ optionLabel, imageSelector, fallbackSelector }) => {
+      const main = document.querySelector('main') || document;
+      const form = main.querySelector('form[action*="/cart/add"]:has([name="add"])')
+        || main.querySelector('form[action*="/cart/add"]');
+      const idInput = form?.querySelector('input[name="id"], select[name="id"]');
+      const priceEl = [...main.querySelectorAll('.price-item--sale, .price-item--regular, [data-product-price]')]
+        .find((element) => element.getClientRects().length && element.innerText.trim());
+      const addButton = form?.querySelector('[name="add"], button[type="submit"]');
+      const activeImg = main.querySelector(imageSelector) || main.querySelector(fallbackSelector);
       return {
         label: optionLabel,
-        variant_id: variantId,
+        variant_id: (idInput?.value || '').trim(),
         url: window.location.href,
-        title: h1,
-        price,
-        purchasable: !disabled,
-        image_src: imageSrc,
-        image_ok: imageOk,
-        has_cjk_options: hasCjkOptions,
+        title: (main.querySelector('h1')?.innerText || '').trim(),
+        price: (priceEl?.innerText || '').trim(),
+        purchasable: Boolean(addButton && !addButton.disabled && addButton.getAttribute('aria-disabled') !== 'true'
+          && addButton.getClientRects().length),
+        image_src: activeImg?.currentSrc || activeImg?.getAttribute('src') || '',
+        image_ok: Boolean(activeImg && activeImg.complete && activeImg.naturalWidth > 0),
+        has_cjk_options: [...main.querySelectorAll('variant-radios label, variant-selects label, variant-selects option, .product-form__input label')]
+          .some((element) => /[\u4e00-\u9fff]/.test(element.textContent || '')),
       };
-    }, label);
+    }, { optionLabel: label, imageSelector: variantImage, fallbackSelector: fallbackImage });
 
-    const waitVariantSettled = async (prevVariantId) => {
-      // Dawn 15/16 triggers an async Section Rendering fetch on variant click; wait for variant ID update + image load
-      await page.waitForFunction(
-        (prev) => {
-          const form = document.querySelector('form[action*="/cart/add"]') || document;
-          const idInput = form.querySelector('input[name="id"], select[name="id"]');
-          const urlVariant = new URLSearchParams(window.location.search).get('variant') || '';
-          const cur = (idInput?.value || urlVariant || '').trim();
-          return Boolean(cur && cur !== prev);
-        },
-        prevVariantId,
-        { timeout: 3500 },
-      ).catch(() => null);
-      await page.waitForLoadState('networkidle', { timeout: 2500 }).catch(() => null);
-      await page.evaluate(async () => {
-        const img = document.querySelector('.product__media-item.is-active img, .product__media img, [data-product-media] img, main img');
-        if (!img || img.complete) return;
-        await new Promise((resolve) => {
-          const t = setTimeout(resolve, 2500);
-          img.addEventListener('load', () => { clearTimeout(t); resolve(); }, { once: true });
-          img.addEventListener('error', () => { clearTimeout(t); resolve(); }, { once: true });
-        });
-      }).catch(() => null);
-      await page.waitForTimeout(250);
-    };
-
-    const variants = [];
-    const seenIds = new Set();
-    let lastVariantId = (await readVariantState('initial')).variant_id;
-    const radioCount = await page.locator('variant-radios input[type="radio"], .product-form__input input[type="radio"]').count();
-    if (radioCount > 0) {
-      const radios = page.locator('variant-radios input[type="radio"], .product-form__input input[type="radio"]');
-      const limit = Math.min(radioCount, maxVariants);
-      for (let i = 0; i < limit; i++) {
-        const radio = radios.nth(i);
-        const value = (await radio.getAttribute('value').catch(() => '')) || `option-${i + 1}`;
-        const idAttr = await radio.getAttribute('id').catch(() => '');
-        if (idAttr) {
-          const lbl = page.locator(`label[for="${idAttr}"]`).first();
-          if ((await lbl.count()) > 0) {
-            await lbl.click({ force: true }).catch(() => radio.check({ force: true }).catch(() => null));
-          } else {
-            await radio.check({ force: true }).catch(() => null);
-          }
-        } else {
-          await radio.check({ force: true }).catch(() => null);
-        }
-        await waitVariantSettled(lastVariantId);
-        const snap = await readVariantState(value);
-        lastVariantId = snap.variant_id;
-        if (!seenIds.has(snap.variant_id)) {
-          seenIds.add(snap.variant_id);
-          variants.push(snap);
-        }
-      }
-    } else {
-      const selects = page.locator('variant-selects select, .product-form__input select');
-      const selectCount = await selects.count();
-      if (selectCount > 0) {
-        const firstSelect = selects.first();
-        const opts = await firstSelect.locator('option').evaluateAll((nodes) => nodes.map((n) => n.value).filter(Boolean));
-        for (const val of opts.slice(0, maxVariants)) {
-          await firstSelect.selectOption(val).catch(() => null);
-          await waitVariantSettled(lastVariantId);
-          const snap = await readVariantState(val);
-          lastVariantId = snap.variant_id;
-          if (!seenIds.has(snap.variant_id)) {
-            seenIds.add(snap.variant_id);
-            variants.push(snap);
+    const variants = Array(expected.length);
+    let next = 0;
+    async function checkVariants() {
+      const tab = await context.newPage();
+      try {
+        while (next < expected.length) {
+          const index = next++;
+          const id = expected[index];
+          const url = new URL(productPage);
+          url.searchParams.set('variant', id);
+          try {
+            const response = await tab.goto(url.href, { waitUntil: 'domcontentloaded', timeout: 12000 });
+            if (!response?.ok() || new URL(tab.url()).pathname !== productPage.pathname
+                || new URL(tab.url()).origin !== productPage.origin) throw new Error('未加载目标商品');
+            await tab.waitForFunction(({ id, imageSelector, fallbackSelector }) => {
+              const main = document.querySelector('main') || document;
+              const input = main.querySelector('form[action*="/cart/add"]:has([name="add"]) [name="id"], form[action*="/cart/add"] [name="id"]');
+              const image = main.querySelector(imageSelector) || main.querySelector(fallbackSelector);
+              return input?.value === id && image?.complete;
+            }, { id, imageSelector: variantImage, fallbackSelector: fallbackImage }, { timeout: 3500 }).catch(() => null);
+            const apiVariant = apiVariants.get(id);
+            const readback = await readState(tab, apiVariant?.title || id);
+            const mediaFile = (src) => src ? new URL(src, productPage).pathname.split('/').pop() : '';
+            const expectedImage = mediaFile(apiVariant?.featured_image?.src);
+            variants[index] = { ...readback, expected_variant_id: id, rendered: readback.variant_id === id,
+              variant_image_matches: !expectedImage || expectedImage === mediaFile(readback.image_src),
+              availability_matches: typeof apiVariant?.available !== 'boolean' || readback.purchasable === apiVariant.available };
+          } catch {
+            variants[index] = { label: apiVariants.get(id)?.title || id, expected_variant_id: id,
+              variant_id: '', rendered: false, image_ok: false, price: '' };
           }
         }
-      } else {
-        variants.push(await readVariantState('default'));
+      } finally {
+        await tab.close();
       }
     }
-
+    await Promise.all(Array.from({ length: Math.min(2, expected.length) }, checkVariants));
+    const missingVariantIds = variants.filter((variant) => !variant.rendered).map((variant) => variant.expected_variant_id);
+    const coverageVerified = inventoryVerified && missingVariantIds.length === 0;
     await page.screenshot({ path: path.join(output, 'product-1440.png'), fullPage: false, timeout: 15000 });
     await page.setViewportSize({ width: 390, height: 844 });
     await page.waitForTimeout(300);
@@ -1673,8 +1743,14 @@ export async function verifyProductVariants(browser, productUrl, output, { passw
       product_url: productUrl,
       checked_at: new Date().toISOString(),
       headless: true,
-      variant_count: variants.length,
-      all_images_ok: variants.every((v) => v.image_ok),
+      expected_variant_count: expected.length,
+      variant_count: variants.filter((variant) => variant.rendered).length,
+      coverage_verified: coverageVerified,
+      missing_variant_ids: missingVariantIds,
+      all_images_ok: coverageVerified && variants.every((variant) => variant.image_ok),
+      variant_images_consistent: coverageVerified && variants.every((variant) => variant.variant_image_matches),
+      all_prices_visible: coverageVerified && variants.every((variant) => Boolean(variant.price)),
+      availability_consistent: coverageVerified && variants.every((variant) => variant.availability_matches),
       any_cjk_options: variants.some((v) => v.has_cjk_options),
       variants,
     };
@@ -1684,7 +1760,8 @@ export async function verifyProductVariants(browser, productUrl, output, { passw
       '',
       `- 商品网址：${productUrl}`,
       `- 核验时间：${report.checked_at}（无头模式，零抢鼠标）`,
-      `- 核验变体数：${report.variant_count}`,
+      `- 核验变体数：${report.variant_count}/${report.expected_variant_count}`,
+      `- 覆盖完整：${report.coverage_verified ? '是' : '否，需使用完整后台变体 ID 继续核验'}`,
       `- 图片全部加载正常：${report.all_images_ok ? '是' : '否'}`,
       `- 变体名称残留中文：${report.any_cjk_options ? '是（需清洗）' : '无'}`,
       '',
@@ -1735,7 +1812,7 @@ if (isMainEntry()) {
       const result = await captureReference(browser, url, output);
       console.log(`已采集 ${result.regions.length} 个布局区域。`);
     } else if (command === 'verify-variants') {
-      const result = await verifyProductVariants(browser, url, output, { password });
+      const result = await verifyProductVariants(browser, url, output, { password, expectedVariantIds: flag('--variant-ids').split(',').filter(Boolean) });
       console.log(`已完成无头变体核验：共 ${result.variant_count} 个变体，图片正常=${result.all_images_ok}，中文残留=${result.any_cjk_options}。明细见 ${path.join(output, 'variant-verification.md')}`);
     } else {
       const result = await auditStorefront(browser, url, output, { password, forbiddenTerms, entityName, allowCjk, expectCards, expectPayPal, noCards });
