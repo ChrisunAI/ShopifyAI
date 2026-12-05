@@ -592,6 +592,46 @@ class V109FrictionlessMacLiveDawnTest(unittest.TestCase):
             self.assertEqual(pm_email["next_required_phase"], "facts")
             self.assertEqual(pm_email["preserved_completed_steps"], [3])
 
+    def test_v10_9_6_real_cli_flags_browser_cdn_not_blackholed_and_cdp_bridge(self):
+        """V10.9.6: Prevent real-world production crashes on Shopify CLI 4.9.4, live cdn.shopify.com
+        DNS blackholing in browser.mjs, and SingletonLock collisions on the warm admin Chrome daemon."""
+        theme_src = (ROOT / "scripts/theme-cli.mjs").read_text(encoding="utf-8")
+        browser_src = (ROOT / "scripts/browser.mjs").read_text(encoding="utf-8")
+        admin_src = (ROOT / "scripts/admin-session.mjs").read_text(encoding="utf-8")
+
+        # 1. `shopify theme pull` has NO `--force` flag in CLI v4; `theme publish` MUST pass `--path stubDir`
+        pull_block = theme_src[theme_src.index("export async function pullLiveTheme"):theme_src.index("export function pushLiveTheme")]
+        self.assertNotIn("'--force'", pull_block)
+        self.assertIn("ensureMinimalThemeStubDir", theme_src)
+        self.assertIn("'--path', stubDir", theme_src)
+
+        # 2. Live `audit` and `verify-variants` MUST NOT blackhole cdn.shopify.com via `MAP * ~NOTFOUND`
+        self.assertIn("command === 'reference' ? pin : null", browser_src)
+        self.assertIn("node_modules', 'playwright', 'index.mjs'", browser_src)
+        self.assertIn("--headless=new", browser_src)
+
+        # 3. Warm daemon exposes cdp_url + exec + filechooser upload fallback
+        self.assertIn("export async function getAdminCdpUrl", admin_src)
+        self.assertIn("export async function execAdminScript", admin_src)
+        self.assertIn("waitForEvent('filechooser'", admin_src)
+
+        # 4. Real Node check of ensureMinimalThemeStubDir + exported helpers
+        with tempfile.TemporaryDirectory() as tmp:
+            probe = (
+                f"import * as thm from {json.dumps((ROOT / 'scripts/theme-cli.mjs').as_uri())};"
+                f"import * as adm from {json.dumps((ROOT / 'scripts/admin-session.mjs').as_uri())};"
+                f"const stub = await thm.ensureMinimalThemeStubDir('real-shop.myshopify.com', {json.dumps(tmp)});"
+                "console.log(JSON.stringify({ stub, hasCdp: typeof adm.getAdminCdpUrl === 'function', hasExec: typeof adm.execAdminScript === 'function' }));"
+            )
+            res = subprocess.run(["node", "--input-type=module", "-e", probe], capture_output=True, text=True, check=True)
+            parsed = json.loads(res.stdout)
+            self.assertTrue(parsed["hasCdp"])
+            self.assertTrue(parsed["hasExec"])
+            stub = Path(parsed["stub"])
+            self.assertTrue((stub / "layout/theme.liquid").is_file())
+            self.assertTrue((stub / "config/settings_schema.json").is_file())
+            self.assertTrue((stub / "sections").is_dir())
+
 
 if __name__ == "__main__":
     unittest.main()

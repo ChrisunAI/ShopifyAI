@@ -359,7 +359,8 @@ async function tryConnectDaemon(shop, { privateRoot = PRIVATE_ROOT } = {}) {
       await browser.close();
       return null;
     }
-    return { browser, context, viaDaemon: true, port: info.port };
+    await applyStealth(context);
+    return { browser, context, viaDaemon: true, port: info.port, cdpUrl: `http://127.0.0.1:${info.port}` };
   } catch {
     return null;
   }
@@ -412,6 +413,7 @@ export async function startAdminDaemon(shop, { privateRoot = PRIVATE_ROOT } = {}
       running: true,
       reused: true,
       port: existing.port,
+      cdp_url: `http://127.0.0.1:${existing.port}`,
       profile_dir: profileDirForShop(cleanShop, privateRoot),
       checked_at: new Date().toISOString(),
     };
@@ -422,15 +424,18 @@ export async function startAdminDaemon(shop, { privateRoot = PRIVATE_ROOT } = {}
       shop_domain: cleanShop,
       running: false,
       reused: false,
+      cdp_url: '',
       reason: '未找到本机 Google Chrome/Edge 可执行文件，将自动使用按需无头上下文模式。',
       checked_at: new Date().toISOString(),
     };
   }
   const profileDir = profileDirForShop(cleanShop, privateRoot);
   await mkdir(profileDir, { recursive: true, mode: 0o700 });
+  await cleanupStaleProfileLocks(profileDir);
   const port = await findFreePort();
   const meta = await readSessionMeta(cleanShop, privateRoot);
-  const savedUa = cleanHeadlessUserAgent(meta.user_agent || '');
+  const defaultMacUa = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/136.0.0.0 Safari/537.36';
+  const savedUa = cleanHeadlessUserAgent(meta.user_agent || '') || (process.platform === 'darwin' ? defaultMacUa : '');
   const args = [
     '--headless=new',
     `--user-data-dir=${profileDir}`,
@@ -468,6 +473,7 @@ export async function startAdminDaemon(shop, { privateRoot = PRIVATE_ROOT } = {}
     shop_domain: cleanShop,
     pid: child.pid,
     port,
+    cdp_url: `http://127.0.0.1:${port}`,
     channel: sysBrowser.channel,
     started_at: new Date().toISOString(),
   };
@@ -640,11 +646,12 @@ export async function ensureAdminSession(shop, { timeoutSeconds = 300, privateRo
   const status = await checkAdminSessionStatus(cleanShop, { privateRoot });
   if (status.logged_in && !status.challenge_detected) {
     // Ensure warm daemon is running so subsequent operations stay in one session
-    const daemon = await startAdminDaemon(cleanShop, { privateRoot }).catch(() => ({ running: false }));
+    const daemon = await startAdminDaemon(cleanShop, { privateRoot }).catch(() => ({ running: false, cdp_url: '' }));
     return {
       ...status,
       action_taken: 'reused_existing_session',
       daemon_running: Boolean(daemon.running),
+      cdp_url: daemon.cdp_url || '',
     };
   }
   const loginRes = await interactiveLoginOnce(cleanShop, {
@@ -652,10 +659,83 @@ export async function ensureAdminSession(shop, { timeoutSeconds = 300, privateRo
     privateRoot,
     startDaemonAfter: true,
   });
+  const daemonInfo = loginRes.logged_in
+    ? await startAdminDaemon(cleanShop, { privateRoot }).catch(() => ({ running: false, cdp_url: '' }))
+    : { running: false, cdp_url: '' };
   return {
     ...loginRes,
+    daemon_running: Boolean(daemonInfo.running),
+    cdp_url: daemonInfo.cdp_url || '',
     action_taken: status.challenge_detected ? 'auto_popup_challenge_recovery' : 'auto_popup_login',
   };
+}
+
+export async function getAdminCdpUrl(shop, { privateRoot = PRIVATE_ROOT } = {}) {
+  const cleanShop = normalizeShop(shop);
+  const daemon = await startAdminDaemon(cleanShop, { privateRoot });
+  return {
+    shop_domain: cleanShop,
+    running: Boolean(daemon.running),
+    port: daemon.port || 0,
+    cdp_url: daemon.cdp_url || '',
+    profile_dir: profileDirForShop(cleanShop, privateRoot),
+    checked_at: new Date().toISOString(),
+  };
+}
+
+export async function execAdminScript(shop, scriptPath, { privateRoot = PRIVATE_ROOT, autoLogin = true } = {}) {
+  const cleanShop = normalizeShop(shop);
+  const resolvedScript = path.resolve(scriptPath);
+  if (!existsSync(resolvedScript)) {
+    throw new Error(`后台自动化脚本不存在：${resolvedScript}`);
+  }
+  const mod = await import(`${pathToFileURL(resolvedScript).href}?t=${Date.now()}`);
+  const fn = mod.default || mod.run;
+  if (typeof fn !== 'function') {
+    throw new Error(`后台自动化脚本须 export default async function ({ page, context, shop, adminUrl })`);
+  }
+  const runOnce = async () => {
+    const handle = await openAdminContext(cleanShop, { headless: true, privateRoot });
+    try {
+      const page = handle.viaDaemon ? await handle.context.newPage() : (handle.context.pages()[0] || await handle.context.newPage());
+      try {
+        await page.goto(adminHomeUrl(cleanShop), { waitUntil: 'domcontentloaded', timeout: 35000 });
+        await page.waitForTimeout(1800);
+        const wrong = detectWrongStoreInAdminUrl(page.url(), cleanShop);
+        if (wrong.wrongStore) {
+          throw new Error(`已停止后台脚本：目标店铺是 ${cleanShop}，当前页面落到 ${wrong.actualHandle}.myshopify.com`);
+        }
+        const challenge = await detectPageChallenge(page);
+        if (!isAdminLoggedInUrl(page.url(), cleanShop) || challenge.challenged) {
+          return { needsLogin: true, reason: challenge.reason || 'not_logged_in', url: page.url() };
+        }
+        const data = await fn({
+          page,
+          context: handle.context,
+          shop: cleanShop,
+          handle: storeHandle(cleanShop),
+          adminUrl: adminHomeUrl(cleanShop),
+        });
+        return { needsLogin: false, shop_domain: cleanShop, via_daemon: handle.viaDaemon, result: data ?? null };
+      } finally {
+        if (handle.viaDaemon) await page.close().catch(() => null);
+      }
+    } finally {
+      await handle.close();
+    }
+  };
+  let out = await runOnce();
+  if (out.needsLogin && autoLogin) {
+    const login = await interactiveLoginOnce(cleanShop, { privateRoot, startDaemonAfter: true });
+    if (!login.logged_in) {
+      throw new Error('等待员工完成 Shopify 登录超时，无法执行后台自动化脚本');
+    }
+    out = await runOnce();
+  }
+  if (out.needsLogin) {
+    throw new Error(`本店铺登录态已失效或触发验证（${out.reason}），请先执行 admin-ensure 后重试`);
+  }
+  return out;
 }
 
 export async function batchUploadFilesHeadless(shop, targetUrl, files, { selector = 'input[type="file"]', privateRoot = PRIVATE_ROOT, autoLogin = false } = {}) {
@@ -676,9 +756,21 @@ export async function batchUploadFilesHeadless(shop, targetUrl, files, { selecto
           return { needsLogin: true, url: page.url(), challenge: challenge.reason || 'not_logged_in' };
         }
         const input = page.locator(selector).first();
-        await input.waitFor({ state: 'attached', timeout: 15000 });
-        // 直接通过 Playwright setInputFiles 一次性批量注入，绝不触发系统原生文件选择弹窗
-        await input.setInputFiles(resolvedFiles);
+        const hasDirectInput = await input.waitFor({ state: 'attached', timeout: 8000 }).then(() => true).catch(() => false);
+        if (hasDirectInput) {
+          // 直接通过 Playwright setInputFiles 一次性批量注入，绝不触发系统原生文件选择弹窗
+          await input.setInputFiles(resolvedFiles);
+        } else {
+          // 兼容 Shopify Content -> Files 或新版 Polaris 懒加载上传按钮：拦截 filechooser，同样绝不弹系统窗
+          const trigger = page.locator(
+            'button:has-text("Upload files"), button:has-text("Upload new"), button:has-text("Add"), button:has-text("上传文件"), [data-testid*="upload"]'
+          ).first();
+          const [chooser] = await Promise.all([
+            page.waitForEvent('filechooser', { timeout: 12000 }),
+            trigger.click({ timeout: 10000 }),
+          ]);
+          await chooser.setFiles(resolvedFiles);
+        }
         const waitMs = Math.min(45000, 4000 + resolvedFiles.length * 2500);
         await page.waitForLoadState('networkidle', { timeout: Math.min(20000, waitMs) }).catch(() => null);
         await page.waitForTimeout(Math.min(12000, 2000 + resolvedFiles.length * 800));
@@ -774,13 +866,15 @@ if (isMainEntry()) {
   const [command, shop, ...rest] = argv;
   if (!command || ['--help', '-h', 'help'].includes(command)) {
     console.log([
-      '用法: node scripts/admin-session.mjs <ensure|status|login|daemon-start|daemon-stop|upload-files|capture> <SHOP.myshopify.com> [参数]',
+      '用法: node scripts/admin-session.mjs <ensure|status|login|daemon-start|daemon-stop|cdp-url|exec|upload-files|capture> <SHOP.myshopify.com> [参数]',
       '  ensure <SHOP> [--timeout 300]                智能确保登录：先静默检查并启动常驻会话，未登录/遇验证时自动弹出独立窗口（推荐）',
       '  status <SHOP>                                无头静默检查独立店铺档案登录态（零抢鼠标）',
       '  login <SHOP> [--timeout 300]                 弹出独立 Chrome 窗口完成一次性登录，稳态落盘后自动切入常驻后台会话',
       '  daemon-start <SHOP>                          启动本店铺专属无头常驻 Chrome 会话（单进程复用，杜绝反复冷启触发验证）',
       '  daemon-stop <SHOP>                           优雅关闭本店铺无头常驻 Chrome 会话',
-      '  upload-files <SHOP> <ADMIN_URL> <F1> [F2..]  无头批量注入上传图片（零系统文件弹窗、零抢鼠标，支持 --auto-login）',
+      '  cdp-url <SHOP>                               返回本店铺常驻 Chrome 的 CDP 复用地址（供 Playwright connectOverCDP 直接复用）',
+      '  exec <SHOP> <JS_FILE> [--auto-login]         在常驻后台会话内直接执行本地 JS 自动化脚本（自动防串店与验证恢复）',
+      '  upload-files <SHOP> <ADMIN_URL> <F1> [F2..]  无头批量注入上传图片（兼容商品图与 Content->Files，零系统弹窗，支持 --auto-login）',
       '  capture <SHOP> <ADMIN_URL> <OUT_DIR>         无头静默读取后台页面原文与截图（零抢鼠标，支持 --auto-login）',
     ].join('\n'));
     process.exit(0);
@@ -801,6 +895,11 @@ if (isMainEntry()) {
     output = await startAdminDaemon(shop);
   } else if (command === 'daemon-stop') {
     output = await stopAdminDaemon(shop);
+  } else if (command === 'cdp-url') {
+    output = await getAdminCdpUrl(shop);
+  } else if (command === 'exec') {
+    const positional = rest.filter((a) => a !== '--auto-login' && a !== '--no-auto-login');
+    output = await execAdminScript(shop, positional[0], { autoLogin: !hasFlag('--no-auto-login') });
   } else if (command === 'upload-files') {
     const positional = rest.filter((a) => a !== '--auto-login');
     const [targetUrl, ...files] = positional;

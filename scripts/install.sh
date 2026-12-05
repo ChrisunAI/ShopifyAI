@@ -59,10 +59,13 @@ else
   echo "[4/5] 项目内 Playwright 已就绪。"
 fi
 
-# 5. 检查 / 安装 Shopify CLI
+# 5. 检查 / 安装 Shopify CLI（若全局目录无写权限则自动落到 $HOME/.npm-global，避免需要 sudo）
 if ! command -v shopify >/dev/null 2>&1; then
-  echo "[5/5] 正在全局安装 Shopify CLI..."
-  npm install -g @shopify/cli
+  echo "[5/5] 正在安装 Shopify CLI..."
+  if ! npm install -g @shopify/cli 2>/dev/null; then
+    mkdir -p "$HOME/.npm-global"
+    npm install --prefix "$HOME/.npm-global" -g @shopify/cli
+  fi
 fi
 echo "[5/5] Shopify CLI 已就绪: $(shopify version 2>/dev/null | head -n 1 || echo installed)"
 

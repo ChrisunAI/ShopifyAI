@@ -51,7 +51,7 @@ def parser():
         "media-plan": ["shop"], "media-gallery": ["shop"],
         "media-review": ["shop", "input"], "media-inspect": ["shop", "file"],
         "admin-status": ["shop"], "admin-login": ["shop"], "admin-ensure": ["shop"],
-        "admin-daemon-start": ["shop"], "admin-daemon-stop": ["shop"],
+        "admin-daemon-start": ["shop"], "admin-daemon-stop": ["shop"], "admin-cdp-url": ["shop"],
         "theme-list": ["shop"], "theme-ensure-dawn": ["shop"],
         "theme-pull-live": ["shop", "out_dir"], "theme-push-live": ["shop", "theme_dir"],
         "design-proposals": ["shop", "input"], "reference": ["shop", "input", "mode"],
@@ -277,7 +277,7 @@ def run(args):
         return goods.media_plan(store)
     if args.job == "media-gallery":
         return goods.render_media_gallery(store)
-    if args.job in {"admin-status", "admin-login", "admin-ensure", "admin-daemon-start", "admin-daemon-stop"}:
+    if args.job in {"admin-status", "admin-login", "admin-ensure", "admin-daemon-start", "admin-daemon-stop", "admin-cdp-url"}:
         admin_script = ROOT / "scripts/admin-session.mjs"
         subcmd_map = {
             "admin-status": "status",
@@ -285,6 +285,7 @@ def run(args):
             "admin-ensure": "ensure",
             "admin-daemon-start": "daemon-start",
             "admin-daemon-stop": "daemon-stop",
+            "admin-cdp-url": "cdp-url",
         }
         env = audit.augmented_path_env()
         node_bin = audit.which_tool("node", env) or "node"

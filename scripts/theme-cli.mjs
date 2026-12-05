@@ -15,7 +15,7 @@
  *    彻底杜绝「编辑被后台拦截 → 让员工手动上传 ZIP 传草稿 → 卡在无法发布」的死循环。
  */
 import { existsSync } from 'node:fs';
-import { mkdir, writeFile } from 'node:fs/promises';
+import { mkdir, rm, writeFile } from 'node:fs/promises';
 import { spawnSync } from 'node:child_process';
 import os from 'node:os';
 import path from 'node:path';
@@ -167,6 +167,25 @@ export function listThemes(shop) {
   };
 }
 
+export async function ensureMinimalThemeStubDir(shop, privateRoot = PRIVATE_ROOT) {
+  // `shopify theme publish` in CLI v4 validates that `--path` matches the default Shopify theme
+  // folder structure even when publishing a remote theme ID. Create a tiny valid stub dir inside
+  // the store's private folder so `publish` never fails with "not a Shopify theme directory".
+  const stubDir = path.join(privateRoot, normalizeShop(shop), '.theme-publish-stub');
+  for (const sub of ['assets', 'config', 'layout', 'locales', 'sections', 'snippets', 'templates']) {
+    await mkdir(path.join(stubDir, sub), { recursive: true, mode: 0o700 });
+  }
+  const themeLiquid = path.join(stubDir, 'layout', 'theme.liquid');
+  if (!existsSync(themeLiquid)) {
+    await writeFile(themeLiquid, '<!doctype html><html><head>{{ content_for_header }}</head><body>{{ content_for_layout }}</body></html>\n', { mode: 0o600 });
+  }
+  const settingsSchema = path.join(stubDir, 'config', 'settings_schema.json');
+  if (!existsSync(settingsSchema)) {
+    await writeFile(settingsSchema, '[{"name":"theme_info","theme_name":"Dawn","theme_version":"15.0.0","theme_author":"Shopify","theme_documentation_url":"https://help.shopify.com","theme_support_url":"https://help.shopify.com"}]\n', { mode: 0o600 });
+  }
+  return stubDir;
+}
+
 export async function ensureLiveDawnTheme(shop, { dawnDir = '', privateRoot = PRIVATE_ROOT } = {}) {
   const cleanShop = normalizeShop(shop);
   let info = listThemes(cleanShop);
@@ -176,8 +195,9 @@ export async function ensureLiveDawnTheme(shop, { dawnDir = '', privateRoot = PR
     actionTaken = 'already_live_dawn';
   } else if (info.dawn_themes.length > 0) {
     const targetDawn = info.dawn_themes[0];
+    const stubDir = await ensureMinimalThemeStubDir(cleanShop, privateRoot);
     const pub = runShopifyWithAuthRecovery([
-      'theme', 'publish', '--store', cleanShop, '--theme', targetDawn.id, '--force',
+      'theme', 'publish', '--store', cleanShop, '--theme', targetDawn.id, '--force', '--path', stubDir,
     ], { shop: cleanShop });
     if (pub.status !== 0) {
       throw new Error(`自动启用已有 Dawn 主题失败：${(pub.stderr || pub.stdout || pub.error).trim()}`);
@@ -185,16 +205,36 @@ export async function ensureLiveDawnTheme(shop, { dawnDir = '', privateRoot = PR
     actionTaken = 'published_existing_dawn_to_live';
     info = listThemes(cleanShop);
   } else {
-    // Store does not have Dawn installed yet -> install Dawn cleanly and publish as live in one atomic step (--publish)
-    const baseDir = dawnDir ? path.resolve(dawnDir) : path.join(privateRoot, cleanShop, 'dawn-source');
-    if (!dawnDir) {
-      await mkdir(baseDir, { recursive: true, mode: 0o700 });
-      const initRes = runShopify(['theme', 'init', baseDir, '--clone-url', 'https://github.com/Shopify/dawn.git'], {
-        cwd: ROOT,
-        timeoutMs: 180000,
+    // Store does not have Dawn installed yet -> download official Dawn cleanly and publish as live in one atomic step (--publish)
+    const shopDir = path.join(privateRoot, cleanShop);
+    const baseDir = dawnDir ? path.resolve(dawnDir) : path.join(shopDir, 'dawn-source');
+    if (!dawnDir && !existsSync(path.join(baseDir, 'layout', 'theme.liquid'))) {
+      await mkdir(shopDir, { recursive: true, mode: 0o700 });
+      // Remove any stale/empty directory before cloning (git clone & shopify theme init fail on pre-existing dirs)
+      if (existsSync(baseDir)) {
+        await rm(baseDir, { recursive: true, force: true }).catch(() => null);
+      }
+      const env = buildAugmentedEnv();
+      const gitRes = spawnSync('git', ['clone', '--depth', '1', 'https://github.com/Shopify/dawn.git', baseDir], {
+        cwd: shopDir,
+        env,
+        encoding: 'utf-8',
+        timeout: 180000,
       });
-      if (initRes.status !== 0 && !existsSync(path.join(baseDir, 'layout', 'theme.liquid'))) {
-        throw new Error(`自动下载官方 Dawn 主题失败：${(initRes.stderr || initRes.stdout || initRes.error).trim()}`);
+      if ((gitRes.status ?? 1) !== 0 || !existsSync(path.join(baseDir, 'layout', 'theme.liquid'))) {
+        if (existsSync(baseDir)) {
+          await rm(baseDir, { recursive: true, force: true }).catch(() => null);
+        }
+        const initRes = runShopify([
+          'theme', 'init', path.basename(baseDir), '--path', shopDir,
+          '--clone-url', 'https://github.com/Shopify/dawn.git', '--latest',
+        ], {
+          cwd: shopDir,
+          timeoutMs: 180000,
+        });
+        if (initRes.status !== 0 && !existsSync(path.join(baseDir, 'layout', 'theme.liquid'))) {
+          throw new Error(`自动下载官方 Dawn 主题失败：${(initRes.stderr || initRes.stdout || gitRes.stderr || initRes.error).trim()}`);
+        }
       }
     }
     const pushRes = runShopifyWithAuthRecovery([
@@ -235,8 +275,9 @@ export async function pullLiveTheme(shop, outDir, { themeId = '' } = {}) {
     }
     targetId = info.live_theme.id;
   }
+  // Note: `shopify theme pull` in CLI v4 does NOT have a `--force` flag; `--theme <id> --path <dir>` is non-interactive.
   const res = runShopifyWithAuthRecovery([
-    'theme', 'pull', '--store', cleanShop, '--theme', targetId, '--path', resolvedOut, '--force',
+    'theme', 'pull', '--store', cleanShop, '--theme', targetId, '--path', resolvedOut,
   ], { shop: cleanShop, timeoutMs: 240000 });
   if (res.status !== 0) {
     throw new Error(`拉取在线主题失败：${(res.stderr || res.stdout || res.error).trim()}`);

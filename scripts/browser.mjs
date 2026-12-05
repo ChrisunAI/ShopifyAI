@@ -1,8 +1,12 @@
+import { existsSync } from 'node:fs';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { lookup, Resolver } from 'node:dns/promises';
-import { pathToFileURL } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import path from 'node:path';
 
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+const ROOT = path.resolve(__dirname, '..');
 const viewports = [[1440, 1000], [768, 1024], [390, 844]];
 
 function moduleSpecifier(entry) {
@@ -10,30 +14,41 @@ function moduleSpecifier(entry) {
   return /^file:\/\//i.test(entry) ? entry : pathToFileURL(path.resolve(entry)).href;
 }
 
+async function resolvePlaywright() {
+  const explicit = (process.env.FACTORY_PLAYWRIGHT || '').trim();
+  if (explicit) return import(moduleSpecifier(explicit));
+  const localPw = path.join(ROOT, 'node_modules', 'playwright', 'index.mjs');
+  if (existsSync(localPw)) return import(pathToFileURL(localPw).href);
+  const localCore = path.join(ROOT, 'node_modules', 'playwright-core', 'index.mjs');
+  if (existsSync(localCore)) return import(pathToFileURL(localCore).href);
+  return import('playwright');
+}
+
 export async function chromium(dnsPin) {
-  const module = process.env.FACTORY_PLAYWRIGHT;
-  const playwright = await import(moduleSpecifier(module));
-  const args = dnsPin && !dnsPin.viaProxy
+  const playwright = await resolvePlaywright();
+  const baseArgs = ['--disable-blink-features=AutomationControlled'];
+  const pinArgs = dnsPin && !dnsPin.viaProxy
     ? [`--host-resolver-rules=MAP ${dnsPin.hostname} ${dnsPin.address}, MAP * ~NOTFOUND`, '--no-proxy-server']
     : [];
   const explicitChannel = (process.env.FACTORY_CHROME_CHANNEL || '').trim();
   if (explicitChannel) {
-    return playwright.chromium.launch({ channel: explicitChannel, args });
+    const chArgs = ['chrome', 'msedge'].includes(explicitChannel)
+      ? ['--headless=new', ...baseArgs, ...pinArgs]
+      : [...baseArgs, ...pinArgs];
+    return playwright.chromium.launch({ channel: explicitChannel, args: chArgs });
   }
-  try {
-    return await playwright.chromium.launch({ args });
-  } catch (primaryErr) {
-    // On Windows/macOS where bundled Playwright Chromium wasn't downloaded,
-    // automatically reuse locally installed Google Chrome or Microsoft Edge.
-    for (const fallbackChannel of ['chrome', 'msedge']) {
-      try {
-        return await playwright.chromium.launch({ channel: fallbackChannel, args });
-      } catch {
-        // Try next available system browser channel.
-      }
+  // Prefer locally installed real Chrome/Edge on macOS/Windows with --headless=new before falling back to Chromium
+  for (const fallbackChannel of ['chrome', 'msedge']) {
+    try {
+      return await playwright.chromium.launch({
+        channel: fallbackChannel,
+        args: ['--headless=new', ...baseArgs, ...pinArgs],
+      });
+    } catch {
+      // Try next channel.
     }
-    throw primaryErr;
   }
+  return playwright.chromium.launch({ args: [...baseArgs, ...pinArgs] });
 }
 
 export function isFakeIpProxyAddress(address) {
@@ -1618,7 +1633,12 @@ if (isMainEntry()) {
   const expectCards = argv.includes('--expect-cards');
   const expectPayPal = argv.includes('--expect-paypal');
   const noCards = argv.includes('--no-cards');
-  const browser = await chromium(await referencePin(new URL(url)));
+  // Validate target URL is public (prevents SSRF to 127.0.0.1/LAN).
+  // CRITICAL: ONLY apply strict DNS blackhole (`MAP * ~NOTFOUND` + `--no-proxy-server`) for untrusted
+  // external `reference` sites! Live Shopify `audit` & `verify-variants` MUST load `cdn.shopify.com`,
+  // `fonts.shopifycdn.com`, checkout hosts, and honor macOS system proxy (Clash/Surge).
+  const pin = await referencePin(new URL(url));
+  const browser = await chromium(command === 'reference' ? pin : null);
   try {
     if (command === 'reference') {
       const result = await captureReference(browser, url, output);
