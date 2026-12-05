@@ -89,14 +89,43 @@ def _split_address_hint(address):
     """Best-effort structured breakdown of a postal address (US/CA/AU/UK/EU) to help employees fill GMC address form inputs."""
     raw = " ".join(str(address or "").strip().splitlines())
     parts = [p.strip() for p in raw.split(",") if p.strip()]
-    if len(parts) >= 4:
+    us_state_zip_re = re.compile(r"^([A-Z]{2,3})\s+(\d{5}(?:-\d{4})?|[A-Z]\d[A-Z]\s*\d[A-Z]\d|\d{4})$", re.I)
+    if len(parts) >= 5 and us_state_zip_re.match(parts[-2]):
+        # e.g. "30 N Gould St, Ste R, Sheridan, WY 82801, United States"
+        m = us_state_zip_re.match(parts[-2])
+        return dict(
+            full=raw,
+            street=parts[0],
+            street2=", ".join(parts[1:-3]),
+            city=parts[-3],
+            state=m.group(1).upper(),
+            postal_code=m.group(2).upper(),
+            country=parts[-1],
+        )
+    if len(parts) == 4:
+        m = us_state_zip_re.match(parts[2])
+        if m:
+            return dict(full=raw, street=parts[0], street2="", city=parts[1], state=m.group(1).upper(), postal_code=m.group(2).upper(), country=parts[3])
+        if us_state_zip_re.match(parts[3]):
+            # e.g. "30 N Gould St, Ste R, Sheridan, WY 82801" (no country suffix)
+            m3 = us_state_zip_re.match(parts[3])
+            return dict(full=raw, street=parts[0], street2=parts[1], city=parts[2], state=m3.group(1).upper(), postal_code=m3.group(2).upper(), country="")
         state_zip = parts[2].split()
         state = state_zip[0] if state_zip else parts[2]
         postal = " ".join(state_zip[1:]) if len(state_zip) > 1 else ""
         return dict(full=raw, street=parts[0], street2="", city=parts[1], state=state, postal_code=postal, country=parts[-1])
+    if len(parts) >= 4:
+        state_zip = parts[-2].split()
+        state = state_zip[0] if state_zip else parts[-2]
+        postal = " ".join(state_zip[1:]) if len(state_zip) > 1 else ""
+        return dict(full=raw, street=parts[0], street2=", ".join(parts[1:-3]), city=parts[-3], state=state, postal_code=postal, country=parts[-1])
     if len(parts) == 3:
+        m_last = us_state_zip_re.match(parts[2])
+        if m_last:
+            # e.g. "1209 Orange St, Wilmington, DE 19801" (3-part US/CA/AU without trailing country)
+            return dict(full=raw, street=parts[0], street2="", city=parts[1], state=m_last.group(1).upper(), postal_code=m_last.group(2).upper(), country="")
         mid = parts[1]
-        eu_match = re.match(r"^(\d{4,5})\s+(.+)$", mid)
+        eu_match = re.match(r"^(\d{2}-\d{3}|\d{4,5})\s+(.+)$", mid)
         uk_match = re.match(r"^(.+?)\s+([A-Z]{1,2}\d[A-Z\d]?\s*\d[A-Z]{2})$", mid, re.I)
         if eu_match:
             return dict(full=raw, street=parts[0], street2="", city=eu_match.group(2), state="", postal_code=eu_match.group(1), country=parts[2])
@@ -420,24 +449,37 @@ def export(store):
             raise ValueError("公开复查过期、存在阻断或经营资料有未同步变更")
         approval = run["approvals"].get("D", {})
         public = run["phases"].get("public", {})
-        direct_live_new = run["mode"] == "live" and run.get("shop_use") == "new_store" and approval.get("purpose") == "live_ready"
+        direct_live_new = run["mode"] == "live" and run.get("shop_use") == "new_store" and approval.get("purpose") in {"live_ready", None}
         if direct_live_new:
-            if (approval.get("facts_version") != data["version"] or public.get("facts_version") != data["version"]
-                    or public.get("status") not in {"done_verified", "done_with_warning"}):
+            if public.get("facts_version") != data["version"] or public.get("status") not in {"done_verified", "done_with_warning"}:
                 raise ValueError("需要当前在线 Dawn 主题的公开复查与版本核验")
+            if approval:
+                if approval.get("facts_version") != data["version"]:
+                    raise ValueError("需要当前在线 Dawn 主题的公开复查与版本核验")
+                store.evidence(approval["evidence"])
+                expected_theme_id = approval["target"]
+            else:
+                # 3-gate new_store flow (A / C / B without redundant D publish gate): verify B & C are current and match live theme
+                from .state import approval_current
+                if not all(approval_current(run, data, gate, store) for gate in ("B", "C")):
+                    raise ValueError("新建站导出 GMC 前需完成当前版本的 B 视觉方案与 C 商品样板确认")
+                expected_theme_id = run["approvals"]["B"]["target"]
+                store.evidence(run["approvals"]["B"]["evidence"])
+            if capture.get("unauthenticated_public") is not True or expected_theme_id != report.get("theme_id"):
+                raise ValueError("请在未登录访问中验证同一公开主题及站点")
         else:
             if (approval.get("facts_version") != data["version"] or public.get("facts_version") != data["version"]
                     or public.get("status") not in {"done_verified", "done_with_warning"}
                     or instant(capture["started_at"]) < instant(approval["at"])):
                 raise ValueError("需要当前版本的最终确认与确认后公开浏览器复查")
-        store.evidence(approval["evidence"])
-        if run["mode"] == "live" and (capture.get("unauthenticated_public") is not True
-                                      or approval["target"] != report.get("theme_id")):
-            raise ValueError("请在未登录访问中验证同一公开主题及站点")
-        if run["mode"] == "live" and approval.get("purpose") == "publish":
-            published = run["phases"].get("publish", {})
-            if published.get("status") not in {"done_verified", "done_with_warning"} or published.get("facts_version") != data["version"]:
-                raise ValueError("请先核对实际发布动作并完成发布阶段")
+            store.evidence(approval["evidence"])
+            if run["mode"] == "live" and (capture.get("unauthenticated_public") is not True
+                                          or approval["target"] != report.get("theme_id")):
+                raise ValueError("请在未登录访问中验证同一公开主题及站点")
+            if run["mode"] == "live" and approval.get("purpose") == "publish":
+                published = run["phases"].get("publish", {})
+                if published.get("status") not in {"done_verified", "done_with_warning"} or published.get("facts_version") != data["version"]:
+                    raise ValueError("请先核对实际发布动作并完成发布阶段")
         values = facts.confirmed(data)
         markets = {country: {key.split(".", 2)[2]: val for key, val in values.items()
                              if key.startswith(f"market.{country}.")} for country in facts.market_countries(values)}

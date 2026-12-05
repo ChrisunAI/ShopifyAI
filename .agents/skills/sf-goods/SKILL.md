@@ -85,7 +85,7 @@ description: 建站助手内部的 ImageGen 原创商品套图制作、中文源
 - **C 确认后的极速批量静默流水线（严禁每做 1 款停 1 次！严禁往聊天窗口倾倒几十张大图！）**：
   1. 收到「确认 C」后，**在同一回合内直接连续启动批量处理**（严禁只回一句“收到，即将开始批量生成”就停住！）；
   2. 按 `media-plan` 配额批量生成剩余商品图并全部落盘到 `stores-private/<SHOP>/media/`，**严禁在聊天流中逐张展示全部批量商品大图**；
-  3. 上传写入 Shopify 时使用 **`scripts/admin-session.mjs upload-files`（无头模式 + `setInputFiles` 一次性批量传完单款全部图片，绝不弹 Windows 文件框、绝不抢员工鼠标）**，以 **`replace_media: true`** 正式替换旧供应商图，并移除被替代的旧版白底/冷灰平拍正面图（**严禁新旧两代正面主图混排**）；
-  4. 变体前台核验直接调用 **`node scripts/browser.mjs verify-variants <商品URL> <输出目录>`**（无头 3–5 秒自动切完所有变体、查图片/价格/库存/中文残留并存证，**零抢鼠标**！），随后记录 `product-complete`；
+  3. 上传写入 Shopify 时使用 **`python3 scripts/factory.py admin-upload-files SHOP <后台网址> <文件...>`（底层无头模式 + `setInputFiles` 一次性批量传完单款全部图片，绝不弹系统文件框、绝不抢员工鼠标）**，以 **`replace_media: true`** 正式替换旧供应商图，并移除被替代的旧版白底/冷灰平拍正面图（**严禁新旧两代正面主图混排**）；
+  4. 变体前台核验直接调用 **`python3 scripts/factory.py verify-variants <商品URL> <输出目录>`**（无头自动等待异步变体切换与图片加载，查图片/价格/库存/中文残留并存证，**零抢鼠标**！），随后记录 `product-complete`；
   5. 全部商品完成后运行 `python scripts/factory.py media-gallery SHOP` 生成本地一页式审核总览 `goods/media-gallery.html` 与 `catalog-check`，仅输出 **1 张简洁商品完成汇总表 + 本地总览页路径**，随后**直接连续自动推进进入第 4 步 [品牌设计](../sf-brand/SKILL.md)** 生成 2–3 套完整视觉方案 B（绝不在第 3 步末尾悬空停住！）。
 - 详细字段见 [媒体规范](../../../docs/MEDIA.md)。

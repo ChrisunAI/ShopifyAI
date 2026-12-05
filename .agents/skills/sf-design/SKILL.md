@@ -57,7 +57,7 @@ description: 建站助手内部的首页 ImageGen 素材定制、Dawn 2.0 组件
 
 ## 4. 直接推送至在线 Dawn 主题、双端实拍质检与无缝推进（零断层收口）
 
-- 通过 **`python3 scripts/factory.py theme-push-live SHOP <补丁合成目录> --theme <在线Dawn主题ID>`** 自动完成 `shopify theme check` 零致命报错校验并直接推送到在线 Dawn 主题（推送前本地已保留 `dawn-base` 备份，且自动处理多店 CLI 权限切换，绝不让员工手动传 ZIP！）。
+- 通过 **`python3 scripts/factory.py theme-push-live SHOP stores-private/<SHOP>/dawn-patch --theme <在线Dawn主题ID>`** 推送（内置自动基线合成 + JSON 精准 Theme Check 零致命报错校验 + `--only` 极速增量直推到在线 Dawn 主题，推送前本地已保留 `dawn-base` 备份，且自动处理多店 CLI 权限切换，绝不让员工手动传 ZIP！）。
 - **移动端（390px / 375px）原生旗舰布局铁律（绝不把 PC 端粗暴 1 列竖堆成十几屏！）**：
   - `sf-sections.css`、`sf-policy.css` 与 `sf-brand.css` 已内置移动端专属排版：**首屏 Hero 高度与克制标题自适配（标题 + 副文案 + CTA 首屏一屏可见）、信任保障条 2×2 微格、品类入口 2 列 4:5 竖版画廊（零裁字）、产品卖点/选购对比/Lookbook 全部切换为原生横向滑动卡片轨（露出下一张边角暗示左滑）、分类胶囊与商品页 Tabs 切换为单行横滑条、政策页顶部摘要卡保持 2 列紧凑网格、页脚顶部地址常显 + 下方导航列原生 `+ / −` 折叠手风琴、全站按钮 ≥ 44px 触控热区且正文 `overflow-wrap: anywhere` 防长词撑破**。
 - 打开当前在线 Dawn 站点的 **① 首页（检查 7–9 个模块的明暗节奏、Lookbook 与底部订阅）、② Collection 分类页、③ 代表商品页（含 Tabs 切换、Specs 参数与侧滑购物车）、④ 页脚与独立页、⑤ 搜索页/购物车页/404 页及博客页（如有）**，截取 **1440px 桌面端** 与 **390px 移动端** 全页图严格目视验收：

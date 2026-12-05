@@ -14,7 +14,7 @@
  * 5. `push-live <SHOP> <DIR> [--theme <ID>]`：运行 Theme Check 后直接推送到在线 Dawn 主题（--allow-live --nodelete），
  *    彻底杜绝「编辑被后台拦截 → 让员工手动上传 ZIP 传草稿 → 卡在无法发布」的死循环。
  */
-import { existsSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { mkdir, rm, writeFile } from 'node:fs/promises';
 import { spawnSync } from 'node:child_process';
 import os from 'node:os';
@@ -55,6 +55,22 @@ export function buildAugmentedEnv(baseEnv = process.env) {
   const env = { ...baseEnv };
   const sep = process.platform === 'win32' ? ';' : ':';
   const existing = String(env.PATH || '').split(sep).filter(Boolean);
+  const nvmExtras = [];
+  if (process.platform === 'darwin' || process.platform === 'linux') {
+    const nvmRoot = path.join(os.homedir(), '.nvm', 'versions', 'node');
+    if (existsSync(nvmRoot)) {
+      try {
+        const versions = readdirSync(nvmRoot).sort().reverse();
+        for (const ver of versions) {
+          const binDir = path.join(nvmRoot, ver, 'bin');
+          if (existsSync(binDir)) {
+            nvmExtras.push(binDir);
+            break;
+          }
+        }
+      } catch { /* ignore */ }
+    }
+  }
   const extras = process.platform === 'darwin'
     ? [
       '/opt/homebrew/bin',
@@ -63,9 +79,10 @@ export function buildAugmentedEnv(baseEnv = process.env) {
       path.join(os.homedir(), '.volta', 'bin'),
       path.join(os.homedir(), '.fnm', 'current', 'bin'),
       path.join(os.homedir(), '.npm-global', 'bin'),
+      ...nvmExtras,
     ]
     : process.platform === 'linux'
-      ? ['/usr/local/bin', path.join(os.homedir(), '.local', 'bin'), path.join(os.homedir(), '.volta', 'bin')]
+      ? ['/usr/local/bin', path.join(os.homedir(), '.local', 'bin'), path.join(os.homedir(), '.volta', 'bin'), ...nvmExtras]
       : [];
   const merged = [];
   for (const dir of [...extras, ...existing]) {
@@ -87,11 +104,24 @@ export function isDawnThemeName(name) {
 export function parseThemeListJson(stdout) {
   const raw = String(stdout || '').trim();
   if (!raw) return [];
-  const start = raw.indexOf('[');
-  const end = raw.lastIndexOf(']');
-  const slice = start >= 0 && end > start ? raw.slice(start, end + 1) : raw;
-  const parsed = JSON.parse(slice);
-  if (!Array.isArray(parsed)) return [];
+  // Robustly locate the JSON array even when CLI banners/warnings contain `[...]` brackets before JSON.
+  let parsed = null;
+  for (let i = raw.indexOf('['); i >= 0; i = raw.indexOf('[', i + 1)) {
+    const end = raw.lastIndexOf(']');
+    if (end <= i) break;
+    try {
+      const candidate = JSON.parse(raw.slice(i, end + 1));
+      if (Array.isArray(candidate)) {
+        parsed = candidate;
+        break;
+      }
+    } catch {
+      // keep scanning for the real JSON array start
+    }
+  }
+  if (!Array.isArray(parsed)) {
+    throw new SyntaxError('未能从 shopify theme list 输出中解析主题 JSON 数组');
+  }
   return parsed.map((item) => ({
     id: String(item.id || ''),
     name: String(item.name || ''),
@@ -292,7 +322,143 @@ export async function pullLiveTheme(shop, outDir, { themeId = '' } = {}) {
   };
 }
 
-export function pushLiveTheme(shop, themeDir, { themeId = '', skipCheck = false } = {}) {
+const KNOWN_UPSTREAM_DAWN_CLI_LAG_FILTERS = new Set(['applicable_disclosures']);
+const CRITICAL_GLOBAL_CHECKS = new Set(['LiquidSyntaxError', 'ValidJSON', 'ValidSchema', 'SyntaxError']);
+
+function listRelativeFiles(dir, base = dir) {
+  const out = [];
+  if (!existsSync(dir)) return out;
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    if (entry.name.startsWith('.')) continue;
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) {
+      out.push(...listRelativeFiles(full, base));
+    } else if (entry.isFile()) {
+      out.push(path.relative(base, full).split(path.sep).join('/'));
+    }
+  }
+  return out.sort();
+}
+
+export function isCompleteThemeDir(dir) {
+  return (
+    existsSync(path.join(dir, 'layout', 'theme.liquid'))
+    && existsSync(path.join(dir, 'locales'))
+    && existsSync(path.join(dir, 'config', 'settings_schema.json'))
+  );
+}
+
+export function resolveBaseThemeDirForPatch(shop, patchDir, privateRoot = PRIVATE_ROOT) {
+  const cleanShop = normalizeShop(shop);
+  const shopDir = path.join(privateRoot, cleanShop);
+  const candidates = [];
+  const manifestPaths = [
+    path.join(path.dirname(patchDir), 'dawn-patch-manifest.json'),
+    path.join(shopDir, 'dawn-patch-manifest.json'),
+  ];
+  for (const mp of manifestPaths) {
+    if (existsSync(mp)) {
+      try {
+        const m = JSON.parse(readFileSync(mp, 'utf-8'));
+        if (m.base_dir) candidates.push(path.resolve(m.base_dir));
+      } catch { /* ignore malformed manifest */ }
+    }
+  }
+  for (const name of ['dawn-base', 'dawn-live', 'dawn-source']) {
+    candidates.push(path.join(path.dirname(patchDir), name));
+    candidates.push(path.join(shopDir, name));
+  }
+  for (const cand of candidates) {
+    if (cand && cand !== patchDir && isCompleteThemeDir(cand)) {
+      return cand;
+    }
+  }
+  return '';
+}
+
+export function stageThemeForPush(shop, themeDir, { privateRoot = PRIVATE_ROOT } = {}) {
+  const resolvedDir = path.resolve(themeDir);
+  if (isCompleteThemeDir(resolvedDir)) {
+    return {
+      pushDir: resolvedDir,
+      isPartialPatch: false,
+      onlyFiles: [],
+      staged: false,
+      baseDir: '',
+    };
+  }
+  const baseDir = resolveBaseThemeDirForPatch(shop, resolvedDir, privateRoot);
+  if (!baseDir) {
+    throw new Error(
+      `待推送目录为增量补丁目录（缺少 locales/ 或完整 Dawn 基线），且未找到本地 dawn-base/dawn-live 基线目录：${resolvedDir}`
+    );
+  }
+  const patchFiles = listRelativeFiles(resolvedDir);
+  if (!patchFiles.length) {
+    throw new Error(`补丁目录为空，无文件可推送：${resolvedDir}`);
+  }
+  const stageDir = path.join(privateRoot, normalizeShop(shop), '.theme-push-stage');
+  rmSync(stageDir, { recursive: true, force: true });
+  mkdirSync(stageDir, { recursive: true, mode: 0o700 });
+  cpSync(baseDir, stageDir, {
+    recursive: true,
+    filter: (src) => path.basename(src) !== '.git',
+  });
+  cpSync(resolvedDir, stageDir, { recursive: true, force: true });
+  return {
+    pushDir: stageDir,
+    isPartialPatch: true,
+    onlyFiles: patchFiles,
+    staged: true,
+    baseDir,
+  };
+}
+
+export function filterBlockingThemeCheckOffenses(jsonStdout, pushDir, onlyFiles = []) {
+  const raw = String(jsonStdout || '').trim();
+  if (!raw) return null;
+  let parsed = null;
+  for (let i = raw.indexOf('['); i >= 0; i = raw.indexOf('[', i + 1)) {
+    const end = raw.lastIndexOf(']');
+    if (end <= i) break;
+    try {
+      const cand = JSON.parse(raw.slice(i, end + 1));
+      if (Array.isArray(cand)) {
+        parsed = cand;
+        break;
+      }
+    } catch { /* scan next */ }
+  }
+  if (!Array.isArray(parsed)) return null;
+  const resolvedRoot = path.resolve(pushDir);
+  const patchedSet = new Set(onlyFiles.map((f) => String(f).replace(/^\/+/, '')));
+  const blocking = [];
+  for (const fileEntry of parsed) {
+    const relPath = path.relative(resolvedRoot, path.resolve(String(fileEntry.path || ''))).split(path.sep).join('/');
+    const isPatched = !patchedSet.size || patchedSet.has(relPath);
+    for (const off of fileEntry.offenses || []) {
+      const sev = String(off.severity ?? '').toLowerCase();
+      if (sev !== 'error' && sev !== '0') continue;
+      const checkName = String(off.check || '');
+      const msg = String(off.message || '');
+      // Official Dawn 16.2+ uses `applicable_disclosures` in untouched upstream snippets, which Shopify CLI 4.9.4
+      // Theme Check flags as UnknownFilter. Never block pushes on untouched upstream Dawn CLI schema lag.
+      if (
+        !patchedSet.has(relPath)
+        && checkName === 'UnknownFilter'
+        && [...KNOWN_UPSTREAM_DAWN_CLI_LAG_FILTERS].some((f) => msg.includes(f))
+      ) {
+        continue;
+      }
+      if (isPatched || CRITICAL_GLOBAL_CHECKS.has(checkName)) {
+        blocking.push({ path: relPath, check: checkName, message: msg, line: off.start_row ?? 0 });
+      }
+    }
+  }
+  return blocking;
+}
+
+export function pushLiveTheme(shop, themeDir, { themeId = '', skipCheck = false, privateRoot = PRIVATE_ROOT } = {}) {
   const cleanShop = normalizeShop(shop);
   const resolvedDir = path.resolve(themeDir);
   if (!existsSync(resolvedDir)) {
@@ -306,29 +472,50 @@ export function pushLiveTheme(shop, themeDir, { themeId = '', skipCheck = false 
     }
     targetId = info.live_theme.id;
   }
-  let checkOutput = '';
-  if (!skipCheck) {
-    const check = runShopify(['theme', 'check', '--path', resolvedDir, '--fail-level', 'error'], { timeoutMs: 120000 });
-    checkOutput = `${check.stdout}\n${check.stderr}`.trim().slice(0, 4000);
-    if (check.status !== 0) {
-      throw new Error(`Shopify Theme Check 发现致命语法错误，已中止推送：\n${checkOutput}`);
+  const staged = stageThemeForPush(cleanShop, resolvedDir, { privateRoot });
+  try {
+    if (!skipCheck) {
+      const check = runShopify(['theme', 'check', '--path', staged.pushDir, '--fail-level', 'error', '-o', 'json'], { timeoutMs: 120000 });
+      if (check.status !== 0) {
+        const blocking = filterBlockingThemeCheckOffenses(check.stdout, staged.pushDir, staged.onlyFiles);
+        if (blocking === null) {
+          const checkOutput = `${check.stdout}\n${check.stderr}`.trim().slice(0, 4000);
+          throw new Error(`Shopify Theme Check 发现致命语法错误，已中止推送：\n${checkOutput}`);
+        }
+        if (blocking.length > 0) {
+          const summary = blocking.slice(0, 10).map((b) => `- ${b.path}:${b.line} [${b.check}] ${b.message}`).join('\n');
+          throw new Error(`Shopify Theme Check 发现 ${blocking.length} 个致命语法/补丁错误，已中止推送：\n${summary}`);
+        }
+      }
+    }
+    const pushArgs = [
+      'theme', 'push', '--store', cleanShop, '--theme', targetId, '--allow-live', '--nodelete', '--path', staged.pushDir,
+    ];
+    if (staged.isPartialPatch && staged.onlyFiles.length > 0) {
+      for (const rel of staged.onlyFiles) {
+        pushArgs.push('--only', rel);
+      }
+    }
+    const push = runShopifyWithAuthRecovery(pushArgs, { shop: cleanShop, timeoutMs: 240000 });
+    if (push.status !== 0) {
+      throw new Error(`推送到在线 Dawn 主题失败：${(push.stderr || push.stdout || push.error).trim()}`);
+    }
+    return {
+      shop_domain: cleanShop,
+      theme_id: targetId,
+      role: 'main',
+      path: resolvedDir,
+      staged_from_patch: staged.staged,
+      pushed_files_count: staged.isPartialPatch ? staged.onlyFiles.length : null,
+      auth_recovered: push.auth_recovered,
+      theme_check_passed: !skipCheck,
+      pushed_at: new Date().toISOString(),
+    };
+  } finally {
+    if (staged.staged) {
+      rmSync(staged.pushDir, { recursive: true, force: true });
     }
   }
-  const push = runShopifyWithAuthRecovery([
-    'theme', 'push', '--store', cleanShop, '--theme', targetId, '--allow-live', '--nodelete', '--path', resolvedDir,
-  ], { shop: cleanShop, timeoutMs: 240000 });
-  if (push.status !== 0) {
-    throw new Error(`推送到在线 Dawn 主题失败：${(push.stderr || push.stdout || push.error).trim()}`);
-  }
-  return {
-    shop_domain: cleanShop,
-    theme_id: targetId,
-    role: 'main',
-    path: resolvedDir,
-    auth_recovered: push.auth_recovered,
-    theme_check_passed: !skipCheck,
-    pushed_at: new Date().toISOString(),
-  };
 }
 
 function isMainEntry() {

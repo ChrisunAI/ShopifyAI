@@ -63,6 +63,12 @@ def _auto_forbidden_terms(store, entity_name, extra_terms=None):
             val = str(report.get(key) or "").strip()
             if val and val.lower() != str(entity_name or "").lower():
                 terms.append(val)
+        for note in report.get("account_entity_notes") or []:
+            if isinstance(note, dict):
+                for key in ("entity_name", "legal_name", "account_entity_name"):
+                    val = str(note.get(key) or "").strip()
+                    if val and val.lower() != str(entity_name or "").lower():
+                        terms.append(val)
     if store.file("goods-plan.json").exists():
         try:
             plan = store.read("goods-plan.json")

@@ -11,7 +11,7 @@ description: 建站助手内部的 Shopify 浏览器连接、Dawn 在线主题�
   - 直接调用 **`python3 scripts/factory.py admin-ensure SHOP`**（底层 `scripts/admin-session.mjs`，目录 `stores-private/<SHOP>/.chrome-profile`，固定复用本机真实 Google Chrome，绝不碰员工办公主 Chrome，严禁 OS 级鼠标/键盘模拟）：
     1. 若该店独立档案已登录且有效，静默启动/复用本店铺无头常驻 Chrome 守护进程（`--headless=new` + 去 `--enable-automation` + 同一真实 UA），**不弹窗、零抢鼠标**；
     2. 若首次未登录或 Shopify 触发验证挑战，**工具自动主动弹出本店铺独立 Chrome 窗口 1 次**，提示员工在弹窗内登录（或过一次验证）；登录成功后自动等待 Shopify Polaris 后台完全加载并稳态落盘 Cookie（绝不秒关浏览器导致丢会话），随后切入单进程常驻后台复用，后续全程无需反复登录！
-    3. **所有后续后台自动化读写必须复用常驻会话（严禁直接冷启第二个 Chrome 撞 `SingletonLock`！）**：通过 `python3 scripts/factory.py admin-cdp-url SHOP` 获取 `cdp_url`（`http://127.0.0.1:<port>`）调用 `chromium.connectOverCDP(cdp_url)`，或直接用 `node scripts/admin-session.mjs exec SHOP <脚本.mjs>` / `upload-files SHOP <后台网址> <文件...>` 在常驻会话内静默执行（自带防串店校验与验证自动弹窗恢复）。
+    3. **所有后续后台自动化读写必须复用常驻会话（严禁直接冷启第二个 Chrome 撞 `SingletonLock`！）**：通过 `python3 scripts/factory.py admin-cdp-url SHOP` 获取 `cdp_url`（`http://127.0.0.1:<port>`）调用 `chromium.connectOverCDP(cdp_url)`，或直接用 `python3 scripts/factory.py admin-exec SHOP <脚本.mjs>` / `admin-upload-files SHOP <后台网址> <文件...>` / `admin-capture SHOP <后台网址> <输出目录>` 在常驻会话内静默执行（自动发现 Playwright、防串店校验与验证自动弹窗恢复）。
   - **严禁向员工输出任何终端命令、PowerShell 指令或脚本命令！**
 - 核对完整 `myshopify.com` 域名与主域名；新建站（菜单 1）初始化时必须使用 `init SHOP PRIMARY live --shop-use new_store`（免除新建未上线店铺的逐项全局影响文书打断），并调用 `bind`。
 - 立即只读盘点（**「已设必核对、错则自动改、未设自动补齐」铁律**）：

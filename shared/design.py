@@ -1787,6 +1787,7 @@ def build(store, base, blueprint):
         shop_domain=store.shop,
         facts_version=blueprint["facts_version"],
         base_version=theme_info.get("theme_version"),
+        base_dir=str(base.resolve()),
         files=list(files),
         purpose="live_dawn" if run.get("shop_use") == "new_store" else "unpublished_dawn",
         brand_assets_wired=dict(

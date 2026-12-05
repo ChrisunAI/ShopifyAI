@@ -385,7 +385,7 @@ def _binary_image(data):
             if tag == b"IEND":
                 return size, xmp
             offset += length + 12
-    if data.startswith(b"\xff\xd8") and data.endswith(b"\xff\xd9"):
+    if data.startswith(b"\xff\xd8") and b"\xff\xd9" in data[2:]:
         offset, size, xmp = 2, None, []
         while offset + 4 <= len(data) and data[offset] == 255:
             tag = data[offset + 1]
@@ -633,11 +633,18 @@ def safe_patch(store, target, before, proposal):
         sku_val = str(proposal["sku"] or "").strip()
         if not sku_val or DIRTY_SKU.search(sku_val):
             raise ValueError(f"商品 SKU 无效或含供应商/中文杂讯：{sku_val}")
-    if "tags" in proposal and isinstance(proposal["tags"], list):
-        if any(CJK_PATTERN.search(str(t)) for t in proposal["tags"]):
-            raise ValueError("外贸站商品 Tags 不可残留中文")
-    if "product_type" in proposal and CJK_PATTERN.search(str(proposal["product_type"] or "")):
-        raise ValueError("外贸站商品 Type 不可残留中文")
+    lang_values = [
+        str(rec.get("value") or "").lower()
+        for k, rec in facts.items()
+        if (k == "shop.language" or (k.startswith("market.") and k.endswith(".language"))) and isinstance(rec, dict)
+    ]
+    is_zh_only = bool(lang_values) and all(lv.startswith("zh") for lv in lang_values)
+    if not is_zh_only:
+        if "tags" in proposal and isinstance(proposal["tags"], list):
+            if any(CJK_PATTERN.search(str(t)) for t in proposal["tags"]):
+                raise ValueError("外贸站商品 Tags 不可残留中文")
+        if "product_type" in proposal and CJK_PATTERN.search(str(proposal["product_type"] or "")):
+            raise ValueError("外贸站商品 Type 不可残留中文")
     if store.read("run-state.json")["mode"] == "live":
         sample = require_product_sample(store, target)
         if any(proposal[key] != sample["listing"][key] for key in LISTING_FIELDS if key in proposal):

@@ -1,6 +1,7 @@
-import { existsSync } from 'node:fs';
+import { existsSync, readdirSync } from 'node:fs';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { lookup, Resolver } from 'node:dns/promises';
+import os from 'node:os';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import path from 'node:path';
 
@@ -14,6 +15,28 @@ function moduleSpecifier(entry) {
   return /^file:\/\//i.test(entry) ? entry : pathToFileURL(path.resolve(entry)).href;
 }
 
+function findNpxPlaywrightEntry() {
+  const roots = [
+    path.join(os.homedir(), '.npm', '_npx'),
+    path.join(os.homedir(), 'AppData', 'Local', 'npm-cache', '_npx'),
+  ];
+  if (process.env.LOCALAPPDATA) {
+    roots.push(path.join(process.env.LOCALAPPDATA, 'npm-cache', '_npx'));
+  }
+  for (const npxRoot of roots) {
+    if (!existsSync(npxRoot)) continue;
+    try {
+      for (const entry of readdirSync(npxRoot).sort()) {
+        for (const pkg of ['playwright', 'playwright-core']) {
+          const candidate = path.join(npxRoot, entry, 'node_modules', pkg, 'index.mjs');
+          if (existsSync(candidate)) return candidate;
+        }
+      }
+    } catch { /* ignore unreadable cache */ }
+  }
+  return '';
+}
+
 async function resolvePlaywright() {
   const explicit = (process.env.FACTORY_PLAYWRIGHT || '').trim();
   if (explicit) return import(moduleSpecifier(explicit));
@@ -21,6 +44,8 @@ async function resolvePlaywright() {
   if (existsSync(localPw)) return import(pathToFileURL(localPw).href);
   const localCore = path.join(ROOT, 'node_modules', 'playwright-core', 'index.mjs');
   if (existsSync(localCore)) return import(pathToFileURL(localCore).href);
+  const npxEntry = findNpxPlaywrightEntry();
+  if (npxEntry) return import(pathToFileURL(npxEntry).href);
   return import('playwright');
 }
 
@@ -57,15 +82,48 @@ export function isFakeIpProxyAddress(address) {
 }
 
 async function resolvePublicViaPublicDns(hostname) {
-  const resolver = new Resolver();
-  resolver.setServers(['1.1.1.1', '8.8.8.8', '223.5.5.5']);
-  const addresses = await resolver.resolve4(hostname);
-  return addresses.filter((addr) => publicAddress(addr));
+  try {
+    const resolver = new Resolver();
+    resolver.setServers(['1.1.1.1', '8.8.8.8', '223.5.5.5']);
+    const addresses = await resolver.resolve4(hostname);
+    const valid = addresses.filter((addr) => publicAddress(addr));
+    if (valid.length) return valid;
+  } catch {
+    // Fall back to HTTPS DoH when Clash/Surge TUN intercepts or blocks raw UDP:53
+  }
+  const dohEndpoints = [
+    `https://dns.alidns.com/resolve?name=${encodeURIComponent(hostname)}&type=A`,
+    `https://cloudflare-dns.com/dns-query?name=${encodeURIComponent(hostname)}&type=A`,
+  ];
+  for (const endpoint of dohEndpoints) {
+    try {
+      const res = await fetch(endpoint, {
+        headers: { Accept: 'application/dns-json' },
+        signal: AbortSignal.timeout(4000),
+      });
+      if (!res.ok) continue;
+      const payload = await res.json();
+      const answers = Array.isArray(payload?.Answer) ? payload.Answer : [];
+      const ips = answers
+        .filter((a) => a && a.type === 1 && typeof a.data === 'string' && publicAddress(a.data))
+        .map((a) => a.data);
+      if (ips.length) return ips;
+    } catch { /* try next DoH endpoint */ }
+  }
+  return [];
 }
 
-export async function referencePin(url, { lookupFn = lookup, publicResolveFn = resolvePublicViaPublicDns } = {}) {
+export function isLocalOrInternalHostname(hostname) {
+  const h = String(hostname || '').trim().toLowerCase().replace(/\.$/, '');
+  if (!h || !h.includes('.')) return true;
+  if (/^\d{1,3}(?:\.\d{1,3}){3}$/.test(h)) return !publicAddress(h);
+  return /(?:^|\.)(?:localhost|local|internal|invalid|lan|home|arpa|localdomain|intranet|corp)$/i.test(h);
+}
+
+export async function referencePin(url, { lookupFn = lookup, publicResolveFn = resolvePublicViaPublicDns, allowFakeIpFallback = false } = {}) {
   if (url.protocol !== 'https:' || url.username || url.password || url.port
       || !/^[a-z0-9.-]+$/.test(url.hostname)) throw Error('参考网址须为公开 HTTPS 地址。');
+  if (isLocalOrInternalHostname(url.hostname)) throw Error('参考网址不能指向本地地址。');
   const addresses = await lookupFn(url.hostname, { all: true, family: 4 });
   if (!addresses.length) throw Error('参考网址不能指向本地地址。');
   if (addresses.every(({ address }) => publicAddress(address))) {
@@ -78,7 +136,11 @@ export async function referencePin(url, { lookupFn = lookup, publicResolveFn = r
         return { hostname: url.hostname, address: publicAddrs[0], viaProxy: true };
       }
     } catch {
-      // Fall through to standard rejection when public DNS cannot confirm a public IPv4.
+      // Fall through: for trusted storefront audit/verify-variants allow Fake-IP fallback;
+      // for untrusted external reference sites keep strict public-DNS rejection.
+    }
+    if (allowFakeIpFallback) {
+      return { hostname: url.hostname, address: addresses[0].address, viaProxy: true };
     }
   }
   throw Error('参考网址不能指向本地地址。');
@@ -354,7 +416,7 @@ export async function auditStorefront(browser, baseUrl, output, { pages = DEFAUL
   const expectedMarketPrefix = extractMarketPrefix(originUrl.pathname);
   const expectedMarket = marketLabel(expectedMarketPrefix);
   if (!localFixture) {
-    await referencePin(originUrl);
+    await referencePin(originUrl, { allowFakeIpFallback: true });
   }
   await mkdir(output, { recursive: true, mode: 0o700 });
   const context = await browser.newContext({ serviceWorkers: 'block', acceptDownloads: false });
@@ -1526,8 +1588,35 @@ export async function verifyProductVariants(browser, productUrl, output, { passw
       };
     }, label);
 
+    const waitVariantSettled = async (prevVariantId) => {
+      // Dawn 15/16 triggers an async Section Rendering fetch on variant click; wait for variant ID update + image load
+      await page.waitForFunction(
+        (prev) => {
+          const form = document.querySelector('form[action*="/cart/add"]') || document;
+          const idInput = form.querySelector('input[name="id"], select[name="id"]');
+          const urlVariant = new URLSearchParams(window.location.search).get('variant') || '';
+          const cur = (idInput?.value || urlVariant || '').trim();
+          return Boolean(cur && cur !== prev);
+        },
+        prevVariantId,
+        { timeout: 3500 },
+      ).catch(() => null);
+      await page.waitForLoadState('networkidle', { timeout: 2500 }).catch(() => null);
+      await page.evaluate(async () => {
+        const img = document.querySelector('.product__media-item.is-active img, .product__media img, [data-product-media] img, main img');
+        if (!img || img.complete) return;
+        await new Promise((resolve) => {
+          const t = setTimeout(resolve, 2500);
+          img.addEventListener('load', () => { clearTimeout(t); resolve(); }, { once: true });
+          img.addEventListener('error', () => { clearTimeout(t); resolve(); }, { once: true });
+        });
+      }).catch(() => null);
+      await page.waitForTimeout(250);
+    };
+
     const variants = [];
     const seenIds = new Set();
+    let lastVariantId = (await readVariantState('initial')).variant_id;
     const radioCount = await page.locator('variant-radios input[type="radio"], .product-form__input input[type="radio"]').count();
     if (radioCount > 0) {
       const radios = page.locator('variant-radios input[type="radio"], .product-form__input input[type="radio"]');
@@ -1546,8 +1635,9 @@ export async function verifyProductVariants(browser, productUrl, output, { passw
         } else {
           await radio.check({ force: true }).catch(() => null);
         }
-        await page.waitForTimeout(350);
+        await waitVariantSettled(lastVariantId);
         const snap = await readVariantState(value);
+        lastVariantId = snap.variant_id;
         if (!seenIds.has(snap.variant_id)) {
           seenIds.add(snap.variant_id);
           variants.push(snap);
@@ -1561,8 +1651,9 @@ export async function verifyProductVariants(browser, productUrl, output, { passw
         const opts = await firstSelect.locator('option').evaluateAll((nodes) => nodes.map((n) => n.value).filter(Boolean));
         for (const val of opts.slice(0, maxVariants)) {
           await firstSelect.selectOption(val).catch(() => null);
-          await page.waitForTimeout(350);
+          await waitVariantSettled(lastVariantId);
           const snap = await readVariantState(val);
+          lastVariantId = snap.variant_id;
           if (!seenIds.has(snap.variant_id)) {
             seenIds.add(snap.variant_id);
             variants.push(snap);
@@ -1637,7 +1728,7 @@ if (isMainEntry()) {
   // CRITICAL: ONLY apply strict DNS blackhole (`MAP * ~NOTFOUND` + `--no-proxy-server`) for untrusted
   // external `reference` sites! Live Shopify `audit` & `verify-variants` MUST load `cdn.shopify.com`,
   // `fonts.shopifycdn.com`, checkout hosts, and honor macOS system proxy (Clash/Surge).
-  const pin = await referencePin(new URL(url));
+  const pin = await referencePin(new URL(url), { allowFakeIpFallback: command !== 'reference' });
   const browser = await chromium(command === 'reference' ? pin : null);
   try {
     if (command === 'reference') {

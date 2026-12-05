@@ -17,10 +17,10 @@ description: 建站助手内部的自动化全站巡检、GMC 虚假陈述预审
   - **About Us 与全部核心政策页 GMC 完整度与洁净白底把关**：核查 About Us 与政策页内容充实度、对外经营法定主体名/域名客服邮箱（拦截免费邮箱 `@gmail`/`@qq`/`@163`）/电话/真实街道地址（拦截 `P.O. Box`）及 `.sf-entity-box` 齐全性、无双句点 `Inc..` 与悬空模板句，以及**阅读画布必须为纯白/极浅中性底（自动拦截粉色/高饱和背景）**；
   - **全站关联一致性与防虚假/占位符硬拦截**：
     - 自动核查**全站品牌 Logo 一致性**（首页 1440px、独立购物车页 `/cart` 均须渲染有效品牌 Logo 图片，并人工复核结账页 Checkout 已上传同一 Logo）；
-    - 自动交叉比对 **Online Store 独立政策页（`/pages/*`）与购物车/结账页引用的 Shopify 原生政策页（`/policies/*`）**——一旦独立页已写完而原生政策页为空、404 或字数不足 40%，直接报 **P1 阻断**；
+    - 自动交叉比对 **Online Store 独立政策页（`/pages/*`）与购物车/结账页引用的 Shopify 原生政策页（`/policies/*`）**——一旦独立页已写完而原生政策页为空、404 或字数不足 75%，直接报 **P1 阻断**；
     - 全站（含首页、政策页、商品页）扫描模板占位符、未解析 Liquid 标签（`{{ ... }}` / `{% ... %}`）、假邮箱/假地址（`example@example.com` / `123 Main St`）与 GMC 禁用虚假宣传话术；
   - **SEO 抓取、Favicon 与博客自动校验（系统自检自修，不给员工添麻烦）**：
-    - Shopify 默认 `robots.txt` 已对 Google/GMC 友好，无需员工修改；巡检自动检测首页 `<meta name="robots">` 是否误带 `noindex`（P0 阻断——若源自主题 `theme.liquid` 残留，Codex 直接在草稿主题中自动删除修复）及主域名 `<link rel="canonical">` 是否错指 `.myshopify.com`（P1 阻断——优先由 Codex 在后台 `Domains` 切为主域名）；
+    - Shopify 默认 `robots.txt` 已对 Google/GMC 友好，无需员工修改；巡检自动检测首页 `<meta name="robots">` 是否误带 `noindex`（P0 阻断——若源自主题 `theme.liquid` 残留，Codex 直接在当前在线 Dawn 主题（老店则在草稿主题）自动删除修复）及主域名 `<link rel="canonical">` 是否错指 `.myshopify.com`（P1 阻断——优先由 Codex 在后台 `Domains` 切为主域名）；
     - 自动检测浏览器 **Favicon** 是否生效（真实站缺失报 P1，由 `factory.py dawn` 自动写入 `settings_data.json` 修复）；
     - 自动检测博客页 `/blogs/*` 与逐篇博文深度质检（自动从导航发现并点进最多 5 篇具体博文）：
       - 拦截旧博客路径 `/blogs/news` / `/blogs/journal` 或旧标题 `News` / `Journal`（报 P1，须统一改为 `/blogs/blog`）；

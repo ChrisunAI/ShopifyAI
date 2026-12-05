@@ -6,7 +6,8 @@
     若电脑已安装 Google Chrome 或 Microsoft Edge，将自动复用本机浏览器，免去下载 300MB Chromium。
 #>
 param(
-    [switch]$CleanLegacy
+    [switch]$CleanLegacy,
+    [switch]$NoUpdate
 )
 $ErrorActionPreference = "Stop"
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
@@ -15,7 +16,32 @@ $OutputEncoding = [System.Text.Encoding]::UTF8
 $ProjectRoot = Split-Path -Parent $PSScriptRoot
 Set-Location -LiteralPath $ProjectRoot
 
-Write-Host "=== ShopifyAI建站助手 — Windows 原生环境安装与自检 ===" -ForegroundColor Cyan
+if (-not $NoUpdate -and (Test-Path -LiteralPath (Join-Path $ProjectRoot ".git")) -and (Get-Command git -ErrorAction SilentlyContinue)) {
+    $prevEap = $ErrorActionPreference
+    $ErrorActionPreference = "Continue"
+    $env:GIT_TERMINAL_PROMPT = "0"
+    try {
+        & git diff --quiet 2>$null
+        $dirty1 = $LASTEXITCODE
+        & git diff --cached --quiet 2>$null
+        $dirty2 = $LASTEXITCODE
+        if ($dirty1 -eq 0 -and $dirty2 -eq 0) {
+            Write-Host "[0/4] 正在同步 GitHub 最新版本（不触碰 stores-private 店铺数据）..." -ForegroundColor Yellow
+            & git pull --ff-only origin main *> $null
+            if ($LASTEXITCODE -eq 0) {
+                Write-Host "[0/4] 已同步至最新代码。" -ForegroundColor Green
+            } else {
+                Write-Host "[0/4] 跳过在线同步（离线、未认证或分支未跟踪 origin/main），继续使用本地版本。" -ForegroundColor Yellow
+            }
+        }
+    } finally {
+        Remove-Item Env:\GIT_TERMINAL_PROMPT -ErrorAction SilentlyContinue
+        $ErrorActionPreference = $prevEap
+    }
+}
+
+$CurrentVersion = if (Test-Path -LiteralPath (Join-Path $ProjectRoot "VERSION")) { (Get-Content -LiteralPath (Join-Path $ProjectRoot "VERSION") -Raw).Trim() } else { "unknown" }
+Write-Host "=== ShopifyAI建站助手 v$CurrentVersion — Windows 原生环境安装与自检 ===" -ForegroundColor Cyan
 Write-Host "项目目录: $ProjectRoot"
 
 $legacyRuntime = Join-Path $ProjectRoot "output\shopifyai-runtime"

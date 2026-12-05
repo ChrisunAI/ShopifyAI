@@ -3,10 +3,12 @@ import argparse
 import json
 import os
 import platform
+import re
 import shutil
 import subprocess
 import sys
 from pathlib import Path
+from urllib.parse import urlsplit
 
 for _stream in (sys.stdout, sys.stderr):
     if hasattr(_stream, "reconfigure"):
@@ -52,6 +54,10 @@ def parser():
         "media-review": ["shop", "input"], "media-inspect": ["shop", "file"],
         "admin-status": ["shop"], "admin-login": ["shop"], "admin-ensure": ["shop"],
         "admin-daemon-start": ["shop"], "admin-daemon-stop": ["shop"], "admin-cdp-url": ["shop"],
+        "admin-exec": ["shop", "script_file"],
+        "admin-upload-files": ["shop", "target_url"],
+        "admin-capture": ["shop", "target_url", "out_dir"],
+        "verify-variants": ["product_url", "out_dir"],
         "theme-list": ["shop"], "theme-ensure-dawn": ["shop"],
         "theme-pull-live": ["shop", "out_dir"], "theme-push-live": ["shop", "theme_dir"],
         "design-proposals": ["shop", "input"], "reference": ["shop", "input", "mode"],
@@ -103,6 +109,15 @@ def parser():
             cmd.add_argument("--input", default="")
         if job in {"admin-login", "admin-ensure"}:
             cmd.add_argument("--timeout", type=int, default=300)
+        if job == "admin-exec":
+            cmd.add_argument("--no-auto-login", action="store_true")
+        if job == "admin-upload-files":
+            cmd.add_argument("files", nargs="+")
+            cmd.add_argument("--auto-login", action="store_true")
+        if job == "admin-capture":
+            cmd.add_argument("--auto-login", action="store_true")
+        if job == "verify-variants":
+            cmd.add_argument("--password", default="")
         if job == "theme-ensure-dawn":
             cmd.add_argument("--dawn-dir", default="")
         if job in {"theme-pull-live", "theme-push-live"}:
@@ -112,6 +127,21 @@ def parser():
         if job == "blog-check":
             cmd.add_argument("--allow-single", action="store_true")
     return top
+
+
+def _normalize_shop_arg(raw_shop):
+    """Accept bare `shop.myshopify.com` OR pasted admin URLs like `https://admin.shopify.com/store/<handle>/products`."""
+    raw = str(raw_shop or "").strip()
+    if raw.startswith(("http://", "https://")) or "/" in raw:
+        parsed = urlsplit(raw if "://" in raw else f"https://{raw}")
+        host = (parsed.hostname or "").lower()
+        if host == "admin.shopify.com":
+            m = re.match(r"^/store/([a-z0-9-]+)", parsed.path or "", re.I)
+            if m:
+                return f"{m.group(1).lower()}.myshopify.com"
+        elif host.endswith(".myshopify.com"):
+            return host
+    return raw
 
 
 def _read_version():
@@ -251,7 +281,25 @@ def run(args):
             args.category, title=args.title, brand=args.brand,
             market=args.market, sequence=args.sequence, variant_label=args.variant,
         )
-    store = Store(PRIVATE, args.shop)
+    if args.job == "verify-variants":
+        env = audit.augmented_path_env()
+        node_bin = audit.which_tool("node", env) or "node"
+        pw_entry = audit.find_playwright_entry()
+        if pw_entry:
+            env["FACTORY_PLAYWRIGHT"] = pw_entry
+        chrome_channel = audit.detect_system_browser_channel()
+        if chrome_channel and not env.get("FACTORY_CHROME_CHANNEL"):
+            env["FACTORY_CHROME_CHANNEL"] = chrome_channel
+        cmd = [node_bin, str(ROOT / "scripts/browser.mjs"), "verify-variants", args.product_url, args.out_dir]
+        if args.password:
+            cmd.extend(["--password", args.password])
+        proc = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", env=env)
+        if proc.returncode != 0:
+            raise ValueError((proc.stderr or proc.stdout or "商品变体无头核验失败").strip())
+        report_file = Path(args.out_dir) / "variant-verification.json"
+        return read_json(report_file) if report_file.is_file() else proc.stdout.strip()
+    clean_shop = _normalize_shop_arg(args.shop)
+    store = Store(PRIVATE, clean_shop)
     if args.job == "init":
         return state.initialize(store, args.primary, args.mode, args.shop_use)
     if args.job == "progress":
@@ -277,7 +325,11 @@ def run(args):
         return goods.media_plan(store)
     if args.job == "media-gallery":
         return goods.render_media_gallery(store)
-    if args.job in {"admin-status", "admin-login", "admin-ensure", "admin-daemon-start", "admin-daemon-stop", "admin-cdp-url"}:
+    if args.job in {
+        "admin-status", "admin-login", "admin-ensure",
+        "admin-daemon-start", "admin-daemon-stop", "admin-cdp-url",
+        "admin-exec", "admin-upload-files", "admin-capture",
+    }:
         admin_script = ROOT / "scripts/admin-session.mjs"
         subcmd_map = {
             "admin-status": "status",
@@ -286,12 +338,28 @@ def run(args):
             "admin-daemon-start": "daemon-start",
             "admin-daemon-stop": "daemon-stop",
             "admin-cdp-url": "cdp-url",
+            "admin-exec": "exec",
+            "admin-upload-files": "upload-files",
+            "admin-capture": "capture",
         }
         env = audit.augmented_path_env()
         node_bin = audit.which_tool("node", env) or "node"
-        cmd = [node_bin, str(admin_script), subcmd_map[args.job], args.shop]
+        cmd = [node_bin, str(admin_script), subcmd_map[args.job], store.shop]
         if args.job in {"admin-login", "admin-ensure"}:
             cmd.extend(["--timeout", str(args.timeout)])
+        elif args.job == "admin-exec":
+            cmd.append(args.script_file)
+            if args.no_auto_login:
+                cmd.append("--no-auto-login")
+        elif args.job == "admin-upload-files":
+            cmd.append(args.target_url)
+            cmd.extend(args.files)
+            if args.auto_login:
+                cmd.append("--auto-login")
+        elif args.job == "admin-capture":
+            cmd.extend([args.target_url, args.out_dir])
+            if args.auto_login:
+                cmd.append("--auto-login")
         pw_entry = audit.find_playwright_entry()
         if pw_entry:
             env["FACTORY_PLAYWRIGHT"] = pw_entry
@@ -314,7 +382,7 @@ def run(args):
         env = audit.augmented_path_env()
         node_bin = audit.which_tool("node", env) or "node"
         subcmd = args.job.removeprefix("theme-")
-        cmd = [node_bin, str(theme_script), subcmd, args.shop]
+        cmd = [node_bin, str(theme_script), subcmd, store.shop]
         if args.job == "theme-ensure-dawn" and args.dawn_dir:
             cmd.extend(["--dawn-dir", args.dawn_dir])
         elif args.job == "theme-pull-live":

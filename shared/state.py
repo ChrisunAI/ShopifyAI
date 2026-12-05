@@ -394,6 +394,14 @@ def reset_workflow(store, keep_check=True):
                     progress=progress_map(store, run))
 
 
+def _menu_sequence(run):
+    seq = list(MENUS[run["menu"]])
+    # New stores using live Dawn skip the redundant draft-theme "publish" phase (only 3 gates A / C / B)
+    if run["menu"] == "1" and run.get("shop_use") == "new_store":
+        seq = [key for key in seq if key != "publish"]
+    return seq
+
+
 def route(store, menu=None, command=None, binding_id=None):
     menu = MENU_CHOICES.get(menu, MENU_NAMES.get(menu, menu))
     with store.locked():
@@ -421,7 +429,7 @@ def route(store, menu=None, command=None, binding_id=None):
             run["stepwise"] = command == "逐步确认"
         data = store.read("store-facts.json")
         version = data["version"]
-        sequence = MENUS[run["menu"]]
+        sequence = _menu_sequence(run)
         done = completed_phases(store, run, data, sequence)
         candidates = sequence[len(done):]
         active = (done[-1] if done else next(iter(sequence), None)) if command == "返回" else next(iter(candidates), None)
@@ -559,7 +567,7 @@ def phase(store, key, status, actor, evidence=(), actions=(), issues=(), next_ac
         if run["mode"] == "live" and key in {"qa", "public"} and status in DONE:
             run["phases"][key]["content_generation"] = run.get("content_generation", 0)
         store.write("run-state.json", run)
-        sequence = MENUS[run["menu"]]
+        sequence = _menu_sequence(run)
         active = key
         if status in DONE:
             done = completed_phases(store, run, data, sequence)

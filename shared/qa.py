@@ -313,17 +313,19 @@ def compare(store, capture, previous=None):
                    row, verified(row) and observed and row.get("passed") is True,
                    f"{label}未通过或缺少证据", row.get("desired") or f"打开真实页面并验证{label}")
         if run["mode"] == "live":
+            from .state import current as phase_current
             variants = capture.get("catalog", {}).get(market, {}).get("variants", [])
             market_prefix = str(values.get(f"market.{market}.market_path") or "").rstrip("/")
             if not market_prefix and store.file(f"pages/{market}.json").exists():
                 draft_meta = store.read(f"pages/{market}.json")
-                if draft_meta.get("facts_version") == revision:
+                if phase_current(data, "build", draft_meta.get("facts_version")):
                     market_prefix = str(draft_meta.get("market_path") or "").rstrip("/")
             for name, row, observed in storefront_checks(checks, market, hosts(market), variants, market_prefix):
                 label = LIVE_STOREFRONT[name]
                 record(f"{market}/{name}", "P1", row, verified(row) and observed and row.get("passed") is True,
                        f"{label}未通过或缺少证据", f"在 1440px 和 390px 实测{label}")
 
+    from .state import current as phase_current
     pages = index_rows(capture["pages"], ("page", "market"))
     links = {}
     verified_markets = {}
@@ -335,7 +337,7 @@ def compare(store, capture, previous=None):
         private_draft = f"pages/{market}.json"
         if store.file(private_draft).exists():
             generated = store.read(private_draft)
-            if generated["facts_version"] == revision:
+            if phase_current(data, "build", generated.get("facts_version")):
                 extras.update(generated.get("required_pages", []))
                 if generated.get("market_path"):
                     expected_market_path = str(generated.get("market_path") or "").rstrip("/")

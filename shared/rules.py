@@ -235,10 +235,16 @@ def domain_probe(hostname):
     via_proxy = bool(addresses) and all(_is_fake_ip_proxy(addr) for addr in addresses)
     if not addresses or (not via_proxy and any(not ip_address(addr).is_global for addr in addresses)):
         raise ValueError("域名必须解析到公开可访问地址")
-    with socket.create_connection((addresses[0], 443), timeout=8) as connection:
-        with ssl.create_default_context().wrap_socket(connection, server_hostname=host) as secured:
-            tls_version = secured.version()
-    # Best-effort automated HTTP status & RDAP registration probe (never blocks if rate-limited)
+    tls_version = None
+    tls_error = ""
+    try:
+        with socket.create_connection((addresses[0], 443), timeout=8) as connection:
+            with ssl.create_default_context().wrap_socket(connection, server_hostname=host) as secured:
+                tls_version = secured.version()
+    except (OSError, ssl.SSLError) as err:
+        # Never block Step 1 when a newly purchased domain hasn't finished SSL issuance or raw TCP needs system HTTP proxy
+        tls_error = str(err)
+    # Best-effort automated HTTP status & RDAP registration probe (honors macOS/Windows system proxy, never blocks)
     http_status = None
     final_url = ""
     try:
@@ -246,6 +252,9 @@ def domain_probe(hostname):
         with urlopen(req, timeout=8) as resp:
             http_status = getattr(resp, "status", None)
             final_url = resp.geturl() or ""
+            if tls_version is None:
+                tls_version = "HTTPS-via-proxy"
+                tls_error = ""
     except Exception:
         pass
     rdap = {}
@@ -266,6 +275,7 @@ def domain_probe(hostname):
         addresses=addresses,
         via_proxy=via_proxy,
         tls=tls_version,
+        tls_error=tls_error,
         http_status=http_status,
         final_url=final_url,
         rdap=rdap,

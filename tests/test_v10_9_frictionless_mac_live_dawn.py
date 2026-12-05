@@ -632,6 +632,285 @@ class V109FrictionlessMacLiveDawnTest(unittest.TestCase):
             self.assertTrue((stub / "config/settings_schema.json").is_file())
             self.assertTrue((stub / "sections").is_dir())
 
+    def test_v10_9_7_keychain_parity_partial_patch_staging_and_dawn16_theme_check(self):
+        """V10.9.7: Verify macOS Keychain cookie parity in warm daemon, partial dawn-patch staging,
+        Dawn 16.2 UnknownFilter tolerance, bracketed theme list JSON, and Fake-IP proxy resilience."""
+        admin_src = (ROOT / "scripts/admin-session.mjs").read_text(encoding="utf-8")
+        theme_src = (ROOT / "scripts/theme-cli.mjs").read_text(encoding="utf-8")
+        browser_src = (ROOT / "scripts/browser.mjs").read_text(encoding="utf-8")
+
+        # 1. Warm daemon matches Playwright's exact macOS mock keychain flags so saved cookies decrypt!
+        self.assertIn("'--password-store=basic'", admin_src)
+        self.assertIn("'--use-mock-keychain'", admin_src)
+        self.assertIn("findNpxPlaywrightEntry", admin_src)
+        self.assertIn("findNpxPlaywrightEntry", browser_src)
+        self.assertIn("waitForFunction", browser_src)
+        self.assertNotIn('button:has-text("Add"),', admin_src)
+
+        # 2. Verify JS pure helpers via real Node execution
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            shop = "stage-test.myshopify.com"
+            shop_dir = tmp_path / shop
+            base_dir = shop_dir / "dawn-base"
+            patch_dir = shop_dir / "dawn-patch"
+            for sub in ("assets", "config", "layout", "locales", "sections", "snippets", "templates"):
+                (base_dir / sub).mkdir(parents=True, exist_ok=True)
+            (base_dir / "layout/theme.liquid").write_text("<html><head></head><body></body></html>", encoding="utf-8")
+            (base_dir / "config/settings_schema.json").write_text("[]", encoding="utf-8")
+            (base_dir / "locales/en.default.json").write_text("{}", encoding="utf-8")
+            (patch_dir / "assets").mkdir(parents=True, exist_ok=True)
+            (patch_dir / "assets/sf-brand.css").write_text(":root{}", encoding="utf-8")
+            (shop_dir / "dawn-patch-manifest.json").write_text(json.dumps({"base_dir": str(base_dir)}), encoding="utf-8")
+
+            probe = (
+                f"import * as adm from {json.dumps((ROOT / 'scripts/admin-session.mjs').as_uri())};"
+                f"import * as thm from {json.dumps((ROOT / 'scripts/theme-cli.mjs').as_uri())};"
+                f"import * as brw from {json.dumps((ROOT / 'scripts/browser.mjs').as_uri())};"
+                f"const staged = thm.stageThemeForPush({json.dumps(shop)}, {json.dumps(str(patch_dir))}, {{ privateRoot: {json.dumps(str(tmp_path))} }});"
+                "const bracketList = thm.parseThemeListJson('[INFO] CLI notice\\n[{\"id\":777,\"name\":\"Dawn\",\"role\":\"live\"}]');"
+                "const fakeOffenses = JSON.stringify(["
+                "  { path: staged.pushDir + '/snippets/product-disclosures.liquid', offenses: [{ severity: 'error', check: 'UnknownFilter', message: \"Unknown filter 'applicable_disclosures' used.\", start_row: 12 }] },"
+                "  { path: staged.pushDir + '/assets/sf-brand.css', offenses: [{ severity: 'warning', check: 'AssetSizeCSS', message: 'warn', start_row: 1 }] }"
+                "]);"
+                "const blockedAfterFilter = thm.filterBlockingThemeCheckOffenses(fakeOffenses, staged.pushDir, staged.onlyFiles);"
+                "const badPatchOffenses = JSON.stringify(["
+                "  { path: staged.pushDir + '/assets/sf-brand.css', offenses: [{ severity: 'error', check: 'LiquidSyntaxError', message: 'bad syntax', start_row: 3 }] }"
+                "]);"
+                "const blockedBad = thm.filterBlockingThemeCheckOffenses(badPatchOffenses, staged.pushDir, staged.onlyFiles);"
+                "const pinFakeIp = await brw.referencePin(new URL('https://example-shop.com/'), {"
+                "  lookupFn: async () => [{ address: '198.18.0.42', family: 4 }],"
+                "  publicResolveFn: async () => { throw new Error('UDP 53 blocked by Clash TUN'); },"
+                "  allowFakeIpFallback: true,"
+                "});"
+                "let localhostRejected = false;"
+                "try { await brw.referencePin(new URL('https://localhost/')); } catch { localhostRejected = true; }"
+                "console.log(JSON.stringify({"
+                "  settingsVerifyOk: !adm.isShopifyChallengeUrl('https://admin.shopify.com/store/demo/settings/domains/verify'),"
+                "  challengeBlocked: adm.isShopifyChallengeUrl('https://admin.shopify.com/store/demo/challenge'),"
+                "  staged: staged.staged,"
+                "  onlyFiles: staged.onlyFiles,"
+                "  hasLocalesInStage: thm.isCompleteThemeDir(staged.pushDir),"
+                "  bracketList,"
+                "  blockedAfterFilter,"
+                "  blockedBadLen: blockedBad.length,"
+                "  emptyStdoutIsNull: thm.filterBlockingThemeCheckOffenses('', staged.pushDir, staged.onlyFiles) === null,"
+                "  pinFakeIp,"
+                "  localhostRejected,"
+                "}));"
+            )
+            res = subprocess.run(["node", "--input-type=module", "-e", probe], capture_output=True, text=True, check=True)
+            data = json.loads(res.stdout)
+            self.assertTrue(data["settingsVerifyOk"])
+            self.assertTrue(data["challengeBlocked"])
+            self.assertTrue(data["staged"])
+            self.assertEqual(data["onlyFiles"], ["assets/sf-brand.css"])
+            self.assertTrue(data["hasLocalesInStage"])
+            self.assertEqual(data["bracketList"], [{"id": "777", "name": "Dawn", "role": "live"}])
+            self.assertEqual(data["blockedAfterFilter"], [])
+            self.assertEqual(data["blockedBadLen"], 1)
+            self.assertTrue(data["emptyStdoutIsNull"])
+            self.assertTrue(data["pinFakeIp"]["viaProxy"])
+            self.assertTrue(data["localhostRejected"])
+
+    def test_v10_9_7_paypal_only_payment_policy_clean_across_all_7_languages(self):
+        """V10.9.7: PayPal-only stores MUST NOT emit card/carte/tarjeta/carta/Kartendaten copy in
+        auto-drafted Payment Policy (which previously triggered browser.mjs --no-cards P1 blocker!)."""
+        import re
+        card_leak_re = re.compile(
+            r"\b(?:credit|debit|visa|mastercard|card|carte|kreditkarte|kartendaten|tarjeta|carta|creditcard|kaartgegevens)\b|信用卡|借记卡|\bkart\b",
+            re.I,
+        )
+        lang_markets = [
+            ("US", "en-US", "USD"),
+            ("FR", "fr-FR", "EUR"),
+            ("DE", "de-DE", "EUR"),
+            ("PL", "pl-PL", "PLN"),
+            ("ES", "es-ES", "EUR"),
+            ("IT", "it-IT", "EUR"),
+            ("NL", "nl-NL", "EUR"),
+        ]
+        for country, lang, cur in lang_markets:
+            with tempfile.TemporaryDirectory() as tmp:
+                store = demo.make_shop(Path(tmp), "US")
+                demo.install_facts(store, "US")
+                proof = "evidence/merchant-fixture.txt"
+                rec = lambda val: facts.make_record(val, "shopify", "confirmed", proof, actor="employee")
+                v = store.read("store-facts.json")["version"]
+                updates = {
+                    "payment.enabled_methods": rec(["PayPal"]),
+                    f"market.{country}.language": rec(lang),
+                    f"market.{country}.currency": rec(cur),
+                    f"market.{country}.payment_methods": rec(["PayPal"]),
+                    f"market.{country}.shipping.origin_country": rec("CN"),
+                    f"market.{country}.shipping.carriers": rec(["YunExpress"]),
+                    f"market.{country}.shipping.handling_days": rec([1, 2]),
+                    f"market.{country}.shipping.transit_days": rec([7, 14]),
+                    f"market.{country}.shipping.business_days": rec(["Mon", "Tue", "Wed", "Thu", "Fri"]),
+                    f"market.{country}.shipping.cutoff": rec({"time": "14:00", "timezone": "UTC"}),
+                    f"market.{country}.shipping.fee": rec({"amount": "0", "currency": cur}),
+                    f"market.{country}.shipping.duties": rec("DDP included"),
+                    f"market.{country}.returns.window_days": rec(30),
+                    f"market.{country}.returns.starts_from": rec("Delivery"),
+                    f"market.{country}.returns.method": rec("By mail"),
+                    f"market.{country}.returns.shipping_payer": rec("Customer for remorse; seller for defective"),
+                    f"market.{country}.returns.conditions": rec("Unused in original packaging"),
+                    f"market.{country}.returns.exclusions": rec("Final sale"),
+                    f"market.{country}.returns.refund_timeline": rec("5 business days"),
+                    f"market.{country}.returns.refund_method": rec("Original payment method"),
+                }
+                facts.update(store, updates, v)
+                draft = pages.auto_draft(store, country)
+                pay_html = draft["pages"]["payment"]["body_html"]
+                pay_text = re.sub(r"<[^>]+>", " ", pay_html)
+                self.assertIn("PayPal", pay_text)
+                self.assertIsNone(
+                    card_leak_re.search(pay_text),
+                    f"PayPal-only {country} ({lang}) Payment Policy leaked card words: {pay_text}",
+                )
+
+    def test_v10_9_7_new_store_3_gate_route_delivery_address_parser_and_jpeg_trailer(self):
+        """V10.9.7: Verify 3-gate (A/C/B) new_store routing skips publish & exports GMC without D,
+        5-part US Suite address parsing, pasted shop URL normalization, and JPEG trailing bytes."""
+        from scripts import factory as factory_cli
+        # 1. Pasted admin URL normalization in factory.py
+        self.assertEqual(
+            factory_cli._normalize_shop_arg("https://admin.shopify.com/store/luma-home/products"),
+            "luma-home.myshopify.com",
+        )
+        self.assertEqual(
+            factory_cli._normalize_shop_arg("https://LUMA-HOME.myshopify.com/admin/themes"),
+            "luma-home.myshopify.com",
+        )
+
+        # 2. Address parser handles 5-part US Suite/Ste addresses & 3-part US addresses cleanly
+        us5 = delivery._split_address_hint("30 N Gould St, Ste R, Sheridan, WY 82801, United States")
+        self.assertEqual(us5["street"], "30 N Gould St")
+        self.assertEqual(us5["street2"], "Ste R")
+        self.assertEqual(us5["city"], "Sheridan")
+        self.assertEqual(us5["state"], "WY")
+        self.assertEqual(us5["postal_code"], "82801")
+        self.assertEqual(us5["country"], "United States")
+
+        us3 = delivery._split_address_hint("1209 Orange St, Wilmington, DE 19801")
+        self.assertEqual(us3["city"], "Wilmington")
+        self.assertEqual(us3["state"], "DE")
+        self.assertEqual(us3["postal_code"], "19801")
+
+        pl3 = delivery._split_address_hint("ul. Marszałkowska 1, 00-001 Warszawa, Poland")
+        self.assertEqual(pl3["postal_code"], "00-001")
+        self.assertEqual(pl3["city"], "Warszawa")
+
+        # 3. JPEG with trailing null padding bytes after EOI (\xff\xd9\x00\x00) parses cleanly
+        minimal_jpg = (
+            b"\xff\xd8"
+            b"\xff\xc0\x00\x0b\x08\x03\x20\x04\xb0\x01\x01\x11\x00"  # 1200x800 SOF0
+            b"\xff\xda\x00\x08\x01\x01\x00\x00\x3f\x00\x00"
+            b"\xff\xd9\x00\x00"  # trailing padding after EOI
+        )
+        size, _ = goods._binary_image(minimal_jpg)
+        self.assertEqual(size, (1200, 800))
+
+        # 4. New store live Dawn skips `publish` in route() and exports GMC with only A/C/B (no D!)
+        with tempfile.TemporaryDirectory() as tmp:
+            store = demo.make_shop(Path(tmp), "FR")
+            demo.install_facts(store, "FR")
+            run = store.read("run-state.json")
+            run["mode"] = "live"
+            run["shop_use"] = "new_store"
+            store.write("run-state.json", run)
+            proof = "evidence/merchant-fixture.txt"
+            binding = state.bind(store, {"shop_domain": store.shop, "checked_at": now(), "evidence": proof})
+            binding_id = binding["id"]
+            values = facts.confirmed(store.read("store-facts.json"))
+            v1 = store.read("store-facts.json")["version"]
+            store.write("research-report.json", {
+                "result": "pass",
+                "identity": {"primary_domain": run["primary_domain"], "legal_name": values["company.legal_name"]},
+                "findings": [{"scope": "registry", "result": "verified"}, {"scope": "domain", "result": "verified"}],
+                "account_entity_notes": [{"scope": "shopify_account_entity", "entity_name": "Secret CN Co Ltd"}],
+            })
+            # Verify audit._auto_forbidden_terms extracts account_entity_notes!
+            forbidden = audit._auto_forbidden_terms(store, values["company.legal_name"])
+            self.assertIn("Secret CN Co Ltd", forbidden)
+
+            # Complete all phases up to qa on new_store
+            state.phase(store, "connect", "done_verified", "Codex", evidence=[proof], binding_id=binding_id)
+            state.phase(store, "check", "done_verified", "Codex", evidence=[proof], binding_id=binding_id)
+            state.approve(store, "A", "employee", proof, v1, "facts")
+            state.phase(store, "facts", "done_verified", "Codex", evidence=[proof], binding_id=binding_id)
+            state.phase(store, "setup", "done_verified", "Codex", evidence=[proof], binding_id=binding_id)
+
+            install_product_samples(store, ids=("42",))
+            store.write("goods/sample-selection.json", {
+                "shop_domain": store.shop, "facts_version": v1,
+                "selection_id": "sample-1", "product_ids": ["42"],
+            })
+            state.approve(store, "C", "employee", proof, v1, "sample-1")
+            sample = goods.require_product_sample(store, "42")
+            desired = dict(sample["listing"], media=sample["approved_media"], replace_media=True)
+            act = actions.prepare(store, "product_content", "42", {"title": "Old", "media": []}, desired, "product", proof, binding_id=binding_id)
+            actions.verify(store, act["id"], desired, proof, now(), binding_id=binding_id)
+            goods.complete_product(store, {
+                "shop_domain": store.shop, "facts_version": v1, "product_id": "42",
+                "action_id": act["id"], "after": desired, "variant_evidence": {"v-42": proof},
+            })
+            state.phase(store, "sample", "done_verified", "Codex", evidence=[proof], binding_id=binding_id)
+
+            store.write("design/proposals.json", {"shop_domain": store.shop, "proposals": ["B1", "B2"]})
+            install_design(store, proof, "live-dawn-888", "live-snap-888")
+            sel = store.read("design/selection.json")
+            sel["role"] = "main"
+            store.write("design/selection.json", sel)
+            state.approve(store, "B", "employee", proof, v1, "live-dawn-888")
+            state.phase(store, "design", "done_verified", "Codex", evidence=[proof], binding_id=binding_id)
+
+            pages.auto_draft(store, "FR", evidence_ref=proof)
+            state.phase(store, "build", "done_verified", "Codex", evidence=[proof], binding_id=binding_id)
+
+            from html import unescape
+            import re as _re
+            capture = demo.capture(store, "FR", "public")
+            capture["mode"] = "live"
+            capture["theme_id"] = "live-dawn-888"
+            capture["theme_snapshot"] = "live-snap-888"
+            capture["unauthenticated_public"] = True
+            capture["content_generation"] = store.read("run-state.json")["content_generation"]
+            # Align demo fixture variant ID to installed product sample variant v-42
+            capture["catalog"]["FR"]["variants"] = ["v-42"]
+            for offer in capture["offers"]:
+                offer["variant_id"] = "v-42"
+            for chk in capture["checks"]:
+                if "result_variant_id" in chk:
+                    chk["result_variant_id"] = "v-42"
+            # Match rendered auto_draft policy visible text into capture pages
+            rendered_pages = store.read("pages/FR.json")["pages"]
+            to_visible = lambda html_str: unescape(_re.sub(r"<[^>]+>", " ", html_str))
+            for row in capture["pages"]:
+                if row["page"] in rendered_pages:
+                    row["raw"] = to_visible(rendered_pages[row["page"]]["body_html"])
+            existing_pg_keys = {(r["page"], r["market"]) for r in capture["pages"]}
+            base_pg = dict(capture["pages"][0])
+            for extra_key in ("legal", "withdrawal"):
+                if extra_key in rendered_pages and (extra_key, "FR") not in existing_pg_keys:
+                    capture["pages"].append(dict(
+                        base_pg,
+                        page=extra_key,
+                        url=f"https://{run['primary_domain']}{rendered_pages[extra_key]['path']}",
+                        location=f"https://{run['primary_domain']}{rendered_pages[extra_key]['path']}",
+                        raw=to_visible(rendered_pages[extra_key]["body_html"]),
+                    ))
+            report = qa.scan_and_save(store, capture)
+            self.assertTrue(report["passed"], report["issues"])
+
+            res_qa = state.phase(store, "qa", "done_verified", "Codex", evidence=[proof], binding_id=binding_id)
+            # MUST jump directly to `public` (skipping redundant `publish`!)
+            self.assertEqual(res_qa["handoff"]["next_phase"], "public")
+            state.phase(store, "public", "done_verified", "Codex", evidence=[proof], binding_id=binding_id)
+            # Export GMC directly with ONLY A / C / B approvals (NO D gate required!)
+            out_dir = delivery.export(store)
+            self.assertTrue((out_dir / "GMC_一键复制填写卡.html").is_file())
+
 
 if __name__ == "__main__":
     unittest.main()

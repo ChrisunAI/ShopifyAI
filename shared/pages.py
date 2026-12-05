@@ -1326,6 +1326,9 @@ def auto_draft(store, country, *, market_path="", assortment="", category="", vo
     has_restocking_fee = bool(str(market_vals.get("market.returns.restocking_fee", "")).strip())
     has_jurisdiction = bool(str(market_vals.get("company.jurisdiction", "")).strip())
     has_reg_id = bool(str(market_vals.get("company.registration_id", "")).strip())
+    from .audit import CARD_METHOD_RE
+    pm_list = market_vals.get("market.payment_methods") or values.get("payment.enabled_methods") or []
+    accepts_cards = any(CARD_METHOD_RE.search(str(item)) for item in pm_list)
 
     h_days = market_vals.get("market.shipping.handling_days")
     t_days = market_vals.get("market.shipping.transit_days")
@@ -1455,9 +1458,13 @@ def auto_draft(store, country, *, market_path="", assortment="", category="", vo
                 "checkout": sec("Devise et transparence du montant total",
                                 "Le récapitulatif de commande affiche de façon claire le sous-total, les frais de livraison et toutes les taxes applicables avant votre autorisation de paiement."),
                 "security": sec("Sécurité et chiffrement des transactions",
-                                "Toutes les transactions sont chiffrées via HTTPS/TLS et traitées par des prestataires conformes aux normes PCI-DSS. {{company.legal_name}} n'enregistre jamais les numéros complets de carte bancaire ni les codes de sécurité."),
+                                "Toutes les transactions sont chiffrées via HTTPS/TLS et traitées par des prestataires conformes aux normes PCI-DSS. {{company.legal_name}} n'enregistre jamais les numéros complets de carte bancaire ni les codes de sécurité."
+                                if accepts_cards else
+                                "Toutes les transactions sont chiffrées via HTTPS/TLS et traitées directement par nos prestataires de paiement agréés. {{company.legal_name}} n'enregistre jamais vos identifiants ni vos données financières sensibles."),
                 "billing_help": sec("Facturation, remboursements et contact",
-                                    "Le débit est effectué lors de la validation de la commande ; les remboursements validés sont reversés sur le moyen de paiement initial. Pour toute question de facturation, contactez {{company.support_email}} ou le {{company.phone}} (ne communiquez jamais vos coordonnées bancaires par e-mail)."),
+                                    "Le débit est effectué lors de la validation de la commande ; les remboursements validés sont reversés sur le moyen de paiement initial. Pour toute question de facturation, contactez {{company.support_email}} ou le {{company.phone}} (ne communiquez jamais vos coordonnées bancaires par e-mail)."
+                                    if accepts_cards else
+                                    "Le débit est effectué lors de la validation de la commande ; les remboursements validés sont reversés sur le moyen de paiement initial. Pour toute question de facturation, contactez {{company.support_email}} ou le {{company.phone}} (ne communiquez jamais vos identifiants de paiement par e-mail)."),
             }),
             "faq": dict(title="FAQ", handle="faq", nav=["header", "footer"], sections={
                 "delivery": sec("Quels sont les délais et frais de livraison ?",
@@ -1609,7 +1616,9 @@ def auto_draft(store, country, *, market_path="", assortment="", category="", vo
                 "checkout": sec("Währung und Preistransparenz",
                                 "Der vollständige Endbetrag einschließlich Versandkosten und etwaiger Steuern wird vor Ihrer Zahlungsfreigabe klar angezeigt."),
                 "security": sec("Zahlungssicherheit und Verschlüsselung",
-                                "Alle Zahlungen werden über verschlüsselte HTTPS/TLS-Verbindungen und PCI-DSS-zertifizierte Zahlungsdienstleister abgewickelt. {{company.legal_name}} speichert keine vollständigen Kartendaten."),
+                                "Alle Zahlungen werden über verschlüsselte HTTPS/TLS-Verbindungen und PCI-DSS-zertifizierte Zahlungsdienstleister abgewickelt. {{company.legal_name}} speichert keine vollständigen Kartendaten."
+                                if accepts_cards else
+                                "Alle Zahlungen werden über verschlüsselte HTTPS/TLS-Verbindungen direkt über zugelassene Zahlungsdienstleister abgewickelt. {{company.legal_name}} speichert keine Zugangs- oder Zahlungskontodaten."),
                 "billing_help": sec("Abrechnungs- und Erstattungsfragen",
                                     "Die Belastung erfolgt bei Bestellabschluss; genehmigte Rückerstattungen erfolgen auf das ursprüngliche Zahlungsmittel. Bei Abrechnungsfragen schreiben Sie an {{company.support_email}} oder rufen Sie {{company.phone}} an."),
             }),
@@ -1762,7 +1771,9 @@ def auto_draft(store, country, *, market_path="", assortment="", category="", vo
                 "checkout": sec("Waluta i przejrzystość podsumowania",
                                 "Przed autoryzacją płatności w koszyku widoczna jest pełna kwota zamówienia obejmująca produkt, dostawę oraz należne podatki."),
                 "security": sec("Bezpieczeństwo transakcji",
-                                "Wszystkie płatności są szyfrowane (HTTPS/TLS) i przetwarzane przez operatorów zgodnych ze standardem PCI-DSS. Sklep nie przechowuje pełnych danych kart."),
+                                "Wszystkie płatności są szyfrowane (HTTPS/TLS) i przetwarzane przez operatorów zgodnych ze standardem PCI-DSS. Sklep nie przechowuje pełnych danych kart."
+                                if accepts_cards else
+                                "Wszystkie płatności są szyfrowane (HTTPS/TLS) i przetwarzane bezpośrednio przez autoryzowanych operatorów płatności. Sklep nie przechowuje danych logowania ani poufnych danych konta płatniczego."),
                 "billing_help": sec("Pytania dotyczące rozliczeń",
                                     "W sprawach płatności i zwrotów napisz na {{company.support_email}} lub zadzwoń pod numer {{company.phone}}."),
             }),
@@ -1912,7 +1923,9 @@ def auto_draft(store, country, *, market_path="", assortment="", category="", vo
                 "checkout": sec("Moneda y transparencia del total",
                                 "El importe total final, incluidos envío e impuestos aplicables, se muestra íntegramente antes de autorizar el pago."),
                 "security": sec("Seguridad y cifrado",
-                                "Todas las transacciones utilizan cifrado HTTPS/TLS y pasarelas conformes con PCI-DSS. {{company.legal_name}} nunca almacena los datos completos de su tarjeta."),
+                                "Todas las transacciones utilizan cifrado HTTPS/TLS y pasarelas conformes con PCI-DSS. {{company.legal_name}} nunca almacena los datos completos de su tarjeta."
+                                if accepts_cards else
+                                "Todas las transacciones utilizan cifrado HTTPS/TLS y se procesan directamente a través de proveedores de pago autorizados. {{company.legal_name}} nunca almacena sus credenciales ni datos confidenciales de pago."),
                 "billing_help": sec("Facturación y reembolsos",
                                     "Para dudas de facturación o reembolsos, contacte con {{company.support_email}} o llame al {{company.phone}}."),
             }),
@@ -2064,7 +2077,9 @@ def auto_draft(store, country, *, market_path="", assortment="", category="", vo
                 "checkout": sec("Valuta e trasparenza del totale",
                                 "Il riepilogo del checkout mostra chiaramente il totale finale, comprese eventuali spese di spedizione e imposte, prima dell'autorizzazione."),
                 "security": sec("Sicurezza delle transazioni",
-                                "Tutti i pagamenti utilizzano crittografia HTTPS/TLS e provider conformi PCI-DSS. {{company.legal_name}} non conserva mai i dati completi delle carte."),
+                                "Tutti i pagamenti utilizzano crittografia HTTPS/TLS e provider conformi PCI-DSS. {{company.legal_name}} non conserva mai i dati completi delle carte."
+                                if accepts_cards else
+                                "Tutti i pagamenti utilizzano crittografia HTTPS/TLS e sono gestiti direttamente da provider di pagamento autorizzati. {{company.legal_name}} non conserva mai credenziali né dati sensibili di pagamento."),
                 "billing_help": sec("Domande su fatturazione e rimborsi",
                                     "Per assistenza su pagamenti o rimborsi scrivi a {{company.support_email}} o chiama {{company.phone}}."),
             }),
@@ -2216,7 +2231,9 @@ def auto_draft(store, country, *, market_path="", assortment="", category="", vo
                 "checkout": sec("Valuta en volledig overzicht",
                                 "Het totale eindbedrag inclusief eventuele verzendkosten en belastingen wordt vóór autorisatie duidelijk weergegeven."),
                 "security": sec("Beveiliging en versleuteling",
-                                "Alle betalingen verlopen via HTTPS/TLS en PCI-DSS-gecertificeerde betaalproviders. {{company.legal_name}} slaat geen volledige kaartgegevens op."),
+                                "Alle betalingen verlopen via HTTPS/TLS en PCI-DSS-gecertificeerde betaalproviders. {{company.legal_name}} slaat geen volledige kaartgegevens op."
+                                if accepts_cards else
+                                "Alle betalingen verlopen via HTTPS/TLS rechtstreeks via geautoriseerde betaalproviders. {{company.legal_name}} slaat nooit inloggegevens of gevoelige betaalgegevens op."),
                 "billing_help": sec("Vragen over betalingen of terugbetalingen",
                                     "Neem bij vragen over een betaling of terugbetaling contact op via {{company.support_email}} of {{company.phone}}."),
             }),
@@ -2374,9 +2391,13 @@ def auto_draft(store, country, *, market_path="", assortment="", category="", vo
                 "checkout": sec("Currency, Totals & Charge Timing",
                                 "All prices and checkout totals on {{brand.display_name}} are billed in {{market.currency}}. Your complete order total—including item prices, shipping fees ({{market.shipping.fee}}), and any applicable taxes—is shown transparently in checkout before payment is authorized. Payment is captured when your order is submitted."),
                 "security": sec("Payment Security & Encryption",
-                                "All checkout pages use HTTPS/TLS encryption, and card transactions are processed directly by PCI-DSS compliant payment providers. {{company.legal_name}} never stores your full payment card number or security code."),
+                                "All checkout pages use HTTPS/TLS encryption, and card transactions are processed directly by PCI-DSS compliant payment providers. {{company.legal_name}} never stores your full payment card number or security code."
+                                if accepts_cards else
+                                "All checkout pages use HTTPS/TLS encryption, and every transaction is processed directly by our authorized payment provider. {{company.legal_name}} never accesses or stores your payment account credentials or sensitive financial details."),
                 "billing_help": sec("Refunds, Billing Questions & Store Contact",
-                                    "Approved refunds are processed within {{market.returns.refund_timeline}} and credited back to {{market.returns.refund_method}} with no hidden fees, in accordance with our Return & Refund Policy. For any billing question, contact {{company.legal_name}} at {{company.support_email}} or {{company.phone}} (never send full card numbers by email)."),
+                                    "Approved refunds are processed within {{market.returns.refund_timeline}} and credited back to {{market.returns.refund_method}} with no hidden fees, in accordance with our Return & Refund Policy. For any billing question, contact {{company.legal_name}} at {{company.support_email}} or {{company.phone}} (never send full card numbers by email)."
+                                    if accepts_cards else
+                                    "Approved refunds are processed within {{market.returns.refund_timeline}} and credited back to {{market.returns.refund_method}} with no hidden fees, in accordance with our Return & Refund Policy. For any billing question, contact {{company.legal_name}} at {{company.support_email}} or {{company.phone}} (never send payment passwords or account credentials by email)."),
             }),
             "faq": dict(title="Frequently Asked Questions", handle="faq", nav=["header", "footer"], sections={
                 "delivery": sec("How long does shipping take and how much does it cost?",

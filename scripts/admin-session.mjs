@@ -16,10 +16,11 @@
  *      商品/页面/政策/博文写入直接通过 CDP 复用同一会话，告别频繁冷启杀进程触发 Shopify 风控！
  * 5. 安全底线：绝不向磁盘、标准输出或报告打印 Cookies、密码、令牌或 KYC 信息。
  */
-import { existsSync } from 'node:fs';
+import { existsSync, readdirSync } from 'node:fs';
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { spawn, spawnSync } from 'node:child_process';
 import net from 'node:net';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
@@ -85,8 +86,9 @@ export function isShopifyChallengeUrl(rawUrl) {
     const pathname = parsed.pathname.toLowerCase();
     const full = `${host}${pathname}${parsed.search}`.toLowerCase();
     if (host.includes('accounts.shopify.com')) return true;
-    if (pathname.includes('/challenge') || pathname.includes('/checkpoint') || pathname.includes('/verify')) return true;
+    if (pathname.includes('/challenge') || pathname.includes('/checkpoint')) return true;
     if (pathname.includes('/login') || pathname.includes('/lookup') || pathname.includes('/auth/')) return true;
+    if (pathname.includes('/verify') && !pathname.includes('/settings/')) return true;
     if (full.includes('captcha') || full.includes('hcaptcha') || full.includes('turnstile')) return true;
     return false;
   } catch {
@@ -179,6 +181,28 @@ async function writeSessionMeta(shop, patch, privateRoot = PRIVATE_ROOT) {
   return next;
 }
 
+function findNpxPlaywrightEntry() {
+  const roots = [
+    path.join(os.homedir(), '.npm', '_npx'),
+    path.join(os.homedir(), 'AppData', 'Local', 'npm-cache', '_npx'),
+  ];
+  if (process.env.LOCALAPPDATA) {
+    roots.push(path.join(process.env.LOCALAPPDATA, 'npm-cache', '_npx'));
+  }
+  for (const npxRoot of roots) {
+    if (!existsSync(npxRoot)) continue;
+    try {
+      for (const entry of readdirSync(npxRoot).sort()) {
+        for (const pkg of ['playwright', 'playwright-core']) {
+          const candidate = path.join(npxRoot, entry, 'node_modules', pkg, 'index.mjs');
+          if (existsSync(candidate)) return candidate;
+        }
+      }
+    } catch { /* ignore unreadable cache */ }
+  }
+  return '';
+}
+
 async function resolvePlaywright() {
   const explicit = (process.env.FACTORY_PLAYWRIGHT || '').trim();
   if (explicit) {
@@ -191,6 +215,10 @@ async function resolvePlaywright() {
   const localCore = path.join(ROOT, 'node_modules', 'playwright-core', 'index.mjs');
   if (existsSync(localCore)) {
     return import(pathToFileURL(localCore).href);
+  }
+  const npxEntry = findNpxPlaywrightEntry();
+  if (npxEntry) {
+    return import(pathToFileURL(npxEntry).href);
   }
   return import('playwright');
 }
@@ -205,13 +233,14 @@ async function detectPageChallenge(page) {
       const hasCaptcha = Boolean(
         document.querySelector('iframe[src*="hcaptcha"], iframe[src*="turnstile"], iframe[src*="recaptcha"], #captcha, [data-hcaptcha-widget-id]')
       );
-      const hasVerifyPrompt = /verify you are human|are you human|enter the authentication code|two-step authentication|security check|confirm it'?s you|输入验证码|安全验证|身份验证/.test(`${title}\n${text}`);
+      const hasVerifyPrompt = /verify you are human|are you human|enter the authentication code|confirm it'?s you|输入验证码|安全验证|身份验证/.test(`${title}\n${text}`);
+      const hasSoftAuthPrompt = /two-step authentication|security check/.test(`${title}\n${text}`);
       const hasAdminShell = Boolean(
         document.querySelector('[class*="Polaris"], #AppFrameMain, nav[aria-label], [data-polaris-top-bar], main')
       );
-      return { hasCaptcha, hasVerifyPrompt, hasAdminShell };
+      return { hasCaptcha, hasVerifyPrompt, hasSoftAuthPrompt, hasAdminShell };
     });
-    if (signal.hasCaptcha || signal.hasVerifyPrompt) {
+    if (signal.hasCaptcha || signal.hasVerifyPrompt || (signal.hasSoftAuthPrompt && !signal.hasAdminShell)) {
       return { challenged: true, reason: signal.hasCaptcha ? 'captcha' : 'verification_prompt' };
     }
     return { challenged: false, hasAdminShell: signal.hasAdminShell };
@@ -442,6 +471,12 @@ export async function startAdminDaemon(shop, { privateRoot = PRIVATE_ROOT } = {}
     '--remote-debugging-address=127.0.0.1',
     `--remote-debugging-port=${port}`,
     '--disable-blink-features=AutomationControlled',
+    // CRITICAL on macOS: Playwright launches interactive Chrome with --password-store=basic & --use-mock-keychain.
+    // The warm daemon MUST use identical flags or Chrome tries macOS "Chrome Safe Storage" Keychain,
+    // fails to decrypt 100% of saved login cookies, and logs the user straight out!
+    '--password-store=basic',
+    '--use-mock-keychain',
+    '--disable-sync',
     '--no-first-run',
     '--no-default-browser-check',
     '--window-size=1440,960',
@@ -450,6 +485,7 @@ export async function startAdminDaemon(shop, { privateRoot = PRIVATE_ROOT } = {}
   const child = spawn(sysBrowser.executablePath, args, {
     detached: true,
     stdio: 'ignore',
+    windowsHide: true,
   });
   child.unref();
 
@@ -583,6 +619,12 @@ export async function interactiveLoginOnce(shop, { timeoutSeconds = 300, private
     let wrongStoreAlerted = '';
     while (Date.now() < deadline) {
       const url = page.url();
+      // Re-apply shop title badge after OAuth redirects to accounts.shopify.com overwrite document.title
+      await page.evaluate((shopName) => {
+        if (document.title && !document.title.includes(shopName)) {
+          document.title = `【请登录店铺：${shopName}】${document.title}`;
+        }
+      }, cleanShop).catch(() => null);
       const wrong = detectWrongStoreInAdminUrl(url, cleanShop);
       if (wrong.wrongStore) {
         wrongStoreAlerted = `${wrong.actualHandle}.myshopify.com`;
@@ -643,8 +685,13 @@ export async function interactiveLoginOnce(shop, { timeoutSeconds = 300, private
  */
 export async function ensureAdminSession(shop, { timeoutSeconds = 300, privateRoot = PRIVATE_ROOT } = {}) {
   const cleanShop = normalizeShop(shop);
+  const profileDir = profileDirForShop(cleanShop, privateRoot);
   const status = await checkAdminSessionStatus(cleanShop, { privateRoot });
   if (status.logged_in && !status.challenge_detected) {
+    // Wait for cold headless Chrome (if used) to release SingletonLock before booting warm daemon
+    if (!status.via_daemon) {
+      await waitForProfileUnlock(profileDir, 3000);
+    }
     // Ensure warm daemon is running so subsequent operations stay in one session
     const daemon = await startAdminDaemon(cleanShop, { privateRoot }).catch(() => ({ running: false, cdp_url: '' }));
     return {
@@ -762,8 +809,9 @@ export async function batchUploadFilesHeadless(shop, targetUrl, files, { selecto
           await input.setInputFiles(resolvedFiles);
         } else {
           // 兼容 Shopify Content -> Files 或新版 Polaris 懒加载上传按钮：拦截 filechooser，同样绝不弹系统窗
+          // 注意：严禁宽泛匹配 button:has-text("Add")，以免在商品页误点 "Add variant" / "Add option"
           const trigger = page.locator(
-            'button:has-text("Upload files"), button:has-text("Upload new"), button:has-text("Add"), button:has-text("上传文件"), [data-testid*="upload"]'
+            'button:has-text("Upload files"), button:has-text("Upload new"), button:has-text("Add files"), button:has-text("Add media"), button:has-text("Upload"), button:has-text("上传文件"), [data-testid*="upload"]'
           ).first();
           const [chooser] = await Promise.all([
             page.waitForEvent('filechooser', { timeout: 12000 }),

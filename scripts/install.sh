@@ -5,10 +5,38 @@ set -euo pipefail
 PROJECT_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$PROJECT_ROOT"
 
-# 自动补齐 Apple Silicon Homebrew 与常见 Node 版本管理器路径
-export PATH="/opt/homebrew/bin:/opt/homebrew/sbin:/usr/local/bin:$HOME/.volta/bin:$HOME/.fnm/current/bin:$HOME/.npm-global/bin:$PATH"
+NO_UPDATE=0
+for arg in "$@"; do
+  if [ "$arg" = "--no-update" ]; then
+    NO_UPDATE=1
+  fi
+done
 
-echo "=== ShopifyAI建站助手 — Mac mini M4 (macOS) 一键环境检查与安装 ==="
+# 若当前目录是 Git 克隆且工作区干净，自动拉取最新 origin/main（绝不触碰 .gitignore 内的 stores-private）
+if [ "$NO_UPDATE" -eq 0 ] && [ -d "$PROJECT_ROOT/.git" ] && command -v git >/dev/null 2>&1; then
+  if git diff --quiet 2>/dev/null && git diff --cached --quiet 2>/dev/null; then
+    echo "[0/5] 正在同步 GitHub 最新版本（不触碰 stores-private 店铺数据）..."
+    if GIT_TERMINAL_PROMPT=0 git pull --ff-only origin main >/dev/null 2>&1; then
+      echo "[0/5] 已同步至最新代码。"
+    else
+      echo "[0/5] 跳过在线同步（离线、未认证或当前分支未跟踪 origin/main），继续使用本地版本。"
+    fi
+  fi
+fi
+
+CURRENT_VERSION="$(cat "$PROJECT_ROOT/VERSION" 2>/dev/null | tr -d '[:space:]' || echo unknown)"
+
+# 自动补齐 Apple Silicon Homebrew 与常见 Node 版本管理器路径（含 nvm）
+NVM_BIN=""
+if [ -d "$HOME/.nvm/versions/node" ]; then
+  LATEST_NVM="$(ls -1 "$HOME/.nvm/versions/node" 2>/dev/null | sort -V | tail -n 1 || true)"
+  if [ -n "$LATEST_NVM" ] && [ -d "$HOME/.nvm/versions/node/$LATEST_NVM/bin" ]; then
+    NVM_BIN="$HOME/.nvm/versions/node/$LATEST_NVM/bin:"
+  fi
+fi
+export PATH="/opt/homebrew/bin:/opt/homebrew/sbin:/usr/local/bin:$HOME/.volta/bin:$HOME/.fnm/current/bin:$HOME/.npm-global/bin:${NVM_BIN}$PATH"
+
+echo "=== ShopifyAI建站助手 v${CURRENT_VERSION} — Mac mini M4 (macOS) 一键环境检查与安装 ==="
 echo "项目目录: $PROJECT_ROOT"
 echo "系统架构: $(uname -s) $(uname -m)"
 
