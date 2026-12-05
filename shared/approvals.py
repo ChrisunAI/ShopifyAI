@@ -12,6 +12,12 @@ def file_hash(store, ref):
     return sha256(store.file(store.evidence(ref)).read_bytes()).hexdigest()
 
 
+def matches_generated_text(store, ref, expected):
+    content = store.file(store.evidence(ref)).read_bytes()
+    return (sha256(content).hexdigest() == expected
+            or (b"\r\n" in content and sha256(content.replace(b"\r\n", b"\n")).hexdigest() == expected))
+
+
 def read_record(store, name):
     record = store.read(store.evidence(name))
     if not isinstance(record, dict) or record.get("shop_domain") != store.shop:
@@ -74,14 +80,14 @@ def design_record(store, target):
     text_fields(brief, ("audience", "category", "art_direction", "navigation", "product_focus", "mobile"))
     design.brand_styles(blueprint.get("visual_system"), strict_canvas=(blueprint.get("storefront") is True))
     if (selected.get("blueprint_sha256") != manifest.get("blueprint_sha256")
-            or manifest.get("blueprint_sha256") != file_hash(store, "design/blueprint.json")):
+            or not matches_generated_text(store, "design/blueprint.json", manifest.get("blueprint_sha256"))):
         raise ValueError("草稿与选中的设计蓝图版本不符")
     files = manifest.get("file_hashes", {})
     required = {"templates/index.json", "templates/product.json", "assets/sf-brand.css", "layout/theme.liquid",
                 "templates/collection.json", "templates/search.json"}
     if (not required <= set(files)
             or set(files) != set(manifest.get("files", []))
-            or any(file_hash(store, f"dawn-patch/{path}") != digest for path, digest in files.items())):
+            or any(not matches_generated_text(store, f"dawn-patch/{path}", digest) for path, digest in files.items())):
         raise ValueError("草稿补丁已变更，请按当前设计重新生成并预览")
     if blueprint.get("storefront") is not True or not {
             "sections/footer-group.json", "sections/sf-footer-contact.liquid"} <= set(files):
