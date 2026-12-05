@@ -45,7 +45,8 @@ def parser():
         "approve": ["shop", "gate", "actor", "evidence", "revision", "target"],
         "phase": ["shop", "phase", "status", "actor", "input"],
         "research": ["shop", "input"], "source-report": ["shop", "input"], "domain": ["hostname"],
-        "propose-shipping": ["origin", "market", "currency"],
+        "research-public": ["input"], "source-report-public": ["input"],
+        "propose-shipping": ["origin", "market", "currency"], "setup-plan": ["shop", "input"],
         "category-profile": ["category"],
         "product-attrs": ["category"],
         "listing-review": ["shop", "input"], "product-complete": ["shop", "input"],
@@ -60,7 +61,8 @@ def parser():
         "verify-variants": ["product_url", "out_dir"],
         "theme-list": ["shop"], "theme-ensure-dawn": ["shop"],
         "theme-pull-live": ["shop", "out_dir"], "theme-push-live": ["shop", "theme_dir"],
-        "design-proposals": ["shop", "input"], "reference": ["shop", "input", "mode"],
+        "brand-proposals": ["shop", "input"], "brand-choice": ["shop", "input"],
+        "design-proposals": ["shop", "input"], "design-choice": ["shop", "input"], "reference": ["shop", "input", "mode"],
         "dawn": ["shop", "base", "input"], "pages": ["shop", "country", "input"],
         "pages-draft": ["shop", "country"],
         "blog-check": ["shop", "input"],
@@ -75,6 +77,8 @@ def parser():
         cmd = sub.add_parser(job)
         for key in fields:
             cmd.add_argument(key, type=int if key == "revision" else str)
+        if job == "doctor":
+            cmd.add_argument("--require-ready", action="store_true")
         if job == "init":
             cmd.add_argument("--shop-use", choices=["new_store", "existing", "trial"])
         if job == "pages-draft":
@@ -118,8 +122,11 @@ def parser():
             cmd.add_argument("--auto-login", action="store_true")
         if job == "verify-variants":
             cmd.add_argument("--password", default="")
+            cmd.add_argument("--variant-ids", default="")
         if job == "theme-ensure-dawn":
             cmd.add_argument("--dawn-dir", default="")
+        if job in {"theme-ensure-dawn", "theme-push-live"}:
+            cmd.add_argument("--binding-id")
         if job in {"theme-pull-live", "theme-push-live"}:
             cmd.add_argument("--theme", default="")
         if job == "theme-push-live":
@@ -173,7 +180,9 @@ def _tool_version(binary, args=("--version",), timeout=10):
 
 
 def capabilities():
-    shopify = _tool_version("shopify", ("version",))
+    local_cli = ROOT / "node_modules/@shopify/cli/bin/run.js"
+    shopify = (_tool_version("node", (str(local_cli), "version")) if local_cli.is_file()
+               else _tool_version("shopify", ("version",)))
     node = _tool_version("node", ("-v",))
     pw_entry = audit.find_playwright_entry()
     chrome_channel = audit.detect_system_browser_channel()
@@ -207,12 +216,13 @@ def doctor():
     warnings = []
     if sys.version_info < (3, 10):
         issues.append(f"Python 版本过低（当前 {caps['python']}），需 3.10+")
-    if not caps["node"]:
-        issues.append("未检测到 Node.js，请由管理员运行 bash scripts/install.sh（macOS）补齐环境")
+    node = re.match(r"^v?(\d+)\.(\d+)", caps.get("node_version", ""))
+    if not caps["node"] or node is None or tuple(map(int, node.groups())) < (22, 12):
+        issues.append("需要 Node.js 22.12 或更新版本，请由管理员补齐本机环境")
     if not caps["playwright"]["ready"]:
         issues.append("未检测到 Playwright 或本机 Chrome，请运行 bash scripts/install.sh 补齐项目内 Playwright")
-    if not caps["shopify_cli"]["found"]:
-        issues.append("未检测到 Shopify CLI，请运行 bash scripts/install.sh 或 npm install -g @shopify/cli")
+    if not caps["shopify_cli"]["verified"] or not re.match(r"^4\.\d+\.\d+\b", caps["shopify_cli"]["version"]):
+        issues.append("Shopify CLI 4 未正常运行，请由管理员修复安装环境")
     if missing_skills:
         issues.append("工程 Skill 目录不完整，缺少：" + ", ".join(missing_skills))
     if caps["playwright"]["ready"] and not local_playwright_ready:
@@ -274,6 +284,10 @@ def run(args):
         return rules.domain_probe(args.hostname)
     if args.job == "propose-shipping":
         return rules.shipping_proposal(args.origin, args.market, args.currency)
+    if args.job in {"research-public", "source-report-public"}:
+        report_input = read_json(args.input)
+        return (rules.research_queries(**report_input) if args.job == "research-public"
+                else rules.source_report(**report_input))
     if args.job == "category-profile":
         return design.category_profile(args.category)
     if args.job == "product-attrs":
@@ -293,6 +307,8 @@ def run(args):
         cmd = [node_bin, str(ROOT / "scripts/browser.mjs"), "verify-variants", args.product_url, args.out_dir]
         if args.password:
             cmd.extend(["--password", args.password])
+        if args.variant_ids:
+            cmd.extend(["--variant-ids", args.variant_ids])
         proc = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", env=env)
         if proc.returncode != 0:
             raise ValueError((proc.stderr or proc.stdout or "商品变体无头核验失败").strip())
@@ -314,7 +330,7 @@ def run(args):
         state.approve(store, args.gate, args.actor, args.evidence, args.revision, args.target, args.purpose)
         return {"approval": args.gate}
     if args.job == "gmc":
-        return str(delivery.export(store))
+        return str(delivery.export(store, read_public_policies=audit.public_policy_readbacks))
     if args.job == "media-inspect":
         return goods.inspect_media(store, args.file)
     if args.job == "catalog-check":
@@ -378,6 +394,18 @@ def run(args):
             raise ValueError((proc.stderr or proc.stdout or "后台静默会话调用失败").strip())
         return json.loads(proc.stdout)
     if args.job in {"theme-list", "theme-ensure-dawn", "theme-pull-live", "theme-push-live"}:
+        if args.job in {"theme-ensure-dawn", "theme-push-live"}:
+            if not store.file("run-state.json").is_file():
+                raise ValueError("请先建立新店任务并核对当前 Shopify 店铺")
+            run_state = store.read("run-state.json")
+            if (run_state["mode"], run_state.get("shop_use"), run_state["menu"]) != ("live", "new_store", "1"):
+                raise ValueError("在线 Dawn 安装与直推仅适用于新店任务。现有店铺进入授权整改流程。")
+            if run_state["paused"]:
+                raise ValueError("当前建站任务已暂停，请先恢复任务")
+            state.check_admin(store, run_state, args.binding_id)
+            if args.job == "theme-push-live" and store.file("design/blueprint.json").is_file():
+                from shared.approvals import chosen_design
+                chosen_design(store, store.read("store-facts.json"), store.read("design/blueprint.json"))
         theme_script = ROOT / "scripts/theme-cli.mjs"
         env = audit.augmented_path_env()
         node_bin = audit.which_tool("node", env) or "node"
@@ -440,6 +468,14 @@ def run(args):
         return state.bind(store, data)
     if args.job == "sync":
         return state.sync_snapshot(store, data, data.get("binding_id"))
+    if args.job == "setup-plan":
+        return actions.setup_plan(store, data, data.get("binding_id"))
+    if args.job == "brand-proposals":
+        return design.propose_brand_assets(store, data)
+    if args.job == "brand-choice":
+        return design.choose_brand_assets(store, data)
+    if args.job == "design-choice":
+        return design.choose_design(store, data)
     if args.job == "update-facts":
         updated = facts.update(store, data, args.revision)
         risk_warnings = facts.audit_fact_risks(updated)
@@ -487,8 +523,11 @@ def run(args):
 
 if __name__ == "__main__":
     try:
-        output = run(parser().parse_args())
+        args = parser().parse_args()
+        output = run(args)
         print(output if isinstance(output, str) else dump(output), end="\n" if isinstance(output, str) else "")
+        if args.job == "doctor" and args.require_ready and not output["ready"]:
+            sys.exit(1)
     except (ValueError, KeyError, TypeError, OSError, json.JSONDecodeError) as error:
         print(f"待处理：{error}", file=sys.stderr)
         sys.exit(1)

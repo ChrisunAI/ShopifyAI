@@ -177,13 +177,13 @@ class V2RefactorTest(unittest.TestCase):
         # Simulate stale old run that had publish=running without sample/design/qa completed
         state.phase(self.store, "publish", "running", "Codex", next_action="stale publish")
         pm = state.progress_map(self.store)
-        self.assertEqual(pm["next_required_phase"], "facts")
+        self.assertEqual(pm["next_required_phase"], "connect")
         self.assertIn("✅ 第 1 步", pm["markdown"])
         self.assertIn("👉 第 2 步", pm["markdown"])
         res = state.reset_workflow(self.store, keep_check=True)
         self.assertTrue(res["kept_check"])
         self.assertEqual(list(self.store.read("run-state.json")["phases"].keys()), ["check"])
-        self.assertEqual(res["progress"]["next_required_phase"], "facts")
+        self.assertEqual(res["progress"]["next_required_phase"], "connect")
 
     def test_default_image_rights_and_multi_variant_gallery_without_deadlock(self):
         """6 color variants (6 main shots) + 4 shared lifestyle/detail shots = 10 images with zero rights_evidence files."""
@@ -365,9 +365,10 @@ class V2RefactorTest(unittest.TestCase):
         # 1) 菜单 1 的纯公开企业/域名核验（check）可在连接 Shopify 后台前完成，无需 binding_id
         run = self.store.read("run-state.json")
         self.store.write("run-state.json", dict(run, mode="live", menu="1", shop_use="new_store"))
+        self.store.write("research-report.json", {"result": "pass"})
         res = state.phase(self.store, "check", "done_verified", "Codex", evidence=[self.proof])
         self.assertEqual(res["status"], "done_verified")
-        # 2) 参考站模式下，有 reference-spec.json + selection.json + B 审批即可点亮第 4 步进度
+        # 2) 参考站模式下，旧 B 审批只有版本号时仍需有效设计证据
         self.store.write("reference-spec.json", {"mode": "reference", "regions": []})
         self.store.write("design/selection.json", {"shop_domain": self.store.shop})
         run = self.store.read("run-state.json")
@@ -375,7 +376,7 @@ class V2RefactorTest(unittest.TestCase):
         run["approvals"]["B"] = {"facts_version": 1}
         self.store.write("run-state.json", run)
         pm = state.progress_map(self.store)
-        self.assertIn("✅ 第 4 步", pm["markdown"])
+        self.assertNotIn("✅ 第 4 步", pm["markdown"])
         # 3) 商品原图文件名带中文时，operation="original" 回退审核不误伤，而新图仍禁止中文文件名
         orig_zh = "media/SKU-01-白色.png"
         bad_zh = "media/新品-白色.png"

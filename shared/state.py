@@ -1,5 +1,7 @@
 from datetime import timedelta
+from hashlib import sha256
 from secrets import token_hex
+from unicodedata import normalize
 
 from .storage import SHOP_DOMAIN, domain, instant, now
 
@@ -71,7 +73,7 @@ def current(data, key, revision):
             "brand.display_name", "company.legal_name", "company.jurisdiction",
             "company.registration_country", "company.registration_id",
             "company.registered_address", "company.public_contact_address",
-            "company.phone", "company.support_email",
+            "company.phone", "company.support_email", "payment.enabled_methods",
         }
         return not any(
             field in policy_common
@@ -229,11 +231,11 @@ MENU_NAMES = {"企业与域名审核": "2", "开始建站": "1", "创建新店":
               "GMC 拒审排查与申诉整改": "6", "虚假陈述": "6", "GMC 被封": "6"}
 NEXT_STEP = {
     "connect": "调用 admin-ensure 固定本机 Chrome 档案完成一次登录并开启常驻后台复用（未登录/遇验证自动弹窗，绝不向员工展示任何终端或 PowerShell 指令）；调用 theme-ensure-dawn 检查在线主题是否为 Dawn，若不是则自动安装并直接发布为在线主题，全程在线操作。",
-    "check": "由工具自动查询目标经营主体状态、同主体建站数量与目标域名 DNS/SSL/历史并输出体检卡汇报（绝不让员工手动开政府网站查询、绝不制造阻塞卡点），汇报完无致命风险直接自动进入第 2 步。",
-    "facts": "读取后台已有信息，仅就缺项确认目标经营主体、客服、发货地/时效/运费与退货规则，员工确认 A。",
-    "setup": "在 Shopify 后台（复用常驻无头 Chrome 会话）写入已确认的基础设置、自动修正/覆盖既有冲突的运费与时效规则并完成 verify 读回、同步内置政策，并盘点员工已上传商品（用 product-attrs 自动补全缺省属性，严禁逐款追问琐碎参数）。",
-    "sample": "先运行 media-plan 锁定配额：每款主色做完整 5–7 张套图（共享场景/细节图挂 variant_id: null），其余视觉变体仅做 1 张同影棚主图（严禁为次要变体做场景套图，纯尺码变体直接复用同色主图）。先交代表商品样板确认 C，通过后静默批量完成全店替换并用无头变体核验 + media-gallery 汇总，严禁每做 1 款停 1 次或在聊天刷屏贴图，完成后直接进入第 4 步。",
-    "design": "基于品类与原创商品图给出 2–3 套差异化视觉方案（含 Logo、配色、首页逐模块说明及双端预览，支持可选参考站），员工选定 B 后用 ImageGen 制作首页各模块素材并通过 theme-cli 直接推送至在线 Dawn 主题（零草稿复制、零手动上传 ZIP）。",
+    "check": "自动查询企业登记、同主体其他网站、域名 DNS、HTTPS 和公开历史。汇报查实、待核实事项后直接进入第 2 步。",
+    "facts": "对照 Shopify 已有地址、电话和邮箱与提交的资料，列出差异、各目标市场的免费标准配送和退货安排，一次确认 A。",
+    "setup": "按 A 写入已确认的联系方式和每个市场唯一的免费标准配送，自动修正/覆盖既有冲突的运费与时效规则，完成刷新读回后进入商品盘点。",
+    "sample": "先交代表商品样板确认 C。多变体商品每个颜色或视觉款式只制作一张主图，同组尺码共用，尺寸写入变体属性。确认后批量处理并逐一核验所有前台组合。",
+    "design": "先展示两套 Logo 与 Favicon，请员工选定一套。围绕已确认的标识制作 2–3 套网站风格及双端预览，由员工选择 B 后完成在线 Dawn 装修。",
     "build": "核验全量商品完成状态、落地全部必备独立页面（About/Contact/Payment/FAQ/政策页）、内置政策同步、3–5 篇高价值博文（/blogs/blog）及 Header/Footer 导航菜单配置。",
     "qa": "直接对在线 Dawn 主题运行全站自动化巡检与 GMC 政策预审（防后台注册主体泄露、无中文图、死链、政策双端一致与购买前流程），自动修复至 P0/P1 清零。",
     "publish": "新建站已全程在在线 Dawn 主题施工，无需再执行多余的草稿发布步骤；老店草稿模式在员工确认 D 后正式发布主题。",
@@ -274,20 +276,68 @@ def sync_snapshot(store, snapshot, binding_id=None):
         return record
 
 
+def review_current(store, run, data, key):
+    from .qa import fresh
+
+    generation = run.get("content_generation", 0)
+    requested = run.get("audit_requested_at") if run["menu"] in {"4", "5"} else None
+    if key == "public" or run["menu"] == "4":
+        filenames = ("qa-public.json",)
+    elif run.get("shop_use") == "new_store":
+        filenames = ("qa-public.json", "qa-draft.json")
+    else:
+        filenames = ("qa-draft.json", "qa-public.json")
+    reviews = []
+    for filename in filenames:
+        if not store.file(filename).is_file():
+            continue
+        report = store.read(filename)
+        if (report.get("facts_version") == data["version"]
+                and fresh(report["completed_at"])
+                and (run["mode"] != "live" or report.get("content_generation") == generation)
+                and (not requested or instant(report["started_at"]) >= instant(requested))):
+            reviews.append(report)
+    if not reviews:
+        return False
+    latest = max(reviews, key=lambda report: instant(report["completed_at"]))
+    return bool(latest["passed"] and (run["mode"] != "live" or latest.get("browser_audit_sha256")))
+
+
+def phase_complete(store, run, data, key):
+    result = run["phases"].get(key, {})
+    if result.get("status") not in DONE or not current(data, key, result.get("facts_version")):
+        return False
+    if key in GATES and not approval_current(run, data, GATES[key], store):
+        return False
+    if key == "check" and run["mode"] == "live" and not store.file("research-report.json").is_file():
+        return False
+    if key in {"qa", "public", "gmc"}:
+        review = "public" if key == "gmc" else key
+        if key == "qa" and run["mode"] == "live" and run["menu"] == "1" and phase_complete(store, run, data, "publish"):
+            return True  # Retain the preflight already used to authorize publication.
+        if not review_current(store, run, data, review):
+            return False
+        if key == "gmc" and run["mode"] == "live":
+            return phase_complete(store, run, data, "public") and delivery_matches_review(store, data)
+        return run["mode"] != "live" or result.get("content_generation") == run.get("content_generation", 0)
+    return True
+
+
+def delivery_matches_review(store, data):
+    name = f"delivery/v{data['version']}/GMC_商家资料.json"
+    card = store.file(f"delivery/v{data['version']}/GMC_一键复制填写卡.html")
+    if not store.file(name).is_file() or not store.file("qa-public.json").is_file() or not card.is_file():
+        return False
+    proof = store.read(name).get("evidence", {})
+    return (bool(proof.get("capture_hash")) and proof["capture_hash"] == store.read("qa-public.json").get("capture_hash")
+            and proof.get("card_sha256") == sha256(card.read_text(encoding="utf-8").encode("utf-8")).hexdigest())
+
+
 def completed_phases(store, run, data, sequence):
     done = []
     for key in sequence:
-        result = run["phases"].get(key, {})
-        if result.get("status") not in DONE or not current(data, key, result["facts_version"]):
+        if not phase_complete(store, run, data, key):
             break
-        if key in {"design", "sample"} and not approval_current(run, data, GATES[key], store):
-            break
-        if run["mode"] == "live" and key in {"qa", "public"}:
-            # Publication changes the generation. Keep its preflight as history
-            # and refresh the public checks when work continues after publishing.
-            published = run["phases"].get("publish", {}).get("status") in DONE and run["menu"] == "1"
-            if (key == "public" or not published) and result.get("content_generation") != run.get("content_generation", 0):
-                break
         done.append(key)
     return done
 
@@ -301,23 +351,34 @@ def prepared_actions(store):
     return actions
 
 
-def handoff(run, active, *, completed=False, pending=(), continue_requested=False):
+def handoff(run, active, *, completed=False, pending=(), continue_requested=False, store=None):
     if pending and not run["paused"]:
         next_action = "先刷新 Shopify 核对待复验写入，再继续本阶段。"
     else:
-        next_action = run["phases"].get(active, {}).get("next_action") or NEXT_STEP.get(active)
+        next_action = next_instruction(run, active, store)
     status = run["phases"].get(active, {}).get("status")
     if run["paused"]:
         return dict(next_phase=None, title=None, owner="员工", instruction="回复「继续」恢复已保存的任务。")
     if active is None and not pending:
         return dict(next_phase=None, title=None, owner=None, instruction="本次流程已完成。")
     owner = "Codex"
-    if not pending and (status in {"needs_input", "needs_approval", "blocked"}
+    if not pending and (status in {"needs_input", "needs_approval"}
                         or run["stepwise"] and completed and not continue_requested):
         owner = "员工"
-        if status not in {"needs_input", "needs_approval", "blocked"}:
+        if status not in {"needs_input", "needs_approval"}:
             next_action = f"回复「继续」开始下一阶段。{next_action}"
     return dict(next_phase=active, title=dict(PHASES).get(active), owner=owner, instruction=next_action)
+
+
+def next_instruction(run, active, store=None):
+    action = run["phases"].get(active, {}).get("next_action")
+    if active == "connect" and (run.get("shop_use") != "new_store" or run["menu"] != "1"):
+        return "复用本店独立 Chrome 登录态，核对并绑定完整 Shopify 店铺域名，读取现有主题与店铺资料。"
+    if active == "design" and not action and store and store.file("design/brand-selection.json").is_file():
+        if store.file("design/employee-selection.json").is_file():
+            return "核对已选标识和网站风格，完成在线 Dawn 装修并检查桌面端与手机端。"
+        return "用已确认的 Logo 和 Favicon 制作 2–3 套不同的网站预览，交员工选择网站风格 B。"
+    return action or NEXT_STEP.get(active)
 
 
 def progress_map(store, run=None, data=None):
@@ -326,30 +387,26 @@ def progress_map(store, run=None, data=None):
     run = run if run is not None else store.read("run-state.json")
     data = data if data is not None else store.read("store-facts.json")
     phases = run.get("phases", {})
-    approvals = run.get("approvals", {})
-    done_set = {
-        k for k, v in phases.items()
-        if v.get("status") in DONE and (v.get("facts_version") is None or current(data, k, v.get("facts_version")))
-    }
+    done_set = {key for key in phases if phase_complete(store, run, data, key)}
 
-    has_media = any((store.path / "goods").glob("media-*.json")) if (store.path / "goods").is_dir() else False
-    has_proposals = store.file("design/proposals.json").is_file() or store.file("reference-spec.json").is_file()
-    has_selection = store.file("design/selection.json").is_file()
-    has_pages = any((store.path / "pages").glob("*.json")) if (store.path / "pages").is_dir() else False
-    qa_passed = (
-        (store.file("qa-draft.json").is_file() and bool(store.read("qa-draft.json").get("passed")))
-        or (store.file("qa-public.json").is_file() and bool(store.read("qa-public.json").get("passed")))
-    )
+    demo = run["mode"] == "demo"
+    has_media = demo or any((store.path / "goods").glob("media-*.json"))
+    has_proposals = demo or store.file("design/proposals.json").is_file() or store.file("reference-spec.json").is_file()
+    has_selection = demo or store.file("design/selection.json").is_file()
+    has_pages = demo or any((store.path / "pages").glob("*.json"))
     direct_live_done = run.get("shop_use") == "new_store" and {"public", "gmc"} <= done_set
 
     steps = [
-        ("1", "企业与域名自动核验", "check" in done_set and store.file("research-report.json").is_file(), "check"),
-        ("2", "经营资料确认、在线 Dawn 启用与后台基础设置", {"facts", "setup"} <= done_set and "A" in approvals, "facts"),
-        ("3", "商品 ImageGen 原创套图与亚马逊标准详情", "sample" in done_set and "C" in approvals and has_media, "sample"),
-        ("4", "网站 2–3 套视觉方案选型与在线 Dawn 装修", "design" in done_set and "B" in approvals and has_proposals and has_selection, "design"),
+        ("1", "企业与域名自动核验", "check" in done_set and (demo or store.file("research-report.json").is_file()), "check"),
+        ("2", "经营资料确认、在线 Dawn 启用与后台基础设置", {"connect", "facts", "setup"} <= done_set,
+         next((key for key in ("connect", "facts", "setup") if key not in done_set), "setup")),
+        ("3", "商品 ImageGen 原创套图与亚马逊标准详情", "sample" in done_set and has_media, "sample"),
+        ("4", "品牌标识选型、网站风格选择与在线 Dawn 装修", "design" in done_set and has_proposals and has_selection, "design"),
         ("5", "必备政策/独立页面、3–5 篇高价值博文与顶部/页脚导航配置", "build" in done_set and has_pages, "build"),
-        ("6", "GMC 全站自动预审与修复", "qa" in done_set and qa_passed, "qa"),
-        ("7", "公开复查与 GMC 注册资料交付", direct_live_done or {"publish", "public", "gmc"} <= done_set, "public" if run.get("shop_use") == "new_store" else "publish"),
+        ("6", "GMC 全站自动预审与修复", "qa" in done_set, "qa"),
+        ("7", "公开复查与 GMC 注册资料交付", direct_live_done or {"publish", "public", "gmc"} <= done_set,
+         next((key for key in _menu_sequence(dict(run, menu="1")) if key in {"publish", "public", "gmc"}
+               and key not in done_set), "gmc")),
     ]
     lines = []
     first_open = None
@@ -361,7 +418,8 @@ def progress_map(store, run=None, data=None):
                 preserved_later.append(int(num))
                 lines.append(f"✅ 第 {num} 步：{label}（已完成，已保留无需重做）")
             else:
-                lines.append(f"✅ 第 {num} 步：{label}（已完成）")
+                details = "已交付填写卡，部分字段待核对" if num == "7" and phases.get("gmc", {}).get("status") == "done_with_warning" else "已完成"
+                lines.append(f"✅ 第 {num} 步：{label}（{details}）")
         elif first_open is None:
             first_open = phase_key
             lines.append(f"👉 第 {num} 步：{label}（当前待完成）")
@@ -396,20 +454,29 @@ def reset_workflow(store, keep_check=True):
 
 def _menu_sequence(run):
     seq = list(MENUS[run["menu"]])
-    # New stores using live Dawn skip the redundant draft-theme "publish" phase (only 3 gates A / C / B)
+    # New stores using live Dawn skip the redundant draft-theme "publish" phase.
     if run["menu"] == "1" and run.get("shop_use") == "new_store":
-        seq = [key for key in seq if key != "publish"]
+        seq = ["check", *(key for key in seq if key not in {"check", "publish"})]
     return seq
 
 
 def route(store, menu=None, command=None, binding_id=None):
+    menu = normalize("NFKC", menu).strip() if menu else None
+    command = normalize("NFKC", command).strip() if command else None
+    command = "继续" if command == "1" else command
     menu = MENU_CHOICES.get(menu, MENU_NAMES.get(menu, menu))
     with store.locked():
         run = store.read("run-state.json")
+        data = store.read("store-facts.json")
         if menu and menu not in MENUS:
             raise ValueError("回复 1–5 选择任务")
         starting = menu in {"1", "3", "4", "5", "6"} or command == "继续"
-        if run["mode"] == "live" and (binding_id is not None or starting or command not in {None, "查看进度"}):
+        requested_menu = run["menu"] if menu in {None, "3"} else menu
+        public_start = (binding_id is None and command in {None, "继续", "暂停", "返回", "查看进度", "逐步确认", "自动继续"}
+                        and (requested_menu == "2" or
+                             requested_menu == "1" and run.get("shop_use") == "new_store"
+                             and not phase_complete(store, run, data, "check")))
+        if run["mode"] == "live" and not public_start and (binding_id is not None or starting or command not in {None, "查看进度"}):
             binding = require_binding(store, run, binding_id)
             if starting:
                 if not binding.get("route_pending"):
@@ -427,7 +494,6 @@ def route(store, menu=None, command=None, binding_id=None):
             run["paused"] = command == "暂停"
         if command in {"逐步确认", "自动继续"}:
             run["stepwise"] = command == "逐步确认"
-        data = store.read("store-facts.json")
         version = data["version"]
         sequence = _menu_sequence(run)
         done = completed_phases(store, run, data, sequence)
@@ -435,13 +501,13 @@ def route(store, menu=None, command=None, binding_id=None):
         active = (done[-1] if done else next(iter(sequence), None)) if command == "返回" else next(iter(candidates), None)
         store.write("run-state.json", run)
         pending = prepared_actions(store)
+        transition = handoff(run, active, completed=bool(done) and active != done[-1],
+                             pending=pending, continue_requested=command == "继续", store=store)
         return dict(shop=store.shop, mode=run["mode"], paused=run["paused"], stepwise=run["stepwise"],
                     menu=PUBLIC_MENU.get(run["menu"], run["menu"]), next_phase=None if run["paused"] else active,
                     title=dict(PHASES).get(active), phases=run["phases"], facts_version=version,
                     primary_domain=run["primary_domain"],
-                    next_action=run["phases"].get(active, {}).get("next_action") or NEXT_STEP.get(active),
-                    handoff=handoff(run, active, completed=bool(done) and active != done[-1],
-                                    pending=pending, continue_requested=command == "继续"),
+                    next_action=next_instruction(run, active, store), handoff=transition,
                     pending_actions=pending,
                     progress=progress_map(store, run, data),
                     shop_use=run.get("shop_use", "existing"), content_generation=run.get("content_generation", 0))
@@ -515,6 +581,8 @@ def phase(store, key, status, actor, evidence=(), actions=(), issues=(), next_ac
         if status in DONE:
             if not evidence:
                 raise ValueError("完成需要证据")
+            if key == "check" and run["mode"] == "live":
+                store.evidence("research-report.json")
             if key in GATES and not approval_current(run, data, GATES[key], store):
                 raise ValueError("此阶段需要针对当前事实版本的员工确认")
             if run["mode"] == "live" and key == "facts":
@@ -523,15 +591,18 @@ def phase(store, key, status, actor, evidence=(), actions=(), issues=(), next_ac
                 if without_later_fields:
                     raise ValueError("经营事实还缺：" + "、".join(without_later_fields))
             if run["mode"] == "live" and key == "setup":
-                pending_shipping = [
-                    item for item in prepared_actions(store)
-                    if item.get("kind") == "shipping"
-                ]
-                if pending_shipping:
+                pending = {item.get("kind") for item in prepared_actions(store)}
+                if "shipping" in pending:
                     raise ValueError("检测到物流/运费修改任务尚未完成刷新读回（verify），请先确认 Shopify 后台运费已保存并读回后再完成第 2 步")
-            if run["mode"] == "live" and key == "build":
+                if pending & {"settings", "returns"}:
+                    raise ValueError("第 2 步还有基础设置或退货设置未刷新读回")
+                if run.get("shop_use") == "new_store":
+                    from .actions import require_setup_readback
+                    require_setup_readback(store, data)
+            if run["mode"] == "live" and (key == "build" or key == "sample" and run.get("shop_use") == "new_store"):
                 from .goods import require_catalog_complete
                 require_catalog_complete(store)
+            if run["mode"] == "live" and key == "build":
                 from .pages import require_market_policies
                 require_market_policies(store, data)
             if run["mode"] == "live" and key == "publish":
@@ -545,18 +616,13 @@ def phase(store, key, status, actor, evidence=(), actions=(), issues=(), next_ac
             if key == "gmc":
                 for name in ("GMC_一键复制填写卡.html", "GMC_商家资料.json", "GMC_填写指引.md", "GMC_预审报告.md"):
                     store.evidence(f"delivery/v{revision}/{name}")
+                if run["mode"] == "live" and (not phase_complete(store, run, data, "public")
+                                              or not delivery_matches_review(store, data)):
+                    raise ValueError("请按本次公开复查重新生成 GMC 资料")
+                if store.read(f"delivery/v{revision}/GMC_商家资料.json").get("status") == "gmc_fields_pending":
+                    status = "done_with_warning"
             if key in {"public", "qa"}:
-                from .qa import fresh
-                from .storage import instant
-                if key == "public" or run["menu"] == "4":
-                    filename = "qa-public.json"
-                else:
-                    filename = "qa-draft.json" if store.file("qa-draft.json").exists() else "qa-public.json"
-                report = store.read(filename)
-                requested = run.get("audit_requested_at") if run["menu"] in {"4", "5"} else None
-                if (not report["passed"] or report["facts_version"] != revision or not fresh(report["completed_at"])
-                        or run["mode"] == "live" and report.get("content_generation") != run.get("content_generation", 0)
-                        or requested and instant(report["started_at"]) < instant(requested)):
+                if not review_current(store, run, data, key):
                     raise ValueError("需要当前实际复查且无阻断的问题报告")
         prior = run["phases"].get(key, {})
         started = prior.get("started_at") if prior.get("facts_version") == revision else None
@@ -573,4 +639,5 @@ def phase(store, key, status, actor, evidence=(), actions=(), issues=(), next_ac
             done = completed_phases(store, run, data, sequence)
             active = next(iter(sequence[len(done):]), None)
         return dict(run["phases"][key], handoff=handoff(
-            run, active, completed=status in DONE, pending=prepared_actions(store)))
+            run, active, completed=status in DONE, pending=prepared_actions(store), store=store),
+            progress=progress_map(store, run, data))

@@ -21,7 +21,7 @@ def sources():
     for name in ("AGENTS.md", "README.md", "VERSION", ".gitignore"):
         yield ROOT / name
     for folder, extensions in {
-        ".agents/skills": {".md", ".yaml"}, "shared": {".py"}, "scripts": {".py", ".mjs", ".ps1", ".sh"},
+        ".agents/skills": {".md", ".yaml"}, "shared": {".py"}, "scripts": {".py", ".mjs", ".cjs", ".ps1", ".sh"},
         "templates": {".liquid", ".css", ".json"}, "docs": {".md"}, "tests": {".py"},
     }.items():
         for item in sorted((ROOT / folder).rglob("*")):

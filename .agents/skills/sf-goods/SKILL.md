@@ -29,26 +29,27 @@ description: 建站助手内部的 ImageGen 原创商品套图制作、中文源
    - **GMC 纯净无 Logo 铁律**：为了 100% 规避 Google Merchant Center 的 `Promotional overlay on image` 拒审风险，**所有生成的商品图（主图、变体图、场景图、细节图）均不添加任何店铺 Logo、水印、角标或文字**（逐图核验记录 `no_third_party_brand: true` 与 `no_logo_overlay: true`）。
    - **杜绝“国内环境穿帮”**：严禁保留中国式推拉铝合金窗、国产插座、中文包装袋或国内瓷砖背景；用**纯视觉摄影语言**展示核心卖点，把文字参数留给下方的 Tab 和规格表。
 
-## 2. 按品类定制“全店画册级统一”原创商品套图（严格执行「主款 5–7 张 + 次要变体仅 1 张主图」防膨胀标准！）
+前台核验通过 `verify-variants` 传入 Shopify 后台完整变体 ID 清单。检查每个 ID 实际渲染的图片、价格与购买状态，另实点一组多选项以检查联动。将核验 JSON 登记为逐变体证据。
+
+## 2. 按颜色与视觉款式制作商品主图，尺码共用
 
 先调用 `python scripts/factory.py category-profile <category>` 获取该品类的推荐画幅比例和镜头计划，登记完 `goods` 目录后**必须运行 `python scripts/factory.py media-plan SHOP`** 锁定全店精准图片配额，再挑 **2 款代表商品**（单品店选 1 款，多品类各挑 1 款，最多 3 款）做样板，经员工确认 **C** 后静默批量制作其余商品：
 
 - **多变体防时间爆炸硬铁律（代码层硬校验拦截！告别 1 店 6–8 小时！）**：
-  - **主色/主款保留完整 5–7 张高标准套图**：1 张统一影棚立体主图 + **4–6 张共享商品级展示图（`variant_id: null`）**，第 2 张优先放目标国杂志级真实使用大景（用于首页与 Collection 悬停切图），其余覆盖材质/工艺微距特写、功能/佩戴/安装演示、尺寸比例或配件静物平铺；
-  - **其他颜色/款式变体只做 1 张该变体专属棚拍主图**：例如某商品有红色、黄色、蓝色 3 个颜色，红色做完整 5–7 张（1 张红色主图 + 4–6 张共享场景/细节图），**黄色和蓝色只需各生成 1 张同机位、同灯光、同影棚底色的专属主图并绑定对应 `variant_id`**——**严禁为黄色、蓝色再各自单独生成一套场景图/细节图**（因为 Shopify 同一款商品的公共图库天然共享；多于 1 个变体挂载多张图会被代码层直接拦截报错！）；
-  - **颜色 × 尺码/规格多维变体自动去重**：若变体仅在尺码（S/M/L）、尺寸或包装数量上不同而外观一致，**0 新增生图**，直接复用同一视觉颜色的主图绑定到该色全部尺码变体！
+  - **每个颜色或视觉款式只生成一张主图**，保持机位、背景和灯光一致。两色三尺码共制作和上传两张图，可以关联到六个 Shopify 变体。尺码在变体选项和详情里写明，尺寸图、共享场景图均不纳入多变体商品的新图配额。无变体商品按既定图库计划制作。
+  - **颜色 × 尺码自动去重**：工具从 Shopify 读取每个变体实际的选项和值，录入 `variant_options`。按颜色、款式等视觉选项分组，纯尺码直接复用本组主图，并关联到同组全部尺码。无法确认是否改变外观的选项保留独立核对。
 - **严禁在第 3 步逐款反问员工琐碎商品参数**：
-  - 严禁停下来问员工「这款是不是二手？有没有明确尺寸、材质、重量？」——商品尺寸、材质、配件优先从已有原图和后台描述直接提取，缺失的重量、打包尺寸、SKU、Type、Tags 与类目一律调用 `product-attrs` 按行业合理区间自动补齐，绝不打断员工！
+  - 严禁停下来问员工「这款是不是二手？有没有明确尺寸、材质、重量？」——商品尺寸、材质、配件优先从已有原图和后台描述直接提取，分类、标签和内部 SKU 可使用内置规则。重量、材质、打包尺寸及可售数量从现有资料核验。必要缺项随 C 集中处理，继续加工资料齐全的商品。
 - **全店统一画册主图铁律（消除拼凑感、死板抠图与多宫格拼接条）**：
   - **按品类选对画幅**：服装鞋包、珠宝配饰优先 **`4:5` 竖版（`portrait`）**；家居、3C、美妆、厨具、宠物、户外优先 **`1:1` 正方形（`square`，≥ `1200×1200`）**；长宽比严禁超 `2:1`，**严禁生成多宫格或横向/竖向多图拼接条**！
-  - **背景色板与影棚光感 100% 统一**：全店所有商品第 1 张主图及所有变体主图必须共用完全一致的柔和建筑影棚底色与 45° 自然侧光（呼应品牌主辅色），**绝对禁止不同商品或不同颜色各用各的杂乱背景**！
+  - **背景色板与影棚光感统一**：全店商品及变体主图共用中性影棚底色与自然侧光。商品图可在第 3 步完成，网站正式配色由第 4 步确认。
   - **按品类呈现立体高级质感（绝不画死板平面贴片）**：
     - 家纺/窗帘/垫子：呈现优雅立体织物垂坠/褶皱光影或极简建筑微距陈列；
     - 服装/鞋包：呈现自然版型垂感、真实穿搭廓形或质感平铺造型；
     - 3C/硬件：呈现精密 45° 工业设计立体角、金属/磨砂光感与清晰接口；
     - 美妆/护肤：呈现柔光洁净瓶身 + 独立一镜拍膏体/精华微距质地；
     - 厨具/宠物/户外/珠宝：呈现自然光真实材质光泽、比例感与真实使用状态。
-- **逐图 11 项硬质检（`media-review`）**：基础 6 项（`shape`、`color`、`details`、`quantity`、`view`、`crop`）+ 净化与旗舰 5 项（`no_foreign_text`、`no_watermark`、`no_garbled_text`、`target_market_localized`、`consistent_studio_style`）。文件名必须为语义化英文，不合格立刻重绘！*(技术防卡点提示：若某商品仅提供了正面 `front` 原图，基于该原图生成共享场景/细节/尺寸图时，`review_media` 中 `view` 须与源图一致填 `front`、用不同的 `shot_brief` 区分镜头，切勿凭空改填未提供的 `back`/`side` 角度。)*
+- **逐图 11 项硬质检（`media-review`）**：基础 6 项（`shape`、`color`、`details`、`quantity`、`view`、`crop`）+ 净化与旗舰 5 项（`no_foreign_text`、`no_watermark`、`no_garbled_text`、`target_market_localized`、`consistent_studio_style`）。文件名使用语义化英文。成图记录的 `view` 与实际源图角度相符。尺寸信息写入变体属性和规格文案。
 
 ## 3. 双标题高转化文案标准 + 按品类写入规格元字段
 
@@ -76,7 +77,7 @@ description: 建站助手内部的 ImageGen 原创商品套图制作、中文源
        - `Tags`：生成干净、去杂讯、无竞品名的目标语言标签。
      - **Category（Shopify Standard Product Taxonomy）**：核对并选准标准类目（自动辅助 Google Shopping 映射 `google_product_category`）。
      - **Inventory → SKU**：若员工未填或填了 1688/乱码/旧店铺货号，自动生成规范唯一 SKU（如 `DOZ-WND-001-BLK`）并写入全部变体。
-     - **Shipping → Weight（重量）& Packed product size（打包尺寸 L × W × H）**：确认 `Physical product` 开启；若员工未提供尺寸或重量（例如后台默认 `0.0 lb` 或空白），**自动结合商品尺寸与同类产品行业合理区间调研补齐**（美国站 `lb / in`，欧洲/加/澳站 `kg / cm`），确保非零且符合常识。
+     - **Shipping → Weight（重量）& Packed product size（打包尺寸 L × W × H）**：确认 `Physical product` 开启；若员工未提供尺寸或重量（例如后台默认 `0.0 lb` 或空白），**从已验证的规格与包装资料填写**（美国站 `lb / in`，欧洲/加/澳站 `kg / cm`）。在目录的 `verified_attributes` 同步登记证据对应的 `weight`、`weight_unit` 和 `packed_dimensions`，缺失时保留待核验。
      - **Category metafields & Product metafields（含 `factory_details.*`）**：对照 `category-profile` 的 `spec_metafields` 与店铺已定义的 Product metafields（如 `What's Included`、`Light Control`、`Installation`、`Material`、`Dimensions`），把提取与调研核实的规格同步填满，确保前台筛选器与产品页下方 **`Specifications` Tab** 真实饱满！
 
 ## 4. 样品确认 C → 静默全量批量写入、无头变体核验与无缝推进（拒绝逐件卡顿与聊天刷屏！）
@@ -86,6 +87,6 @@ description: 建站助手内部的 ImageGen 原创商品套图制作、中文源
   1. 收到「确认 C」后，**在同一回合内直接连续启动批量处理**（严禁只回一句“收到，即将开始批量生成”就停住！）；
   2. 按 `media-plan` 配额批量生成剩余商品图并全部落盘到 `stores-private/<SHOP>/media/`，**严禁在聊天流中逐张展示全部批量商品大图**；
   3. 上传写入 Shopify 时使用 **`python3 scripts/factory.py admin-upload-files SHOP <后台网址> <文件...>`（底层无头模式 + `setInputFiles` 一次性批量传完单款全部图片，绝不弹系统文件框、绝不抢员工鼠标）**，以 **`replace_media: true`** 正式替换旧供应商图，并移除被替代的旧版白底/冷灰平拍正面图（**严禁新旧两代正面主图混排**）；
-  4. 变体前台核验直接调用 **`python3 scripts/factory.py verify-variants <商品URL> <输出目录>`**（无头自动等待异步变体切换与图片加载，查图片/价格/库存/中文残留并存证，**零抢鼠标**！），随后记录 `product-complete`；
-  5. 全部商品完成后运行 `python scripts/factory.py media-gallery SHOP` 生成本地一页式审核总览 `goods/media-gallery.html` 与 `catalog-check`，仅输出 **1 张简洁商品完成汇总表 + 本地总览页路径**，随后**直接连续自动推进进入第 4 步 [品牌设计](../sf-brand/SKILL.md)** 生成 2–3 套完整视觉方案 B（绝不在第 3 步末尾悬空停住！）。
+  4. 变体前台核验调用 `verify-variants` 时传入后台读取的完整变体 ID 清单（`--variant-ids`）。检查图片、价格、可购状态及译名，随后登记 `product-complete`；
+  5. 全部商品完成后运行 `python scripts/factory.py media-gallery SHOP` 生成本地审核总览 `goods/media-gallery.html`，并用 `catalog-check` 确认完成。展示商品完成汇总与总览页，直接进入第 4 步 [品牌设计](../sf-brand/SKILL.md)，先制作两套 Logo 与 Favicon 供员工选择。
 - 详细字段见 [媒体规范](../../../docs/MEDIA.md)。

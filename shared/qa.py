@@ -6,7 +6,7 @@ import unicodedata
 from datetime import timedelta
 from decimal import Decimal, InvalidOperation
 from zoneinfo import ZoneInfo
-from urllib.parse import urlunsplit
+from urllib.parse import urlsplit, urlunsplit
 from .storage import instant, now, public_url, dump
 
 PLACEHOLDERS = re.compile(r"lorem ipsum|talk about your brand|example product title|"
@@ -213,8 +213,88 @@ def storefront_checks(checks, market, allowed_hosts, variants, expected_market_p
                              <= set(footer.get("opened_links", [])))
 
 
+def browser_review(store, capture, run, markets):
+    ref = capture.get("browser_audit", "")
+    message = "缺少本次全市场浏览器巡检，或其店铺、版本、时间及访问方式与本次复查不符"
+    try:
+        if not isinstance(ref, str) or not ref.startswith("evidence/audit/") or not ref.endswith("/audit-summary.json"):
+            raise ValueError(message)
+        summary = store.read(store.evidence(ref))
+        requested = run.get("audit_requested_at") if run["menu"] in {"4", "5"} else None
+        valid_scopes = {"public"} if capture["scope"] == "public" else {"public", "preview"}
+        stamp = instant(summary["checked_at"])
+        if (summary["shop_domain"] != store.shop or summary["primary_domain"] != run["primary_domain"]
+                or summary["facts_version"] != capture["facts_version"]
+                or summary["content_generation"] != capture.get("content_generation")
+                or summary["scope"] not in valid_scopes or not fresh(summary["checked_at"])
+                or stamp > instant(capture["completed_at"]) or requested and stamp < instant(requested)
+                or sorted(row["market"] for row in summary["markets"]) != markets
+                or (summary.get("preview_theme_id") and summary["preview_theme_id"] != capture.get("theme_id"))):
+            raise ValueError(message)
+        reports = {row["market"]: store.read(store.evidence(row["report_json"]))
+                   for row in summary["markets"] if row.get("report_json")}
+    except (OSError, ValueError, TypeError, KeyError):
+        item = issue("browser-review", "P1", {}, message, "重跑全市场巡检，再采集并复验")
+        return {}, [dict(item, browser_market="ALL")], ""
+
+    issues = []
+    for problem in summary.get("blocking_issues", []):
+        market, area, reason = problem["market"], problem["area"], problem["reason"]
+        item = issue(f"browser/{market}/{area}/{reason}", problem["severity"], {"area": area, "status": "checked"},
+                     reason, "修复对应页面后重跑全市场巡检", ref)
+        issues.append(dict(item, browser_market=market))
+    if not issues and (not summary["passed"] or not summary["all_markets_verified"] or sorted(reports) != markets):
+        issues.append(issue("browser/coverage", "P1", {}, "浏览器未完整验证全部目标市场", "修复失败项并重跑全市场巡检", ref))
+    digest = hashlib.sha256(dump([summary, reports]).encode()).hexdigest()
+    return reports, issues, digest
+
+
+def browser_policy(review, url):
+    if not url:
+        return {}
+    target = url.rstrip("/")
+    return next((page for page in review.get("pages", [])
+                 if page.get("market_verified") is True and page.get("status") == 200
+                 and page.get("url", "").rstrip("/") == target and page.get("policy_text")), {})
+
+
+def browser_rechecked(old, reports, issues):
+    market = old.get("browser_market")
+    if market is None or (market != "ALL" and market not in reports) or not reports:
+        return False
+    area = old.get("area", "")
+    if area.startswith("/") and market in reports:
+        target = re.sub(r"-(?:390|1440)$", "", area).rstrip("/")
+        report = reports[market]
+        return any(row.get("market_verified") is True and row.get("status") == 200
+                   and str(row.get("path") or urlsplit(row.get("url", "")).path).rstrip("/") == target
+                   for group in ("pages", "products", "articles") for row in report.get(group, []))
+    return not any(item.get("browser_market") == market for item in issues)
+
+
+def repair_queue(findings, run):
+    from .appeal import _route_owner_skill
+
+    tasks = []
+    for item in findings:
+        reason = item["reason"]
+        if item["severity"] not in {"P0", "P1"} or item["status"] == "verified_fixed":
+            continue
+        if item["status"] == "not_checked":
+            action, skill = "补采现场证据后重跑复查", "sf-qa"
+        else:
+            skill = _route_owner_skill(item["area"], reason)
+            action = ("按已确认经营资料修复，保存后刷新读回"
+                      if run.get("shop_use") == "new_store" and run["menu"] == "1"
+                      else "在已授权的店铺与页面范围内修复，保存后刷新读回")
+        tasks.append({"issue_id": item["issue_id"], "area": item["area"], "reason": reason, "skill": skill,
+                      "next_action": action, "expected": item["desired"]})
+    return tasks
+
+
 def compare(store, capture, previous=None):
     from .facts import confirmed, market_countries, missing, private_reference, spec
+    from .delivery import policy_refund_matches, shipping_time_matches
     from .rules import require_identity_clear
     data = store.read("store-facts.json")
     run = store.read("run-state.json")
@@ -241,6 +321,14 @@ def compare(store, capture, previous=None):
 
     verified = lambda item: proof(store, item, capture, revision, hosts(item.get("market")))
     issues = [issue(key, "P1", {}, "商业事实待确认", "取得实际经营数据和可追溯证据") for key in missing(data, live=run["mode"] == "live")]
+    browser_reports, browser_digest = {}, ""
+    if run["mode"] == "live":
+        from .state import prepared_actions
+        browser_reports, findings, browser_digest = browser_review(store, capture, run, markets)
+        issues.extend(findings)
+        if prepared_actions(store):
+            issues.append(issue("writes-awaiting-readback", "P1", {},
+                                "还有 Shopify 写入未刷新读回", "核对现场并完成写入读回，再重跑复查"))
     for field in values:
         if field.endswith((".address_ref", ".warehouse_ref")):
             try:
@@ -306,8 +394,8 @@ def compare(store, capture, previous=None):
                 observed = (
                     row.get("payment_step_reached") is True
                     and row.get("blocking_errors") == []
-                    and row.get("checkout_logo_ok") is not False
-                    and row.get("checkout_policies_verified") is not False
+                    and row.get("checkout_logo_ok") is True
+                    and row.get("checkout_policies_verified") is True
                 )
             record(f"{market}/{name}", "P0" if name in {"identity", "checkout", "payment"} else "P2" if name == "seo" else "P1",
                    row, verified(row) and observed and row.get("passed") is True,
@@ -329,6 +417,7 @@ def compare(store, capture, previous=None):
     pages = index_rows(capture["pages"], ("page", "market"))
     links = {}
     verified_markets = {}
+    policy_readbacks = {}
     for market in markets:
         links[market] = {}
         extras = set(capture.get("required_pages_by_market", {}).get(market, []))
@@ -381,6 +470,45 @@ def compare(store, capture, previous=None):
                 record(f"{market}/{page}/duplicate_url", "P1", row, unique,
                        "不同政策复用了同一个地址", "对应政策各自使用可访问的页面地址")
                 links[market][page] = url
+        if run["mode"] == "live":
+            market_browser = browser_reports.get(market, {})
+            policy_readbacks[market] = {}
+            for page in ("shipping", "returns"):
+                browser_page = browser_policy(market_browser, links[market].get(page))
+                visible = words(browser_page.get("policy_text", ""))
+                source_row = {"area": f"{market} / {page}", "checked_at": capture["completed_at"],
+                              "evidence": capture.get("browser_audit")}
+                record(f"{market}/{page}/browser-source", "P1", source_row,
+                       bool(visible), "缺少浏览器实读的公开配送或退货政策正文", "按当前市场 URL 重跑浏览器巡检")
+                if not visible:
+                    continue
+                policy_readbacks[market][page] = {"url": browser_page["url"], "text": browser_page["policy_text"]}
+                url = public_url(browser_page["url"])
+                native_slug = "refund-policy" if page == "returns" else "shipping-policy"
+                native_url = urlunsplit((url.scheme, url.netloc, f"{expected_market_path}/policies/{native_slug}", "", ""))
+                native_page = browser_policy(market_browser, native_url)
+                record(f"{market}/{page}/native-source", "P1", source_row, bool(native_page),
+                       "缺少对应市场的 Shopify 原生政策正文", "打开结账引用的原生配送或退货政策并重跑巡检")
+                texts = [browser_page["policy_text"]]
+                if native_page and native_page["url"] != browser_page["url"]:
+                    texts.append(native_page["policy_text"])
+                    policy_readbacks[market][f"native_{page}"] = {"url": native_page["url"], "text": native_page["policy_text"]}
+                if page == "shipping":
+                    for name, label in (("handling_days", "处理时间"), ("transit_days", "运输时间")):
+                        expected = values.get(f"market.{market}.shipping.{name}")
+                        if expected:
+                            record(f"{market}/shipping/browser/{name}", "P1", dict(source_row, status="checked"),
+                                   all(shipping_time_matches(text, name, expected) for text in texts),
+                                   f"公开配送政策正文与已确认的{label}不一致", "同步本市场配送政策和 Shopify 原生正文", browser_page["url"])
+                else:
+                    for name, label in (("refund_timeline", "网站退款时限"), ("refund_receipt_timeline", "买家退款到账时限")):
+                        expected = values.get(f"market.{market}.returns.{name}")
+                        if expected:
+                            record(f"{market}/returns/browser/{name}", "P1",
+                                   dict(source_row, area=f"{market} / {label}", status="checked"),
+                                   all(policy_refund_matches(text, expected, receipt=name == "refund_receipt_timeline") for text in texts),
+                                   f"公开退货政策正文与已确认的{label}不一致",
+                                   "核对同一市场的实际退款条款并重新采集", browser_page["url"])
     for row in capture["pages"]:
         if verified(row):
             matches = list(PLACEHOLDERS.finditer(row["raw"]))
@@ -449,6 +577,11 @@ def compare(store, capture, previous=None):
                 if key not in current:
                     resolved.append(old)
                 continue
+            if (key not in current and browser_digest != previous.get("browser_audit_sha256")
+                    and browser_rechecked(old, browser_reports, issues)):
+                resolved.append(dict(old, status="verified_fixed", actions=repairs.get(key, ["重新打开现场页面并验证问题已消失"]),
+                                     rechecked_at=capture["completed_at"], evidence=capture["browser_audit"]))
+                continue
             if followup is None and key not in current:
                 matching = [row for row in capture["pages"] if row.get("location") == old["location"] and verified(row)]
                 if old["reason"] == "发现公开模板文字" and len(matching) == 1 and not PLACEHOLDERS.search(matching[0]["raw"]):
@@ -460,7 +593,7 @@ def compare(store, capture, previous=None):
                 resolved.append(dict(old, status="verified_fixed", actions=actions,
                                      rechecked_at=followup["checked_at"], evidence=followup["evidence"]))
             elif key not in current and key != hashlib.sha256(b"company/identity-review").hexdigest()[:12] and old["reason"] not in {
-                    "仓库或退货地址资料需要重新确认", "企业授权或身份核验仍有阻断问题，请核对后重跑企业检查"}:
+                    "还有 Shopify 写入未刷新读回", "仓库或退货地址资料需要重新确认", "企业授权或身份核验仍有阻断问题，请核对后重跑企业检查"}:
                 issues.append(dict(old, status="not_checked", reason=old["reason"], actions=actions))
     counts = {level: sum(row["severity"] == level for row in issues) for level in ("P0", "P1", "P2")}
     return dict(shop_domain=store.shop, facts_version=revision, mode=run["mode"], scope=capture["scope"],
@@ -469,7 +602,9 @@ def compare(store, capture, previous=None):
                 started_at=capture["started_at"], completed_at=capture["completed_at"], issues=issues + resolved,
                 counts=counts, passed=counts["P0"] == counts["P1"] == 0, policy_urls=links,
                 verified_markets=verified_markets,
-                review_scope="storefront", capture_hash=hashlib.sha256(dump(capture).encode()).hexdigest())
+                repair_queue=repair_queue(issues, run),
+                browser_audit_sha256=browser_digest, policy_readbacks=policy_readbacks,
+                review_scope="storefront", capture_hash=hashlib.sha256(dump([capture, browser_digest]).encode()).hexdigest())
 
 
 def offer_value(row, currency):
@@ -510,6 +645,12 @@ def scan_and_save(store, capture):
     if capture["scope"] not in {"draft", "public"}:
         raise ValueError("必须区分草稿和公开复查")
     with store.locked():
+        if store.read("run-state.json")["mode"] == "live" and not capture.get("browser_audit"):
+            scopes = ("public",) if capture["scope"] == "public" else ("preview", "public")
+            pointers = [store.read(f"evidence/audit/latest-{scope}.json")["ref"] for scope in scopes
+                        if store.file(f"evidence/audit/latest-{scope}.json").is_file()]
+            if pointers:
+                capture["browser_audit"] = max(pointers, key=lambda path: instant(store.read(path)["checked_at"]))
         report_path = f"qa-{capture['scope']}.json"
         previous = store.read(report_path) if store.file(report_path).exists() else None
         result = compare(store, capture, previous)

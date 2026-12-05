@@ -4,9 +4,10 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 from zipfile import ZipFile
 
-from scripts import demo, release
+from scripts import demo, factory, release
 from shared import actions, approvals, audit, delivery, design, facts, goods, pages, qa, rules, state
 from shared.storage import now
 
@@ -21,6 +22,81 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class V109FrictionlessMacLiveDawnTest(unittest.TestCase):
+    def test_online_theme_writes_require_a_bound_new_store_task(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            store, _, binding_id = self._make_new_live_store(tmp)
+            args = factory.parser().parse_args(["theme-ensure-dawn", store.shop])
+            with patch.object(factory, "PRIVATE", Path(tmp)), patch.object(factory.subprocess, "run") as cli:
+                with self.assertRaisesRegex(ValueError, "绑定"):
+                    factory.run(args)
+                args.binding_id = binding_id
+                saved = store.read("run-state.json")
+                store.write("run-state.json", dict(saved, shop_use="existing"))
+                with self.assertRaisesRegex(ValueError, "授权整改"):
+                    factory.run(args)
+                cli.assert_not_called()
+                store.write("run-state.json", saved)
+                cli.return_value = subprocess.CompletedProcess([], 0, '{"live_is_dawn": true}', "")
+                self.assertTrue(factory.run(args)["live_is_dawn"])
+
+    def test_new_store_starts_public_checks_before_any_admin_binding(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            store = demo.make_shop(Path(tmp), "US")
+            demo.install_facts(store, "US")
+            run = store.read("run-state.json")
+            store.write("run-state.json", dict(run, mode="live", shop_use="new_store"))
+            self.assertEqual(state.route(store, menu="  开始建站  ")["next_phase"], "check")
+            proof = "evidence/merchant-fixture.txt"
+            store.text(proof, "public research")
+            store.write("research-report.json", {"result": "review"})
+            result = state.phase(store, "check", "done_with_warning", "Codex", evidence=[proof])
+            self.assertEqual(result["handoff"]["next_phase"], "connect")
+            with self.assertRaisesRegex(ValueError, "绑定"):
+                state.route(store, menu="1")
+
+    def test_progress_requires_fresh_qa_after_a_verified_local_repair(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            store, proof, _ = self._make_new_live_store(tmp)
+            run = store.read("run-state.json")
+            revision = store.read("store-facts.json")["version"]
+            verified = {"status": "done_verified", "facts_version": revision, "content_generation": 0}
+            run["phases"] = {k: dict(verified) for k in ("qa", "public", "gmc")}
+            run["content_generation"] = 1
+            store.write("run-state.json", run)
+            store.write("qa-public.json", dict(verified, passed=True, completed_at=now()))
+            progress = state.progress_map(store)
+            self.assertNotIn("✅ 第 6 步", progress["markdown"])
+            self.assertNotIn("✅ 第 7 步", progress["markdown"])
+
+    def test_gmc_does_not_guess_return_options_or_round_decimal_fees_to_zero(self):
+        fields = {
+            "returns.method": "Return in store",
+            "returns.conditions": "Opened items in good condition",
+        }
+        options = delivery._return_setup_choices(fields)
+        self.assertIn("Return in store", options["method"])
+        self.assertIn("Opened items", options["condition"])
+        self.assertIn("核对", options["exchanges"])
+        self.assertEqual(delivery._restocking_choice("0.50 USD"), "0.50 USD")
+        self.assertIn("分别", delivery._return_label_choice("Merchant provides a prepaid label for defects", "Buyer pays for change-of-mind returns"))
+        self.assertIn('data-copy="0"', delivery._render_copy_row("处理时间", 0))
+
+    @unittest.skipIf(sys.platform == "win32", "POSIX Chrome SingletonLock uses symlinks")
+    def test_stale_chrome_symlink_can_be_cleaned_without_an_active_profile(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            profile = Path(tmp) / "店铺 [A]"
+            profile.mkdir()
+            lock = profile / "SingletonLock"
+            lock.symlink_to(profile / "no-longer-running")
+            module = (ROOT / "scripts/admin-session.mjs").as_uri()
+            program = (
+                f"import {{ cleanupStaleProfileLocks }} from {json.dumps(module)};"
+                "console.log(await cleanupStaleProfileLocks(process.argv[1]));"
+            )
+            output = subprocess.check_output(["node", "--input-type=module", "-e", program, str(profile)], text=True)
+            self.assertEqual(output.strip(), "true")
+            self.assertFalse(lock.is_symlink())
+
     def _make_new_live_store(self, tmp):
         store = demo.make_shop(Path(tmp), "US")
         demo.install_facts(store, "US")
@@ -118,7 +194,7 @@ class V109FrictionlessMacLiveDawnTest(unittest.TestCase):
             rec = approvals.design_record(store, "live-dawn-999")
             self.assertEqual(rec["selection"]["role"], "main")
 
-            # 3. Direct live Dawn QA -> approve D with purpose="live_ready" -> GMC export WITHOUT redundant draft publish!
+            # 3. A legacy live_ready approval cannot substitute for an unfinished new-store workflow.
             capture = demo.capture(store, "US", "public")
             capture["mode"] = "live"
             capture["theme_id"] = "live-dawn-999"
@@ -130,12 +206,8 @@ class V109FrictionlessMacLiveDawnTest(unittest.TestCase):
 
             state.approve(store, "D", "Codex", proof, 1, "live-dawn-999", purpose="live_ready")
             state.phase(store, "public", "done_verified", "Codex", evidence=[proof], binding_id=binding_id)
-            out_dir = delivery.export(store)
-            self.assertTrue((out_dir / "GMC_一键复制填写卡.html").is_file())
-            state.phase(store, "gmc", "done_verified", "Codex", evidence=[proof], binding_id=binding_id)
-
-            pm = state.progress_map(store)
-            self.assertIn("✅ 第 7 步：公开复查与 GMC 注册资料交付（已完成", pm["markdown"])
+            with self.assertRaisesRegex(ValueError, "全店落地"):
+                delivery.export(store)
 
     def test_existing_untouched_store_can_upgrade_to_new_store_cleanly(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -195,7 +267,7 @@ class V109FrictionlessMacLiveDawnTest(unittest.TestCase):
         self.assertIn("ensureAdminSession", admin_src)
         self.assertIn("startAdminDaemon", admin_src)
         self.assertIn("cleanupStaleProfileLocks", admin_src)
-        self.assertIn("bringChromeToFrontOnMacOnce", admin_src)
+        self.assertNotIn("osascript", admin_src)
         self.assertIn("startDaemonAfter && settledLoggedIn", admin_src)
         self.assertIn("--auth-alias", theme_src)
         self.assertIn("--publish", theme_src)
@@ -396,6 +468,18 @@ class V109FrictionlessMacLiveDawnTest(unittest.TestCase):
             ann_text = header_out["sections"]["announcement-bar"]["blocks"]["a1"]["settings"]["text"]
             self.assertNotIn("Welcome to our store", ann_text)
             self.assertIn("Free Standard Shipping", ann_text)
+
+            # An employee changes fulfillment terms after the previous announcement went live.
+            ann_path = base / "sections/header-group.json"
+            ann_path.write_text(json.dumps(header_out), encoding="utf-8")
+            facts.update(store, {
+                "market.US.shipping.fee": facts.make_record({"amount": "5", "currency": "USD"}, "merchant", "confirmed", proof, actor="employee"),
+                "market.US.returns.window_days": facts.make_record(14, "merchant", "confirmed", proof, actor="employee"),
+            }, 1)
+            design.build(store, base, dict(blueprint, facts_version=2))
+            header_out = store.read("dawn-patch/sections/header-group.json")
+            ann_text = header_out["sections"]["announcement-bar"]["blocks"]["a1"]["settings"]["text"]
+            self.assertEqual(ann_text, "14-Day Returns")
 
         browser_src = (ROOT / "scripts/browser.mjs").read_text(encoding="utf-8")
         self.assertIn("welcome to our store", browser_src)
@@ -662,12 +746,21 @@ class V109FrictionlessMacLiveDawnTest(unittest.TestCase):
             (patch_dir / "assets").mkdir(parents=True, exist_ok=True)
             (patch_dir / "assets/sf-brand.css").write_text(":root{}", encoding="utf-8")
             (shop_dir / "dawn-patch-manifest.json").write_text(json.dumps({"base_dir": str(base_dir)}), encoding="utf-8")
+            fake_npm = tmp_path / "npm path"
+            entry = fake_npm / "node_modules/@shopify/cli/bin/run.js"
+            entry.parent.mkdir(parents=True)
+            entry.touch()
 
             probe = (
                 f"import * as adm from {json.dumps((ROOT / 'scripts/admin-session.mjs').as_uri())};"
                 f"import * as thm from {json.dumps((ROOT / 'scripts/theme-cli.mjs').as_uri())};"
                 f"import * as brw from {json.dumps((ROOT / 'scripts/browser.mjs').as_uri())};"
                 f"const staged = thm.stageThemeForPush({json.dumps(shop)}, {json.dumps(str(patch_dir))}, {{ privateRoot: {json.dumps(str(tmp_path))} }});"
+                f"const stagedAgain = thm.stageThemeForPush({json.dumps(shop)}, {json.dumps(str(patch_dir))}, {{ privateRoot: {json.dumps(str(tmp_path))} }});"
+                f"const winEntry = thm.windowsShopifyEntry({json.dumps(str(fake_npm))});"
+                "const info = {live_theme: {id: '777'}, live_is_dawn: true};"
+                "let changedThemeRejected = false;"
+                "try { thm.resolveLivePushTarget(info, '776'); } catch (error) { changedThemeRejected = error.message.includes('777'); }"
                 "const bracketList = thm.parseThemeListJson('[INFO] CLI notice\\n[{\"id\":777,\"name\":\"Dawn\",\"role\":\"live\"}]');"
                 "const fakeOffenses = JSON.stringify(["
                 "  { path: staged.pushDir + '/snippets/product-disclosures.liquid', offenses: [{ severity: 'error', check: 'UnknownFilter', message: \"Unknown filter 'applicable_disclosures' used.\", start_row: 12 }] },"
@@ -689,6 +782,8 @@ class V109FrictionlessMacLiveDawnTest(unittest.TestCase):
                 "  settingsVerifyOk: !adm.isShopifyChallengeUrl('https://admin.shopify.com/store/demo/settings/domains/verify'),"
                 "  challengeBlocked: adm.isShopifyChallengeUrl('https://admin.shopify.com/store/demo/challenge'),"
                 "  staged: staged.staged,"
+                "  isolatedStages: staged.pushDir !== stagedAgain.pushDir && thm.isCompleteThemeDir(staged.pushDir),"
+                "  winEntry, changedThemeRejected, liveId: thm.resolveLivePushTarget(info, '777'),"
                 "  onlyFiles: staged.onlyFiles,"
                 "  hasLocalesInStage: thm.isCompleteThemeDir(staged.pushDir),"
                 "  bracketList,"
@@ -704,6 +799,10 @@ class V109FrictionlessMacLiveDawnTest(unittest.TestCase):
             self.assertTrue(data["settingsVerifyOk"])
             self.assertTrue(data["challengeBlocked"])
             self.assertTrue(data["staged"])
+            self.assertTrue(data["isolatedStages"])
+            self.assertTrue(data["changedThemeRejected"])
+            self.assertEqual(data["liveId"], "777")
+            self.assertEqual(Path(data["winEntry"]), entry)
             self.assertEqual(data["onlyFiles"], ["assets/sf-brand.css"])
             self.assertTrue(data["hasLocalesInStage"])
             self.assertEqual(data["bracketList"], [{"id": "777", "name": "Dawn", "role": "live"}])
@@ -839,6 +938,14 @@ class V109FrictionlessMacLiveDawnTest(unittest.TestCase):
             state.phase(store, "check", "done_verified", "Codex", evidence=[proof], binding_id=binding_id)
             state.approve(store, "A", "employee", proof, v1, "facts")
             state.phase(store, "facts", "done_verified", "Codex", evidence=[proof], binding_id=binding_id)
+            setup_proof = "evidence/setup-readback.txt"
+            store.text(setup_proof, "Fixture readback of public contacts and the single free rate in Shopify.")
+            actions.setup_plan(store, {
+                "shop_domain": store.shop, "evidence": setup_proof,
+                "admin_check": {"shop_domain": store.shop, "checked_at": now(), "evidence": setup_proof},
+                "contacts": {field: values[key] for field, key in actions.CONTACT_FIELDS.items()},
+                "markets": actions.standard_shipping(values),
+            }, binding_id)
             state.phase(store, "setup", "done_verified", "Codex", evidence=[proof], binding_id=binding_id)
 
             install_product_samples(store, ids=("42",))
@@ -907,9 +1014,16 @@ class V109FrictionlessMacLiveDawnTest(unittest.TestCase):
             # MUST jump directly to `public` (skipping redundant `publish`!)
             self.assertEqual(res_qa["handoff"]["next_phase"], "public")
             state.phase(store, "public", "done_verified", "Codex", evidence=[proof], binding_id=binding_id)
+            waiting = actions.prepare(store, "pages", "FR:returns", {"title": "Old"}, {"title": "New"},
+                                      "Policies", proof, binding_id=binding_id)
+            with self.assertRaisesRegex(ValueError, "读回"):
+                delivery.export(store)
+            actions.verify(store, waiting["id"], {"title": "Old"}, proof, now(), abandon=True, binding_id=binding_id)
             # Export GMC directly with ONLY A / C / B approvals (NO D gate required!)
             out_dir = delivery.export(store)
             self.assertTrue((out_dir / "GMC_一键复制填写卡.html").is_file())
+            state.phase(store, "gmc", "done_verified", "Codex", evidence=[proof], binding_id=binding_id)
+            self.assertIn("✅ 第 7 步", state.progress_map(store)["markdown"])
 
 
 if __name__ == "__main__":

@@ -21,18 +21,18 @@ if (-not $NoUpdate -and (Test-Path -LiteralPath (Join-Path $ProjectRoot ".git"))
     $ErrorActionPreference = "Continue"
     $env:GIT_TERMINAL_PROMPT = "0"
     try {
-        & git diff --quiet 2>$null
-        $dirty1 = $LASTEXITCODE
-        & git diff --cached --quiet 2>$null
-        $dirty2 = $LASTEXITCODE
-        if ($dirty1 -eq 0 -and $dirty2 -eq 0) {
+        $branch = & git branch --show-current 2>$null
+        $status = & git status --porcelain 2>$null
+        if ($LASTEXITCODE -eq 0 -and $branch -eq "main" -and -not $status) {
             Write-Host "[0/4] 正在同步 GitHub 最新版本（不触碰 stores-private 店铺数据）..." -ForegroundColor Yellow
             & git pull --ff-only origin main *> $null
             if ($LASTEXITCODE -eq 0) {
                 Write-Host "[0/4] 已同步至最新代码。" -ForegroundColor Green
             } else {
-                Write-Host "[0/4] 跳过在线同步（离线、未认证或分支未跟踪 origin/main），继续使用本地版本。" -ForegroundColor Yellow
+                Write-Host "[0/4] GitHub 同步未完成，接下来检查本地版本。" -ForegroundColor Yellow
             }
+        } else {
+            Write-Host "[0/4] 当前分支或本地改动需要保留，接下来检查本地版本。" -ForegroundColor Yellow
         }
     } finally {
         Remove-Item Env:\GIT_TERMINAL_PROMPT -ErrorAction SilentlyContinue
@@ -58,6 +58,12 @@ function Refresh-SessionPath {
     $machinePath = [System.Environment]::GetEnvironmentVariable("Path", "Machine")
     $userPath = [System.Environment]::GetEnvironmentVariable("Path", "User")
     $env:Path = "$machinePath;$userPath"
+}
+
+function Test-NodeReady {
+    if (-not (Get-Command node -ErrorAction SilentlyContinue) -or -not (Get-Command npm.cmd -ErrorAction SilentlyContinue)) { return $false }
+    & node -e 'const [major, minor] = process.versions.node.split(".").map(Number); process.exit(major > 22 || (major === 22 && minor >= 12) ? 0 : 1)'
+    return ($LASTEXITCODE -eq 0)
 }
 
 function Find-Python {
@@ -95,28 +101,27 @@ if (-not $pyInfo) {
 }
 Write-Host "[1/4] Python 已就绪: $($pyInfo.Version) ($($pyInfo.Cmd))" -ForegroundColor Green
 
-# 2. Check / Install Node.js
-$nodeCmd = Get-Command node -ErrorAction SilentlyContinue
-if (-not $nodeCmd) {
-    Write-Host "[2/4] 未检测到 Node.js，尝试通过 winget 安装 Node.js LTS..." -ForegroundColor Yellow
+# 2. Shopify CLI 4 requires Node.js 22.12+
+if (-not (Test-NodeReady)) {
+    Write-Host "[2/4] 需要 Node.js 22.12 或更新版本，正在尝试通过 winget 准备环境..." -ForegroundColor Yellow
     if (Get-Command winget -ErrorAction SilentlyContinue) {
         winget install --id OpenJS.NodeJS.LTS -e --source winget --accept-package-agreements --accept-source-agreements
         Refresh-SessionPath
-        $nodeCmd = Get-Command node -ErrorAction SilentlyContinue
     }
-    if (-not $nodeCmd) {
-        Write-Error "自动安装 Node.js 失败，请手动安装 Node.js LTS (https://nodejs.org/) 后重试。"
+    if (-not (Test-NodeReady)) {
+        throw "需要 Node.js 22.12 或更新版本与 npm，请由管理员补齐本机环境。"
     }
 }
 Write-Host "[2/4] Node.js 已就绪: $(& node -v)" -ForegroundColor Green
 
-# 3. Install Playwright locally (reuse Chrome/Edge automatically; only download Chromium if neither exists)
+# 3. Install both dependencies in the project so global CLI upgrades do not change runtime
 $localPw = Join-Path $ProjectRoot "node_modules\playwright\index.mjs"
-if (-not (Test-Path -LiteralPath $localPw)) {
-    Write-Host "[3/4] 正在项目内安装 Playwright（跳过不必要的重复下载）..." -ForegroundColor Yellow
-    $env:PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD = "1"
-    & npm install --no-save --no-package-lock playwright
-    Remove-Item Env:\PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD -ErrorAction SilentlyContinue
+$cliVersionFile = Join-Path $ProjectRoot "node_modules\@shopify\cli\package.json"
+$shopifyPinned = (Test-Path -LiteralPath $cliVersionFile) -and ((Get-Content -LiteralPath $cliVersionFile -Raw | ConvertFrom-Json).version -eq "4.9.4")
+if (-not (Test-Path -LiteralPath $localPw) -or -not $shopifyPinned) {
+    Write-Host "[3/4] 安装项目内 Playwright 和 Shopify CLI 4.9.4..." -ForegroundColor Yellow
+    & npm.cmd install --no-save --no-package-lock --no-audit --no-fund playwright "@shopify/cli@4.9.4"
+    if ($LASTEXITCODE -ne 0) { throw "项目内浏览器和 Shopify 依赖安装失败。" }
 }
 
 $hasSystemBrowser = (
@@ -130,28 +135,23 @@ if ($hasSystemBrowser) {
     Write-Host "[3/4] Playwright 已安装，检测到本机 Chrome/Edge，巡检将自动复用本机浏览器（无需额外下载 Chromium）。" -ForegroundColor Green
 } else {
     Write-Host "[3/4] 未检测到本机 Chrome/Edge，正在安装 Playwright Chromium..." -ForegroundColor Yellow
-    & npx playwright install chromium
+    & (Join-Path $ProjectRoot "node_modules\.bin\playwright.cmd") install chromium
+    if ($LASTEXITCODE -ne 0) { throw "Chromium 安装失败。" }
 }
 
-# 4. Check / Install Shopify CLI
-if (-not (Get-Command shopify -ErrorAction SilentlyContinue)) {
-    Write-Host "[4/4] 正在安装 Shopify CLI..." -ForegroundColor Yellow
-    & npm install -g @shopify/cli
-    Refresh-SessionPath
-}
-if (Get-Command shopify -ErrorAction SilentlyContinue) {
-    Write-Host "[4/4] Shopify CLI 已就绪: $(& shopify version)" -ForegroundColor Green
-} else {
-    Write-Warning "Shopify CLI 未在当前 PATH 生效，请重新打开终端或运行 npm install -g @shopify/cli。"
-}
+# 4. Verify the installed CLI executable
+$ShopifyVersion = & node (Join-Path $ProjectRoot "node_modules\@shopify\cli\bin\run.js") version
+if ($LASTEXITCODE -ne 0) { throw "项目内 Shopify CLI 运行失败。" }
+Write-Host "[4/4] Shopify CLI 已就绪: $ShopifyVersion" -ForegroundColor Green
 
 # 5. Run factory doctor & menu verification
 Write-Host "`n=== 运行环境自检 (factory.py doctor) ===" -ForegroundColor Cyan
 if ($pyInfo.IsPy) {
-    & $pyInfo.Cmd -3 "scripts/factory.py" doctor
-    & $pyInfo.Cmd -3 "scripts/factory.py" menu
+    & $pyInfo.Cmd -3 "scripts/factory.py" doctor --require-ready
 } else {
-    & $pyInfo.Cmd "scripts/factory.py" doctor
-    & $pyInfo.Cmd "scripts/factory.py" menu
+    & $pyInfo.Cmd "scripts/factory.py" doctor --require-ready
 }
+if ($LASTEXITCODE -ne 0) { throw "安装自检未通过。" }
+if ($pyInfo.IsPy) { & $pyInfo.Cmd -3 "scripts/factory.py" menu } else { & $pyInfo.Cmd "scripts/factory.py" menu }
+if ($LASTEXITCODE -ne 0) { throw "员工入口自检未通过。" }
 Write-Host "`n安装与自检完成！现在在 Codex 中打开本文件夹，直接输入「开始建站」即可使用。" -ForegroundColor Green

@@ -111,7 +111,7 @@ class TestV10GmcAppeal(unittest.TestCase):
             self.assertGreaterEqual(diag["counts"]["site_p0"], 2)
             self.assertGreaterEqual(diag["counts"]["site_p1"], 3)
             self.assertTrue(store.file(diag["diagnosis_md"]).is_file())
-            self.assertIn("1–2 个工作日", diag["recommended_wait_window"])
+            self.assertIn("在界面开放时", diag["recommended_wait_window"])
 
             # 4. Hard gate: cannot export while P0/P1 audit is still failing
             with self.assertRaises(ValueError):
@@ -196,7 +196,7 @@ class TestV10GmcAppeal(unittest.TestCase):
             diag = appeal.diagnose(store, case["case_id"])
             self.assertEqual(diag["counts"]["site_p1"], 1)
             self.assertTrue(any("第 2 次申诉" in w for w in diag["account_risk_warnings"]))
-            self.assertIn("48 小时", diag["recommended_wait_window"])
+            self.assertIn("冷却期与复审资格", diag["recommended_wait_window"])
 
     def test_cross_page_email_mismatch_auto_detected_and_clean_site_export(self):
         with tempfile.TemporaryDirectory() as folder:

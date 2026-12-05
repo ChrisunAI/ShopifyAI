@@ -3,6 +3,7 @@ from collections import Counter
 from html import escape, unescape
 import re
 import struct
+from urllib.parse import urlsplit
 from xml.etree import ElementTree
 from .storage import public_url
 
@@ -330,6 +331,32 @@ def fingerprint(store, path):
     return hashlib.sha256(store.file(store.evidence(path)).read_bytes()).hexdigest()
 
 
+SIZE_OPTIONS = {"size", "sizes", "shoe size", "尺寸", "尺码", "大小", "taille",
+                "größe", "talla", "taglia", "maat", "rozmiar", "サイズ", "사이즈",
+                "dimensions", "width", "height", "length", "inseam", "宽度", "高度", "长度"}
+
+
+def visual_groups(variants, options, frontal_ids):
+    if not isinstance(options, dict) or set(options) != set(variants):
+        raise ValueError("变体选项须包含 Shopify 中的每个变体 ID")
+    groups = {}
+    axes = None
+    for variant in variants:
+        values = options[variant]
+        if not isinstance(values, dict) or not values or any(
+                not isinstance(name, str) or not name.strip()
+                or not isinstance(value, str) or not value.strip() for name, value in values.items()):
+            raise ValueError("变体选项须提供真实的选项名称和取值")
+        normalized = {name.strip().casefold(): value.strip().casefold() for name, value in values.items()}
+        if len(normalized) != len(values) or axes is not None and normalized.keys() != axes:
+            raise ValueError("同一商品的全部变体须使用相同的选项名称")
+        axes = normalized.keys()
+        identity = tuple(sorted((name, value) for name, value in normalized.items() if name not in SIZE_OPTIONS))
+        groups.setdefault(identity, []).append(variant)
+    return [dict(representative=next((variant for variant in members if variant in frontal_ids), members[0]),
+                 variant_ids=members) for members in groups.values()]
+
+
 def plan(product):
     for key in ("sku", "title"):
         if not product.get(key):
@@ -345,26 +372,49 @@ def plan(product):
     variants = list(product.get("variant_ids", []))
     variant_set = set(variants)
     frontal_ids = {shot["variant_id"] for shot in shots if shot["kind"] == "main"}
+    groups = visual_groups(variants, product["variant_options"], frontal_ids) if "variant_options" in product else None
     attrs = product.get("verified_attributes", {})
     missing_specs = [key for key in CORE_SPECS if not str(attrs.get(key, "")).strip()]
-    # 计算商品精准配额：主色/主款完整 5–7 张套图（1 张主图 + 4–6 张共享场景/细节/功能/尺寸图），
-    # 其余每个不同视觉颜色/款式变体仅做 1 张同影棚底色变体主图（绝不为每个颜色重复做场景图）；仅尺码/规格不同直接复用同色主图。
-    visual_variant_count = max(1, int(product.get("visual_variant_count") or len(variant_set) or 1))
+    visual_variant_count = max(1, len(groups) if groups is not None
+                               else int(product.get("visual_variant_count") or len(variant_set) or 1))
     extra_visual_variants = max(0, visual_variant_count - 1)
+    variant_heroes_only = bool(groups and len(variants) > 1)
+    primary_range = [1, 1] if variant_heroes_only else [5, 7]
+    shared_range = [0, 0] if variant_heroes_only else [4, 6]
+    target_range = [count + extra_visual_variants for count in primary_range]
+    missing_variant_photos = sorted(
+        {group["representative"] for group in groups if not frontal_ids.intersection(group["variant_ids"])
+         and not (len(groups) == 1 and None in frontal_ids)}
+        if groups is not None else variant_set - frontal_ids)
     image_budget = dict(
-        primary_set_range=[5, 7],
-        shared_gallery_range=[4, 6],
+        variant_heroes_only=variant_heroes_only,
+        primary_set_range=primary_range,
+        shared_gallery_range=shared_range,
         extra_visual_variant_main_shots=extra_visual_variants,
-        recommended_total_range=[5 + extra_visual_variants, 7 + extra_visual_variants],
-        variant_rule="主款做完整 5–7 张套图（共享场景/细节图挂 variant_id: null）；其余每个不同颜色/款式变体仅生成 1 张同影棚主图，严禁为次要变体单独做场景套图；仅尺码/包装数量不同的变体直接复用同色主图。",
+        recommended_total_range=target_range,
+        variant_rule=("每组颜色或视觉款式只制 1 张主图，同组所有尺码共用；尺码写入变体属性，不做尺寸图或额外场景图。"
+                      if variant_heroes_only else "无变体的商品按既定图库计划制作，规格以商品属性和详情展示。"),
     )
-    return dict(sku=product["sku"], shots=shots[:7], target_range=[5, 7],
-                image_budget=image_budget,
-                missing_variant_photos=sorted(variant_set - frontal_ids),
+    if variant_heroes_only:
+        front_shots = {}
+        for shot in shots:
+            if shot["kind"] == "main":
+                front_shots.setdefault(shot["variant_id"], shot)
+        shots = [front_shots[group["representative"]] for group in groups if group["representative"] in front_shots]
+        if not shots and len(groups) == 1 and None in front_shots:
+            shots = [front_shots[None]]
+    request = ""
+    if variant_heroes_only and (missing_variant_photos or missing_specs):
+        request = "颜色原图或必填规格缺项在样板 C 集中确认，继续处理资料齐全的商品。"
+    elif not variant_heroes_only and (len(shots) < 5 or missing_specs):
+        request = "待核验的必填规格和缺失的背面等实拍角度随样板 C 集中确认，严禁因此暂停追问员工；继续处理已齐备的商品。"
+    return dict(sku=product["sku"], shots=shots if variant_heroes_only else shots[:7], target_range=target_range,
+                image_budget=image_budget, visual_groups=groups,
+                missing_variant_photos=missing_variant_photos,
                 missing_specs=missing_specs,
                 source_attributes=attrs,
-                spec_fill_policy="优先从原图与商品后台信息提取真实规格，缺重量/打包尺寸/SKU/类目直接用 product-attrs 按行业基准补齐，严禁逐款追问员工琐碎参数。",
-                request_if_needed="仅在必须展示原图缺失的背面等实拍角度时按需补图；常规尺寸/材质/重量直接由 product-attrs 自动补全，严禁因此暂停追问员工。" if len(shots) < 5 else "",
+                spec_fill_policy="从商品后台、可辨识的原图或供应商资料提取真实规格。缺失规格保持待核验，分类和内部 SKU 可按规则补齐，严禁逐款追问员工琐碎参数。",
+                request_if_needed=request,
                 check_each_sku=["变体颜色", "结构保真", "附件数量", "无中文/无水印", "原创构图", "前台媒体替换"])
 
 
@@ -456,7 +506,8 @@ def bound_version(store, payload):
 def catalog(store, payload):
     version = bound_version(store, payload)
     products = []
-    live = store.read("run-state.json")["mode"] == "live"
+    run = store.read("run-state.json")
+    live = run["mode"] == "live"
     seen = set()
     for product in payload["products"]:
         result = plan(product)
@@ -466,6 +517,8 @@ def catalog(store, payload):
         variants = product.get("variant_ids", [])
         if live and (not product.get("product_id") or not variants):
             raise ValueError("真实商品需要 Shopify 商品 ID 及实际变体 ID，包括默认变体")
+        if live and run.get("shop_use") == "new_store" and len(variants) > 1 and "variant_options" not in product:
+            raise ValueError("请从 Shopify 读取完整的变体选项名称和值，再计算原创图配额")
         if not product_id.strip() or product_id in seen:
             raise ValueError("商品目录需要稳定且唯一的 Shopify 商品 ID")
         if len(variants) != len(set(variants)) or any(not isinstance(v, str) or not v.strip() for v in variants):
@@ -541,6 +594,9 @@ def review_media(store, payload):
         if not sources and variant is None:
             # 公共场景/细节/安装图允许基于该商品任意已登记变体原图生成
             sources = [entry for entry in product["sources"] if entry["file"] == item["source"]]
+        groups = product.get("visual_groups") or []
+        if not sources and len(groups) == 1 and groups[0]["representative"] == variant:
+            sources = [entry for entry in product["sources"] if entry["file"] == item["source"] and entry["variant_id"] is None]
         if not sources:
             raise ValueError("候选图应使用同一 Shopify 变体的原图")
         source = next((entry for entry in sources if entry["view"] == item["view"]), None)
@@ -620,7 +676,7 @@ def safe_patch(store, target, before, proposal):
         except (TypeError, ValueError) as exc:
             raise ValueError("商品重量必须为大于 0 的数字") from exc
         if weight_val <= 0:
-            raise ValueError("商品重量不可为 0，请按同类产品调研区间填写合理非零重量")
+            raise ValueError("商品重量不可为 0，须来自核验过的数据")
     if "weight_unit" in proposal and str(proposal["weight_unit"]).lower() not in {"lb", "oz", "kg", "g"}:
         raise ValueError("商品重量单位无效，仅支持 lb/oz/kg/g")
     if "packed_dimensions" in proposal:
@@ -647,6 +703,11 @@ def safe_patch(store, target, before, proposal):
             raise ValueError("外贸站商品 Type 不可残留中文")
     if store.read("run-state.json")["mode"] == "live":
         sample = require_product_sample(store, target)
+        if {"weight", "weight_unit", "packed_dimensions"} & proposal.keys():
+            attrs = product_record(store, target)["source_attributes"]
+            for field in {"weight", "weight_unit", "packed_dimensions"} & proposal.keys():
+                if proposal[field] != attrs.get(field):
+                    raise ValueError("发货重量、单位和打包尺寸须与已核验的商品资料相符")
         if any(proposal[key] != sample["listing"][key] for key in LISTING_FIELDS if key in proposal):
             raise ValueError("商品写入只能使用该商品已核对的四项文案")
         if "translations" in proposal and proposal["translations"] != sample["translations"]:
@@ -747,11 +808,14 @@ def listing_benchmark(store, review):
     return result
 
 
-def listing_record(store, payload):
+def listing_record(store, payload, *, product=None):
     from . import qa
     bound_version(store, payload)
     version = payload.get("facts_version")
-    product = product_record(store, payload["product_id"])
+    if product is None:
+        product = product_record(store, payload["product_id"])
+    elif product["product_id"] != str(payload["product_id"]):
+        raise ValueError("文案与当前 Shopify 商品不一致")
     language_key = f'market.{payload["market"]}.language'
     facts = store.read("store-facts.json")["fields"]
     language = facts.get(language_key, {})
@@ -841,11 +905,11 @@ def review_listing(store, payload):
     return record
 
 
-def require_product_sample(store, product_id):
-    product = product_record(store, product_id)
+def require_product_sample(store, product_id, *, product=None):
+    product = product if product is not None else product_record(store, product_id)
     key = product["product_id"]
     listing = store.read(store.evidence(product_file(key, "listing")))
-    if listing_record(store, listing) != listing or listing["product_id"] != key:
+    if listing_record(store, listing, product=product) != listing or listing["product_id"] != key:
         raise ValueError("商品文案或依据已变更，请重新核对四项文案")
     facts = store.read("store-facts.json")["fields"]
     markets = sorted(k.split(".")[1] for k, r in facts.items() if k.startswith("market.")
@@ -857,7 +921,7 @@ def require_product_sample(store, product_id):
         path = product_file(key, "listing-" + market)
         translated = store.read(store.evidence(path))
         if (translated["market"] != market or translated["product_id"] != key
-                or listing_record(store, translated) != translated):
+                or listing_record(store, translated, product=product) != translated):
             raise ValueError("市场商品文案或证据已更改，请重新核对 " + market)
         translations[market] = translated["listing"]
         translation_reviews[market] = product_hash(translated)
@@ -866,9 +930,17 @@ def require_product_sample(store, product_id):
     if review.get("catalog_hash") != product_hash(product) or review["product_id"] != key:
         raise ValueError("原商品目录已更新，请重新核对商品图")
     approved = review["approved_media"]
-    if not 5 <= len(approved) <= 40 or not isinstance(product.get("category"), str) or not product["category"].strip() or not product.get("shot_briefs"):
-        raise ValueError("每件商品需要品类镜头计划及 5–40 张合格图（主款 5–7 张 + 其余视觉变体各 1 张主图），缺图时保留原件并补素材")
+    groups = product.get("visual_groups")
+    variant_heroes_only = product.get("image_budget", {}).get("variant_heroes_only", False)
+    max_shots = len(groups) + 6 if groups else 40
+    if variant_heroes_only and len(approved) != len(groups):
+        raise ValueError("每组视觉变体需一张代表主图。请按配额检查少图、重复图或额外图片")
+    if (not variant_heroes_only and not 5 <= len(approved) <= max_shots
+            or not isinstance(product.get("category"), str) or not product["category"].strip()
+            or not product.get("shot_briefs")):
+        raise ValueError("每件商品需要品类镜头计划和完整套图（主款 5–7 张，其他视觉变体各 1 张主图），缺图先保留原件")
     hashes, variant_roles, distinct_roles, proofs = set(), set(), set(), {}
+    frontal_heroes = 0
     for media in approved:
         row = next(i for i in review["images"] if i["file"] == media["file"] and
                    i.get("variant_id") == media["variant_id"] and i["status"] == "verified")
@@ -876,8 +948,14 @@ def require_product_sample(store, product_id):
                        (row["source"], row["view"], row.get("variant_id"))), None)
         if source is None and row.get("variant_id") is None:
             source = next(s for s in product["sources"] if (s["file"], s["view"]) == (row["source"], row["view"]))
+        if source is None and groups and len(groups) == 1 and row.get("variant_id") == groups[0]["representative"]:
+            source = next((s for s in product["sources"] if (s["file"], s["view"], s["variant_id"]) ==
+                           (row["source"], row["view"], None)), None)
+        if source is None:
+            raise ValueError("商品成图缺少该视觉变体的原图证据")
         require_rights(store, source)
         role = row.get("shot_brief")
+        frontal_heroes += int(media.get("variant_id") is not None and VIEWS.get(row["view"]) == "main")
         role_key = (role, media.get("variant_id"))
         if (row.get("generator") != "ImageGen" or row["operation"] not in {"background", "composite"}
                 or role not in product["shot_briefs"] or role_key in variant_roles or media["sha256"] in hashes):
@@ -893,10 +971,19 @@ def require_product_sample(store, product_id):
         hashes.add(media["sha256"])
         variant_roles.add(role_key)
         distinct_roles.add(role)
-    min_roles = min(4 if len(product.get("variant_ids", [])) > 1 else 5, len(product["shot_briefs"]))
+    min_roles = 1 if variant_heroes_only else min(
+        4 if len(product.get("variant_ids", [])) > 1 else 5, len(product["shot_briefs"]))
     if len(distinct_roles) < min_roles:
         raise ValueError(f"每件商品需覆盖至少 {min_roles} 个互异镜头目的，避免同构图凑数")
-    if len(product.get("variant_ids", [])) > 1:
+    if groups:
+        representatives = Counter(group["representative"] for group in groups)
+        hero_media = [media for media in approved if media.get("variant_id") is not None]
+        shared_count = len(approved) - len(hero_media)
+        if (Counter(media["variant_id"] for media in hero_media) != representatives
+                or frontal_heroes != len(hero_media)
+                or (shared_count != 0 if variant_heroes_only else not 4 <= shared_count <= 6)):
+            raise ValueError("每组视觉变体需一张代表主图，其他图片须符合本商品已登记配额")
+    elif len(product.get("variant_ids", [])) > 1:
         variant_counts = Counter(m["variant_id"] for m in approved if m.get("variant_id") is not None)
         multi_shot_variants = [vid for vid, cnt in variant_counts.items() if cnt > 1]
         if len(multi_shot_variants) > 1:
@@ -913,13 +1000,17 @@ def require_product_sample(store, product_id):
 
 
 def completion_record(store, payload):
+    return _completion_record(store, payload)
+
+
+def _completion_record(store, payload, sample=None, product=None):
     from .state import current
     bound_version(store, payload)
     fact_data = store.read("store-facts.json")
     record_version = payload.get("facts_version")
-    product = product_record(store, payload["product_id"])
+    product = product if product is not None else product_record(store, payload["product_id"])
     key = product["product_id"]
-    sample = require_product_sample(store, key)
+    sample = sample if sample is not None else require_product_sample(store, key, product=product)
     after = payload["after"]
     if any(after.get(k) != sample["listing"][k] for k in LISTING_FIELDS):
         raise ValueError("后台回读与四项文案不一致")
@@ -945,10 +1036,31 @@ def completion_record(store, payload):
     views = payload["variant_evidence"]
     if not product["variant_ids"] or set(views) != set(product["variant_ids"]):
         raise ValueError("请逐变体切换前台并检查媒体、价格、库存与购买状态")
+    if product.get("visual_groups"):
+        verified_by_report = {}
+        for path in set(views.values()):
+            report = store.read(store.evidence(path))
+            if (not report.get("coverage_verified") or not report.get("all_images_ok")
+                    or not report.get("variant_images_consistent") or not report.get("all_prices_visible")
+                    or not report.get("availability_consistent") or report.get("any_cjk_options")):
+                raise ValueError("请先修复前台变体报告中的图、价格、可购买状态、翻译或覆盖缺口")
+            verified_by_report[path] = {row["variant_id"]: row for row in report["variants"] if row.get("rendered")}
+        if any(variant not in verified_by_report[path] for variant, path in views.items()):
+            raise ValueError("变体证据报告没有包含对应的 Shopify 变体")
+        if product.get("image_budget", {}).get("variant_heroes_only"):
+            group_images = []
+            for group in product["visual_groups"]:
+                images = {urlsplit(verified_by_report[views[variant]][variant].get("image_src") or "").path
+                          for variant in group["variant_ids"]}
+                if len(images) != 1 or "" in images:
+                    raise ValueError("同颜色同款式的各尺码须共同显示该组主图")
+                group_images.append(images.pop())
+            if len(set(group_images)) != len(group_images):
+                raise ValueError("不同颜色或视觉款式须呈现各自的主图")
     translated_views = payload.get("translation_evidence", {})
     if not isinstance(translated_views, dict) or set(translated_views) != set(sample["translations"]):
         raise ValueError("请逐市场打开实际译文并记录四项文案回读")
-    for path in [*views.values(), *translated_views.values()]:
+    for path in set(views.values()) | set(translated_views.values()):
         proofs[path] = fingerprint(store, path)
     return dict(shop_domain=store.shop, facts_version=record_version, product_id=key, action_id=identifier,
                 after=after, variant_evidence=views, translation_evidence=translated_views,
@@ -970,9 +1082,9 @@ def catalog_products(store):
     return inventory["products"]
 
 
-def require_completion(store, key):
+def require_completion(store, key, *, sample=None, product=None):
     record = store.read(store.evidence(product_file(key, "complete")))
-    if record["product_id"] != key or completion_record(store, record) != record:
+    if record["product_id"] != key or _completion_record(store, record, sample, product) != record:
         raise ValueError(f"商品 {key} 的图文或证据已有变化，请重新验收")
 
 
@@ -982,12 +1094,12 @@ def catalog_status(store):
         key = product["product_id"]
         row = dict(product_id=key, sku=product["sku"], title=product["source_title"])
         try:
-            require_product_sample(store, key)
+            sample = require_product_sample(store, key, product=product)
         except (ValueError, OSError, KeyError, TypeError) as error:
             row.update(status="needs_review", next_action=f"补齐商品对标、原始规格、套图或文案审查。{error}")
         else:
             try:
-                require_completion(store, key)
+                require_completion(store, key, sample=sample, product=product)
             except (ValueError, OSError, KeyError, TypeError) as error:
                 row.update(status="ready_to_write", next_action=f"核对 Shopify 当前原生图文，按需写入并逐变体读回。{error}")
             else:
@@ -997,10 +1109,10 @@ def catalog_status(store):
 
 
 def require_catalog_complete(store):
-    keys = [product["product_id"] for product in catalog_products(store)]
-    for key in keys:
-        require_completion(store, key)
-    return keys
+    products = catalog_products(store)
+    for product in products:
+        require_completion(store, product["product_id"], product=product)
+    return [product["product_id"] for product in products]
 
 
 def media_plan(store):
@@ -1012,12 +1124,14 @@ def media_plan(store):
     max_total = 0
     for product in inventory.get("products", []):
         variants = list(product.get("variant_ids", []))
-        # Count distinct source-image variant IDs (visual colors/styles) when available; fall back to variant_ids count.
-        source_variants = {s.get("variant_id") for s in product.get("sources", []) if s.get("variant_id") is not None}
-        visual_variants = max(1, len(source_variants) if source_variants else len(variants))
+        groups = product.get("visual_groups")
+        budget = product.get("image_budget", {})
+        visual_variants = (budget["extra_visual_variant_main_shots"] + 1
+                           if "extra_visual_variant_main_shots" in budget else max(1, len(variants)))
         extra_variants = max(0, visual_variants - 1)
-        prod_min = 5 + extra_variants
-        prod_max = 7 + extra_variants
+        primary_range = budget.get("primary_set_range", [5, 7])
+        shared_range = budget.get("shared_gallery_range", [4, 6])
+        prod_min, prod_max = budget.get("recommended_total_range", [5 + extra_variants, 7 + extra_variants])
         min_total += prod_min
         max_total += prod_max
         rows.append(dict(
@@ -1027,12 +1141,13 @@ def media_plan(store):
             category=product.get("category", ""),
             total_shopify_variants=len(variants),
             distinct_visual_variants=visual_variants,
-            primary_full_set=[5, 7],
-            shared_gallery_shots=[4, 6],
+            visual_groups=groups,
+            primary_full_set=primary_range,
+            shared_gallery_shots=shared_range,
             extra_variant_main_shots=extra_variants,
             extra_variant_scene_shots=0,
             recommended_image_range=[prod_min, prod_max],
-            rule="主款 1 张棚拍主图 + 4–6 张共享场景/细节/功能图（variant_id: null）；其余每个视觉变体仅做 1 张同影棚主图，0 张额外场景图；纯尺码变体直接复用同色主图。",
+            rule=budget.get("variant_rule", "沿用此商品已登记的图片配额，同款同色尺码共用主图。"),
         ))
     return dict(
         shop_domain=store.shop,
@@ -1095,7 +1210,7 @@ body{{margin:0;background:#f7f7f5;color:#1a1a1a;font:14px/1.5 -apple-system,Blin
 .empty{{color:#888}}
 </style></head><body><div class="wrap">
 <div class="top"><h1>{escape(store.shop)} — 商品原创套图审核总览</h1>
-<p class="meta">共 {len(cards)} 款商品 · 已审成品图 {total_approved} 张（遵循「主款 5–7 张完整套图 + 其余视觉变体各 1 张棚拍主图」标准）</p></div>
+<p class="meta">共 {len(cards)} 款商品 · 已审成品图 {total_approved} 张 · 同颜色同款式共用主图</p></div>
 {''.join(cards)}
 </div></body></html>"""
     rel_out = "goods/media-gallery.html"

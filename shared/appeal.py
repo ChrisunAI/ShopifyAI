@@ -269,12 +269,12 @@ def _load_audit_reports(store, audit_summary=None):
 def _recommended_wait_window(attempt, has_account_risk):
     if attempt >= 2 or has_account_risk:
         return (
-            "建议等待 GMC 冷却期完全结束，并在全部站内修复与 Feed 同步完成后至少静置 2 个工作日（48 小时以上），"
-            "确认极简核对项全部对齐后再点击「申请复审」"
+            "按 GMC 显示的冷却期与复审资格操作。站内修复和 Feed 同步生效后，"
+            "先核对账号问题及最新商品状态，再点击「申请复审」"
         )
     return (
-        "建议在全部站内修改生效后等待 1–2 个工作日（24–48 小时），"
-        "让 Google 爬虫重新抓取更新页面并完成商品 Feed 同步后再点击「申请复审」"
+        "全部站内修复与 Feed 同步生效后，核对 GMC 最新账号及商品状态，"
+        "在界面开放时点击「申请复审」"
     )
 
 
@@ -591,7 +591,7 @@ def _render_pre_submit_checklist_md(diag, post_summary):
         lines.append("- [ ] 确认 GMC 后台商品状态已同步最新页面内容。")
     lines.extend(
         [
-            "- [ ] 确认站内修改已静置 **1–2 个工作日（24–48 小时）**，确保 Google 爬虫已抓取最新页面与政策。",
+            "- [ ] 确认修改已在公开网站与商品数据中生效。按 GMC 当前显示的状态和复审资格操作。",
             "",
             "## 已通过复验的公开站点入口",
             "",
@@ -635,7 +635,7 @@ def _render_bilingual_appeal_md(store, diag, fix_log, post_summary):
     lines = [
         f"# {brand} GMC 申诉说明（中英对照）",
         "",
-        "> 说明：若 GMC 界面仅提供一键「Request review / 申请复审」按钮而无申诉输入框，请直接按《GMC_复审前核对清单.md》等待 1–2 个工作日后点击复审；若需填写申诉表单或回复审核邮件，可直接复制下方英文正文。",
+        "> 若 GMC 界面仅提供「申请复审」按钮，完成复审前核对后按界面提示提交。若界面要求补充说明，可使用下方英文正文。",
         "",
         "---",
         "",
@@ -713,6 +713,8 @@ def export_pack(store, case_id, payload):
         post_summary = store.read("evidence/audit/audit-summary.json")
 
     post_checked = post_summary.get("checked_at")
+    if post_summary.get("scope") not in {None, "public"}:
+        raise ValueError("申诉需要未登录访客的全市场公开复查，请补跑公开巡检")
     if not post_checked:
         raise ValueError("当前巡检报告缺少复验时间戳，请重新运行公开站全市场巡检")
     if had_site_blockers and instant(post_checked) < instant(diag["diagnosed_at"]):
