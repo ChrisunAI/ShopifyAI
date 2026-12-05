@@ -84,6 +84,10 @@ export function parseThemeListJson(stdout) {
   })).filter((item) => item.id);
 }
 
+export function authAliasForShop(shop) {
+  return normalizeShop(shop).replace(/\.myshopify\.com$/i, '');
+}
+
 function runShopify(args, { cwd = ROOT, timeoutMs = 180000 } = {}) {
   const env = buildAugmentedEnv();
   const cmd = process.platform === 'win32' ? 'shopify.cmd' : 'shopify';
@@ -91,6 +95,8 @@ function runShopify(args, { cwd = ROOT, timeoutMs = 180000 } = {}) {
     cwd,
     env,
     encoding: 'utf-8',
+    // Feed newline so "Press any key to open the login page on your browser" opens immediately without hanging
+    input: '\n',
     timeout: timeoutMs,
     maxBuffer: 20 * 1024 * 1024,
   });
@@ -103,18 +109,23 @@ function runShopify(args, { cwd = ROOT, timeoutMs = 180000 } = {}) {
 }
 
 /**
- * Execute a Shopify CLI command with automatic store-switch auth recovery:
- * If CLI fails with permission/account mismatch (very common when switching from Store A to Store B),
- * automatically runs `shopify auth logout` and retries once so the browser OAuth flow opens cleanly
- * for the new store — NEVER telling the employee "no permission" or dumping CLI commands.
+ * Execute a Shopify CLI command with per-store `--auth-alias` isolation + automatic auth recovery:
+ * 1. Every store uses its own `--auth-alias <store_handle>` so switching between stores on the same
+ *    Mac mini M4 never invalidates or clashes with another store's login!
+ * 2. If CLI still fails with permission/account mismatch, automatically runs `shopify auth logout`
+ *    and retries once so browser OAuth opens cleanly — NEVER dumping CLI/PowerShell commands to employees.
  */
 function runShopifyWithAuthRecovery(args, opts = {}) {
-  let res = runShopify(args, opts);
+  const shop = opts.shop ? normalizeShop(opts.shop) : '';
+  const effectiveArgs = shop && !args.includes('--auth-alias')
+    ? [...args, '--auth-alias', authAliasForShop(shop)]
+    : args;
+  let res = runShopify(effectiveArgs, opts);
   if (res.status === 0) return { ...res, auth_recovered: false };
   const combined = `${res.stderr}\n${res.stdout}\n${res.error}`;
   if (isAuthOrPermissionError(combined)) {
     runShopify(['auth', 'logout'], { cwd: opts.cwd || ROOT, timeoutMs: 30000 });
-    res = runShopify(args, opts);
+    res = runShopify(effectiveArgs, opts);
     return { ...res, auth_recovered: true };
   }
   return { ...res, auth_recovered: false };
@@ -122,7 +133,7 @@ function runShopifyWithAuthRecovery(args, opts = {}) {
 
 export function listThemes(shop) {
   const cleanShop = normalizeShop(shop);
-  const res = runShopifyWithAuthRecovery(['theme', 'list', '--store', cleanShop, '--json']);
+  const res = runShopifyWithAuthRecovery(['theme', 'list', '--store', cleanShop, '--json'], { shop: cleanShop });
   if (res.status !== 0) {
     throw new Error(`读取店铺主题列表失败（已自动尝试切换授权）：${(res.stderr || res.stdout || res.error).trim()}`);
   }
@@ -131,6 +142,7 @@ export function listThemes(shop) {
   const dawnThemes = themes.filter((t) => isDawnThemeName(t.name));
   return {
     shop_domain: cleanShop,
+    auth_alias: authAliasForShop(cleanShop),
     auth_recovered: res.auth_recovered,
     live_theme: liveTheme,
     live_is_dawn: Boolean(liveTheme && isDawnThemeName(liveTheme.name)),
@@ -151,14 +163,14 @@ export async function ensureLiveDawnTheme(shop, { dawnDir = '', privateRoot = PR
     const targetDawn = info.dawn_themes[0];
     const pub = runShopifyWithAuthRecovery([
       'theme', 'publish', '--store', cleanShop, '--theme', targetDawn.id, '--force',
-    ]);
+    ], { shop: cleanShop });
     if (pub.status !== 0) {
       throw new Error(`自动启用已有 Dawn 主题失败：${(pub.stderr || pub.stdout || pub.error).trim()}`);
     }
     actionTaken = 'published_existing_dawn_to_live';
     info = listThemes(cleanShop);
   } else {
-    // Store does not have Dawn installed yet -> install Dawn cleanly and immediately publish as live theme
+    // Store does not have Dawn installed yet -> install Dawn cleanly and publish as live in one atomic step (--publish)
     const baseDir = dawnDir ? path.resolve(dawnDir) : path.join(privateRoot, cleanShop, 'dawn-source');
     if (!dawnDir) {
       await mkdir(baseDir, { recursive: true, mode: 0o700 });
@@ -171,21 +183,10 @@ export async function ensureLiveDawnTheme(shop, { dawnDir = '', privateRoot = PR
       }
     }
     const pushRes = runShopifyWithAuthRecovery([
-      'theme', 'push', '--store', cleanShop, '--path', baseDir, '--unpublished', '--theme', 'Dawn', '--json',
-    ], { timeoutMs: 240000 });
+      'theme', 'push', '--store', cleanShop, '--path', baseDir, '--unpublished', '--theme', 'Dawn', '--publish', '--json',
+    ], { shop: cleanShop, timeoutMs: 240000 });
     if (pushRes.status !== 0) {
-      throw new Error(`自动安装 Dawn 主题到店铺失败：${(pushRes.stderr || pushRes.stdout || pushRes.error).trim()}`);
-    }
-    info = listThemes(cleanShop);
-    const installed = info.dawn_themes[0];
-    if (!installed) {
-      throw new Error('已推送 Dawn 主题但未能从店铺列表读回 Dawn 主题 ID');
-    }
-    const pub = runShopifyWithAuthRecovery([
-      'theme', 'publish', '--store', cleanShop, '--theme', installed.id, '--force',
-    ]);
-    if (pub.status !== 0) {
-      throw new Error(`已安装 Dawn 主题，但设为在线主题失败：${(pub.stderr || pub.stdout || pub.error).trim()}`);
+      throw new Error(`自动安装并发布 Dawn 主题到店铺失败：${(pushRes.stderr || pushRes.stdout || pushRes.error).trim()}`);
     }
     actionTaken = 'installed_and_published_dawn_to_live';
     info = listThemes(cleanShop);
@@ -221,7 +222,7 @@ export async function pullLiveTheme(shop, outDir, { themeId = '' } = {}) {
   }
   const res = runShopifyWithAuthRecovery([
     'theme', 'pull', '--store', cleanShop, '--theme', targetId, '--path', resolvedOut, '--force',
-  ], { timeoutMs: 240000 });
+  ], { shop: cleanShop, timeoutMs: 240000 });
   if (res.status !== 0) {
     throw new Error(`拉取在线主题失败：${(res.stderr || res.stdout || res.error).trim()}`);
   }
@@ -259,7 +260,7 @@ export function pushLiveTheme(shop, themeDir, { themeId = '', skipCheck = false 
   }
   const push = runShopifyWithAuthRecovery([
     'theme', 'push', '--store', cleanShop, '--theme', targetId, '--allow-live', '--nodelete', '--path', resolvedDir,
-  ], { timeoutMs: 240000 });
+  ], { shop: cleanShop, timeoutMs: 240000 });
   if (push.status !== 0) {
     throw new Error(`推送到在线 Dawn 主题失败：${(push.stderr || push.stdout || push.error).trim()}`);
   }

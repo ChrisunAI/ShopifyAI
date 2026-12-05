@@ -18,7 +18,7 @@
  */
 import { existsSync } from 'node:fs';
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import net from 'node:net';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -218,10 +218,55 @@ export async function resolveChannelOrder(shop, privateRoot = PRIVATE_ROOT) {
   return order;
 }
 
+function isProfileHeldByChrome(profileDir) {
+  if (process.platform !== 'darwin' && process.platform !== 'linux') return false;
+  try {
+    const res = spawnSync('pgrep', ['-f', profileDir], { encoding: 'utf-8', timeout: 2000 });
+    return res.status === 0 && Boolean(String(res.stdout || '').trim());
+  } catch {
+    return false;
+  }
+}
+
+export async function cleanupStaleProfileLocks(profileDir) {
+  // On macOS/Linux, an unexpected reboot or Chrome crash can leave SingletonLock behind
+  // and block future launches. Only remove lock files if NO Chrome process uses this profileDir.
+  if (isProfileHeldByChrome(profileDir)) return false;
+  let removed = false;
+  for (const name of ['SingletonLock', 'SingletonSocket', 'SingletonCookie']) {
+    const target = path.join(profileDir, name);
+    if (existsSync(target)) {
+      await rm(target, { force: true }).catch(() => null);
+      removed = true;
+    }
+  }
+  return removed;
+}
+
+async function waitForProfileUnlock(profileDir, maxMs = 3000) {
+  const deadline = Date.now() + maxMs;
+  while (Date.now() < deadline) {
+    if (!existsSync(path.join(profileDir, 'SingletonLock')) && !isProfileHeldByChrome(profileDir)) {
+      return true;
+    }
+    await new Promise((r) => setTimeout(r, 200));
+  }
+  await cleanupStaleProfileLocks(profileDir);
+  return !existsSync(path.join(profileDir, 'SingletonLock'));
+}
+
+function bringChromeToFrontOnMacOnce() {
+  if (process.platform !== 'darwin') return;
+  try {
+    spawnSync('osascript', ['-e', 'tell application "Google Chrome" to activate'], { timeout: 2000 });
+  } catch { /* non-fatal */ }
+}
+
 export async function launchPersistentAdmin(shop, { headless = true, privateRoot = PRIVATE_ROOT } = {}) {
   const cleanShop = normalizeShop(shop);
   const profileDir = profileDirForShop(cleanShop, privateRoot);
   await mkdir(profileDir, { recursive: true, mode: 0o700 });
+  await cleanupStaleProfileLocks(profileDir);
   const playwright = await resolvePlaywright();
   const meta = await readSessionMeta(cleanShop, privateRoot);
   const savedUa = cleanHeadlessUserAgent(meta.user_agent || '');
@@ -472,7 +517,9 @@ export async function interactiveLoginOnce(shop, { timeoutSeconds = 300, private
   const profileDir = profileDirForShop(cleanShop, privateRoot);
   // Stop any headless daemon holding the profile lock before launching visible Chrome window
   await stopAdminDaemon(cleanShop, { privateRoot });
+  await waitForProfileUnlock(profileDir, 3000);
   const context = await launchPersistentAdmin(cleanShop, { headless: false, privateRoot });
+  let settledLoggedIn = false;
   try {
     const page = context.pages()[0] || await context.newPage();
     // Capture real non-headless User-Agent so subsequent headless calls match 100% identically
@@ -481,8 +528,10 @@ export async function interactiveLoginOnce(shop, { timeoutSeconds = 300, private
       await writeSessionMeta(cleanShop, { user_agent: realUa }, privateRoot);
     }
     await page.goto(adminHomeUrl(cleanShop), { waitUntil: 'domcontentloaded', timeout: 30000 });
+    // Bring login window to front once on macOS so employees immediately see it pop up
+    await page.bringToFront().catch(() => null);
+    bringChromeToFrontOnMacOnce();
     const deadline = Date.now() + Math.max(30, Number(timeoutSeconds) || 300) * 1000;
-    let settledLoggedIn = false;
     while (Date.now() < deadline) {
       const url = page.url();
       if (isAdminLoggedInUrl(url, cleanShop)) {
@@ -519,8 +568,10 @@ export async function interactiveLoginOnce(shop, { timeoutSeconds = 300, private
     return result;
   } finally {
     await context.close();
-    // Optionally spin up warm background daemon immediately after login succeeds so all subsequent ops reuse it
-    if (startDaemonAfter) {
+    // Wait for macOS Chrome to release SingletonLock before spawning background daemon,
+    // and ONLY start daemon when login actually succeeded!
+    if (startDaemonAfter && settledLoggedIn) {
+      await waitForProfileUnlock(profileDir, 3000);
       await startAdminDaemon(cleanShop, { privateRoot }).catch(() => null);
     }
   }

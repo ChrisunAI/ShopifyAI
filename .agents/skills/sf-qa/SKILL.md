@@ -9,8 +9,8 @@ description: 建站助手内部的自动化全站巡检、GMC 虚假陈述预审
 
 ## 1. 必须先运行仓库全市场自动化巡检（系统自动覆盖全部市场，严禁跳过）
 
-- 无论草稿验收还是发布后公开复查，都**必须先运行系统自动编排命令**：
-  `python3 scripts/factory.py audit SHOP [--preview-theme-id <草稿主题ID>] [--password <访问密码(如有)>] [--forbidden "<后台注册主体名(如有)>"]`（员工无需懂或手动输入 `/fr-fr` 等市场路径；系统会自动从 `store-facts.json` / `pages/*.json` 读取**全部已开通市场的域名与子目录**、对外法定主体名、信用卡收款配置与语言，逐市场自动跑完 `browser.mjs audit`，并汇总生成中文总报告 `evidence/audit/AUDIT-SUMMARY.md` 与各市场 `storefront-audit.md`）。仅在纯无状态临时抽查某个独立网址时才直接调用 `node scripts/browser.mjs audit <URL> <OUT_DIR> ...`。
+- 无论新建站在线 Dawn 验收还是老店草稿/公开复查，都**必须先运行系统自动编排命令**：
+  `python3 scripts/factory.py audit SHOP [--preview-theme-id <老店草稿主题ID(仅老店)>] [--password <访问密码(如有)>] [--forbidden "<后台注册主体名(如有)>"]`（员工无需懂或手动输入 `/fr-fr` 等市场路径；系统会自动从 `store-facts.json` / `pages/*.json` 读取**全部已开通市场的域名与子目录**、对外法定主体名、信用卡收款配置与语言，逐市场自动跑完 `browser.mjs audit`，并汇总生成中文总报告 `evidence/audit/AUDIT-SUMMARY.md` 与各市场 `storefront-audit.md`）。仅在纯无状态临时抽查某个独立网址时才直接调用 `node scripts/browser.mjs audit <URL> <OUT_DIR> ...`。
 - 巡检自动滚动触发懒加载图并采集 **1440px 桌面端（首页、商品页、About Us、政策页）** 与 **390px 移动端（首页、商品页）** 截图，自动检测：
   - **全市场覆盖与防跳回默认市场核验**：自动按每个已开通市场的真实前缀（如 `/`、`/fr-fr`、`/de-de`）检查全部默认政策页、本地化导航/分类链接与商品页，逐页列出**实际打开网址与实际市场**；若任意页面跳回默认市场或跳往其他市场，自动标为**「未验证」**并记 P1 阻断；若页面 `hreflang` 暴露了未纳入本次巡检的其他在线市场入口，也会自动报警提示补检；向员工汇报预审摘要时必须用大白话写清「实际核验了哪些国家/市场」；
   - 死链、破图、横向溢出（含首页/分类页/商品页 390px）、**手机端防冗长检测（390px 首页总高 > 7600px 自动预警，确保移动端采用 2 列紧凑与横向滑动轨而非冗长竖堆）**、模板占位词（含 `[INSERT ...]`）、非中文站中文及变体中文残留、后台注册主体防泄露、GMC 禁用医疗/绝对承诺话术；

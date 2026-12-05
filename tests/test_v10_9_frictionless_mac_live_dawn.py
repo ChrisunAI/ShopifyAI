@@ -164,6 +164,7 @@ class V109FrictionlessMacLiveDawnTest(unittest.TestCase):
             "  loggedInOk: adm.isAdminLoggedInUrl('https://admin.shopify.com/store/demo/products', 'demo.myshopify.com'),"
             "  loggedInBlocked: adm.isAdminLoggedInUrl('https://admin.shopify.com/store/demo/challenge', 'demo.myshopify.com'),"
             "  authErr: thm.isAuthOrPermissionError(\"You don't have permission to access this store\"),"
+            "  authAlias: thm.authAliasForShop('my-brand-us.myshopify.com'),"
             "  dawnName: thm.isDawnThemeName('Dawn 15.4.1'),"
             "  parsed: thm.parseThemeListJson('warning\\n[{\"id\":123,\"name\":\"Dawn\",\"role\":\"live\"}]'),"
             "};"
@@ -178,14 +179,22 @@ class V109FrictionlessMacLiveDawnTest(unittest.TestCase):
         self.assertTrue(data["loggedInOk"])
         self.assertFalse(data["loggedInBlocked"])
         self.assertTrue(data["authErr"])
+        self.assertEqual(data["authAlias"], "my-brand-us")
         self.assertTrue(data["dawnName"])
         self.assertEqual(data["parsed"], [{"id": "123", "name": "Dawn", "role": "live"}])
 
         admin_src = admin_script.read_text(encoding="utf-8")
+        theme_src = theme_script.read_text(encoding="utf-8")
         self.assertIn("--headless=new", admin_src)
         self.assertIn("ignoreDefaultArgs: ['--enable-automation']", admin_src)
         self.assertIn("ensureAdminSession", admin_src)
         self.assertIn("startAdminDaemon", admin_src)
+        self.assertIn("cleanupStaleProfileLocks", admin_src)
+        self.assertIn("bringChromeToFrontOnMacOnce", admin_src)
+        self.assertIn("startDaemonAfter && settledLoggedIn", admin_src)
+        self.assertIn("--auth-alias", theme_src)
+        self.assertIn("--publish", theme_src)
+        self.assertIn("input: '\\n'", theme_src)
 
     def test_mac_path_augmentation_doctor_skills_and_release_bundle(self):
         env = audit.augmented_path_env({"PATH": "/usr/bin:/bin"})
@@ -197,7 +206,8 @@ class V109FrictionlessMacLiveDawnTest(unittest.TestCase):
             capture_output=True, text=True, encoding="utf-8", check=True,
         )
         doc = json.loads(proc.stdout)
-        self.assertEqual(doc["version"], "10.9.0")
+        version_str = (ROOT / "VERSION").read_text(encoding="utf-8").strip()
+        self.assertEqual(doc["version"], version_str)
         self.assertTrue(doc["direct_live_dawn_supported"])
         self.assertTrue(doc["theme_cli_helper"])
         self.assertTrue(doc["admin_session_helper"])
@@ -207,6 +217,7 @@ class V109FrictionlessMacLiveDawnTest(unittest.TestCase):
         setup_md = (ROOT / ".agents/skills/sf-setup/SKILL.md").read_text(encoding="utf-8")
         design_md = (ROOT / ".agents/skills/sf-design/SKILL.md").read_text(encoding="utf-8")
         install_sh = (ROOT / "scripts/install.sh").read_text(encoding="utf-8")
+        mac_guide = (ROOT / "docs/MAC-MINI-GUIDE.md").read_text(encoding="utf-8")
 
         self.assertIn("零命令行 / 零 PowerShell", agents_md)
         self.assertIn("theme-ensure-dawn", agents_md)
@@ -217,18 +228,21 @@ class V109FrictionlessMacLiveDawnTest(unittest.TestCase):
         self.assertIn("theme-push-live", design_md)
         self.assertIn("严禁让员工手动上传 ZIP", design_md)
         self.assertIn("/opt/homebrew/bin", install_sh)
+        self.assertIn("Mac mini M4", mac_guide)
 
         rel_paths = {p.relative_to(ROOT).as_posix() for p in release.sources()}
         self.assertIn("scripts/theme-cli.mjs", rel_paths)
+        self.assertIn("docs/MAC-MINI-GUIDE.md", rel_paths)
         with tempfile.TemporaryDirectory() as tmp:
-            archive = Path(tmp) / "v10.9.0.zip"
+            archive = Path(tmp) / f"v{version_str}.zip"
             with ZipFile(archive, "w") as zf:
                 for src_file in release.sources():
                     zf.write(src_file, f"{release.PROJECT_NAME}/{src_file.relative_to(ROOT).as_posix()}")
             with ZipFile(archive) as zf:
                 names = set(zf.namelist())
                 self.assertIn(f"{release.PROJECT_NAME}/scripts/theme-cli.mjs", names)
-                self.assertEqual(zf.read(f"{release.PROJECT_NAME}/VERSION").decode("utf-8").strip(), "10.9.0")
+                self.assertIn(f"{release.PROJECT_NAME}/docs/MAC-MINI-GUIDE.md", names)
+                self.assertEqual(zf.read(f"{release.PROJECT_NAME}/VERSION").decode("utf-8").strip(), version_str)
 
 
 if __name__ == "__main__":

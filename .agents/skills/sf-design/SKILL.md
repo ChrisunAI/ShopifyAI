@@ -9,7 +9,7 @@ description: 建站助手内部的首页 ImageGen 素材定制、Dawn 2.0 组件
 
 ## 1. 先建页面、商品系列与多品类导航（消除默认菜单、Products 标题和 404）
 
-- 在推送 Dawn 草稿前，先按 [页面与导航](../sf-pages/SKILL.md) 完成独立页面、内置政策同步及顶部/页脚原生菜单配置；
+- 在推送在线 Dawn 主题前，先按 [页面与导航](../sf-pages/SKILL.md) 完成独立页面、内置政策同步及顶部/页脚原生菜单配置；
 - 按商品品类创建 **2–4 个有意义的 Shopify Collection**（如服饰的 Tops / Dresses / New Arrivals；3C 的 Chargers / Cables / Travel Kits；家居的 Blackout Curtains / Pleated Shades），彻底告别干瘪的默认 `"Products"` 列表页；当系列超过 1 个时，顶部 Header 菜单同步挂载核心主分类入口。
 
 ## 2. 强制使用 ImageGen 按本品类调性定制全站视觉素材
@@ -52,7 +52,7 @@ description: 建站助手内部的首页 ImageGen 素材定制、Dawn 2.0 组件
   - 将生成的 **512×512 方形品牌 Favicon** 与 **Logo** 上传至 Shopify Files 并在蓝图传入 `favicon` / `logo`，`factory.py dawn` 会**自动写入 `config/settings_data.json`（含 `logo_width: 130`，自动统一 PC 页眉、移动端页眉、独立购物车页 `/cart` 与密码页 Logo）**，并同步自动开启 **侧滑抽屉购物车（`cart_type: "drawer"`）**、**关闭滚动隐藏动画（`animations_reveal_on_scroll: false`）**与网格间距（`28 / 36`），绝不遗漏浏览器 Favicon 与购物车页 Logo！
   - 同时配置顶部 Announcement Bar、Header 菜单绑定、支付图标开启与 `Preferences` 社交分享预览图（`1200×630`），清理所有默认占位残留；
   - `factory.py dawn` 会同步打磨 **`templates/search.json`（开启筛选与排序）、`templates/cart.json`、`templates/404.json`、`templates/blog.json`、`templates/article.json`** 的纯白底与舒展排版，确保非核心页面同样无裸奔感；
-  - **全站 Logo 统一必做硬步骤（绝不拖到发布后）**：推送草稿主题时，必须同步进入 **Shopify Admin → Settings → Checkout → Customize**，上传与首页完全一致的品牌 Logo 图片（严禁留成纯文本店名！）并同步品牌主强调色按钮，保存后记录结账品牌化读回证据，保证从首页 → 购物车 → 结账页 100% 品牌一致。
+  - **全站 Logo 统一必做硬步骤（绝不遗漏）**：推送在线 Dawn 主题时，必须同步进入 **Shopify Admin → Settings → Checkout → Customize**，上传与首页完全一致的品牌 Logo 图片（严禁留成纯文本店名！）并同步品牌主强调色按钮，保存后记录结账品牌化读回证据，保证从首页 → 购物车 → 结账页 100% 品牌一致。
   - **换品/改版空集合清理检查**：若店铺曾下架旧品并上架新品，必须核查现有导航与首页商品区是否绑定了已变空的旧集合（防止 Dawn 自动渲染 T 恤 `$19.99` 模板占位卡），及时改绑为新集合或 `/collections/all`。
 
 ## 4. 直接推送至在线 Dawn 主题、双端实拍质检与无缝推进（零断层收口）
