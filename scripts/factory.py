@@ -9,6 +9,7 @@ import subprocess
 import sys
 from pathlib import Path
 from urllib.parse import urlsplit
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 for _stream in (sys.stdout, sys.stderr):
     if hasattr(_stream, "reconfigure"):
@@ -216,6 +217,10 @@ def doctor():
     warnings = []
     if sys.version_info < (3, 10):
         issues.append(f"Python 版本过低（当前 {caps['python']}），需 3.10+")
+    try:
+        ZoneInfo("America/Los_Angeles")
+    except ZoneInfoNotFoundError:
+        issues.append("未安装 IANA 时区数据，需由管理员修复本机安装环境")
     node = re.match(r"^v?(\d+)\.(\d+)", caps.get("node_version", ""))
     if not caps["node"] or node is None or tuple(map(int, node.groups())) < (22, 12):
         issues.append("需要 Node.js 22.12 或更新版本，请由管理员补齐本机环境")

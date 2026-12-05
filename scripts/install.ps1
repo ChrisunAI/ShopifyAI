@@ -100,6 +100,23 @@ if (-not $pyInfo) {
     }
 }
 Write-Host "[1/4] Python 已就绪: $($pyInfo.Version) ($($pyInfo.Cmd))" -ForegroundColor Green
+$pythonArgs = @()
+if ($pyInfo.IsPy) { $pythonArgs += "-3" }
+$timezoneProbe = @'
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+try:
+    ZoneInfo("America/Los_Angeles")
+except ZoneInfoNotFoundError:
+    raise SystemExit(1)
+'@
+& $pyInfo.Cmd @pythonArgs -c $timezoneProbe
+if ($LASTEXITCODE -ne 0) {
+    Write-Host "[1/4] 正在安装目标市场所需的 IANA 时区数据..." -ForegroundColor Yellow
+    & $pyInfo.Cmd @pythonArgs -m pip install --disable-pip-version-check tzdata
+    if ($LASTEXITCODE -ne 0) { throw "IANA 时区数据安装失败。" }
+    & $pyInfo.Cmd @pythonArgs -c $timezoneProbe
+    if ($LASTEXITCODE -ne 0) { throw "IANA 时区数据校验失败。" }
+}
 
 # 2. Shopify CLI 4 requires Node.js 22.12+
 if (-not (Test-NodeReady)) {
@@ -146,12 +163,8 @@ Write-Host "[4/4] Shopify CLI 已就绪: $ShopifyVersion" -ForegroundColor Green
 
 # 5. Run factory doctor & menu verification
 Write-Host "`n=== 运行环境自检 (factory.py doctor) ===" -ForegroundColor Cyan
-if ($pyInfo.IsPy) {
-    & $pyInfo.Cmd -3 "scripts/factory.py" doctor --require-ready
-} else {
-    & $pyInfo.Cmd "scripts/factory.py" doctor --require-ready
-}
+& $pyInfo.Cmd @pythonArgs "scripts/factory.py" doctor --require-ready
 if ($LASTEXITCODE -ne 0) { throw "安装自检未通过。" }
-if ($pyInfo.IsPy) { & $pyInfo.Cmd -3 "scripts/factory.py" menu } else { & $pyInfo.Cmd "scripts/factory.py" menu }
+& $pyInfo.Cmd @pythonArgs "scripts/factory.py" menu
 if ($LASTEXITCODE -ne 0) { throw "员工入口自检未通过。" }
 Write-Host "`n安装与自检完成！现在在 Codex 中打开本文件夹，直接输入「开始建站」即可使用。" -ForegroundColor Green
