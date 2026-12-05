@@ -1,3 +1,4 @@
+import hashlib
 import html
 import re
 
@@ -146,11 +147,72 @@ def _days_range(value):
     return None, None
 
 
+_DAY_RANGE = re.compile(
+    r"(?<![\d.,])(?P<first>\d{1,3})(?:\s*(?:[-–—]|to|à|a|bis|tot|do)\s*(?P<last>\d{1,3}))?\s*"
+    r"(?:business\s+|working\s+|calendar\s+)?"
+    r"(?:(?:days?|jours?(?:\s+ouvr[ée]s)?|tage[n]?|werktage[n]?|dni(?:\s+roboczych)?|dzień|"
+    r"d[íi]as?(?:\s+laborables)?|giorni(?:\s+lavorativi)?|giorno|werkdagen|dagen|dag)\b|个工作日|工作日|个自然日|自然日|天)",
+    re.I,
+)
+_REFUND_RECEIPT = re.compile(
+    r"\b(?:receiv(?:e|es|ed|ing) (?:an? |the |your |their )?refund|"
+    r"refund .{0,36}(?:reach(?:es)?|arrive[sd]?)|refund .{0,30}in your account|"
+    r"re(?:cev|çoi)\w+.{0,20}remboursement|rückerstattung.{0,35}erhalten|"
+    r"otrzym\w+.{0,20}zwrot|recib\w+.{0,20}reembolso|ricev\w+.{0,25}rimborso|"
+    r"terugbetaling.{0,30}bijgeschreven)\b|到账",
+    re.I,
+)
+_REFUND_ISSUE = re.compile(
+    r"\b(?:issue|issued|process|processed|processing|send|sent)\b.{0,75}\brefunds?\b|"
+    r"\brefunds?\b.{0,60}\b(?:issued|processed|processing|sent)\b|"
+    r"d[ée]lai de (?:traitement|remboursement)|bearbeitungsdauer der erstattung|termin realizacji zwrotu|"
+    r"plazo de reembolso|tempi di rimborso|terugbetalingstermijn|发起退款|退款处理", re.I,
+)
+
+
 def _refund_days_number(timeline):
-    nums = [int(n) for n in re.findall(r"\d+", str(timeline or ""))]
-    if not nums:
-        return ""
-    return str(max(nums))
+    matches = list(_DAY_RANGE.finditer(str(timeline or "")))
+    if len(matches) != 1:
+        return None
+    match = matches[0]
+    return str(max(int(match["first"]), int(match["last"] or match["first"])))
+
+
+def refund_timings(fields):
+    published = str(fields.get("returns.refund_timeline") or "")
+    issued = re.split(r"[.!?。；;]\s*", published, maxsplit=1)[0]
+    # Approval/merchant action and funds reaching the buyer are different events.
+    receipt = str(fields.get("returns.refund_receipt_timeline") or "")
+    if not _REFUND_RECEIPT.search(receipt):
+        receipt = next((sentence.strip() for sentence in re.split(r"[.!?。；;]\s*", published)
+                        if _REFUND_RECEIPT.search(sentence) and _refund_days_number(sentence) is not None), "")
+    return dict(
+        refund_processing_time=published,
+        refund_issue_days=(None if _REFUND_RECEIPT.search(issued) else
+                           _refund_days_number(issued) or _refund_days_number(published)),
+        refund_receipt_time=receipt,
+        refund_receipt_days=_refund_days_number(receipt),
+    )
+
+
+def policy_refund_matches(text, expected, *, receipt=False):
+    pattern = _REFUND_RECEIPT if receipt else _REFUND_ISSUE
+    if pattern.search(expected) and qa.words(expected).strip(" .。") in qa.words(text):
+        return True
+    # The source can phrase a confirmed claim differently in the native checkout policy.
+    # Match only a day range in an explicit refund clause, never the separate return window.
+    expected_matches = list(_DAY_RANGE.finditer(qa.words(expected)))
+    if len(expected_matches) != 1:
+        return False
+    found = set()
+    for clause in re.split(r"[.!?。；;]", qa.words(text)):
+        for anchor in pattern.finditer(clause):
+            after = _DAY_RANGE.search(clause[anchor.end():anchor.end() + 120])
+            before = list(_DAY_RANGE.finditer(clause[max(0, anchor.start() - 45):anchor.start()]))
+            match = after or (before[-1] if before else None)
+            if match:
+                found.add(match[0])
+    return found == {qa.words(expected_matches[0][0])}
 
 
 def _shipping_fee_choice(fee_val):
@@ -166,20 +228,54 @@ def _shipping_fee_choice(fee_val):
     return dict(is_free=False, option=format_value(fee_val), amount="", currency="")
 
 
+def shipping_time_matches(text, field, expected):
+    labels = {
+        "handling_days": r"handling|processing|préparation|bearbeitung|przygotowa\w*|realizacj\w*|preparaci[oó]n|preparazione|verwerking",
+        "transit_days": r"transit|acheminement|lieferzeit|transport\w*|doręczenia|dostawy|tr[aá]nsito|transito|bezorgtijd|vervoerstijd",
+    }
+    target = qa.normalize(f"market.US.shipping.{field}", expected)
+    other = next(pattern for name, pattern in labels.items() if name != field)
+    for segment in re.split(r"[.!?。；;]", qa.words(text)):
+        for field_word in re.finditer(rf"\b(?:{labels[field]})\b", segment):
+            tail = re.split(rf"\b(?:{other})\b", segment[field_word.end():field_word.end() + 105], maxsplit=1)[0]
+            matched = _DAY_RANGE.search(tail)
+            if matched and (int(matched["first"]), int(matched["last"] or matched["first"])) == target:
+                return True
+    return False
+
+
 def _restocking_choice(restocking_fee):
     text = str(restocking_fee or "").strip().lower()
-    if not text or text.startswith("0") or "no restocking" in text or "none" in text or "free" in text or "没有费用" in text:
+    if (re.fullmatch(r"(?:[$€£]\s*)?0(?:[.,]0+)?(?:\s*(?:%|[a-z]{3}|\([^)]*\)))?", text)
+            or text in {"no restocking fee", "none", "free", "没有费用"}):
         return "没有费用"
-    return str(restocking_fee).strip()
+    return str(restocking_fee).strip() if text else "按公开退货政策核对重新上架费"
 
 
 def _return_label_choice(label_source, shipping_payer):
-    combined = f"{label_source or ''} {shipping_payer or ''}".lower()
-    if any(tok in combined for tok in ("customer", "buyer", "顾客", "客户")):
+    label = str(label_source or "").strip()
+    payer = str(shipping_payer or "").strip()
+    combined = f"{label} {payer}".casefold()
+    customer = any(tok in combined for tok in ("customer", "buyer", "acheteur", "顾客", "客户"))
+    merchant = any(tok in combined for tok in ("prepaid", "free", "merchant", "免费", "商家"))
+    if customer and merchant:
+        return f"按退货原因分别核对标签和费用：{label} {payer}".strip()
+    if customer:
         return "由客户负责"
-    if any(tok in combined for tok in ("prepaid", "free", "merchant", "免费", "商家")):
-        return "免费提供退货标签（由商家负责）"
-    return "由客户负责"
+    if merchant and label:
+        return f"按政策选择标签来源及费用：{label}"
+    return f"按公开退货政策核对标签来源和费用 {label} {payer}".strip()
+
+
+def _return_setup_choices(fields):
+    method = str(fields.get("returns.method") or "").strip()
+    condition = str(fields.get("returns.conditions") or "").strip()
+    return dict(
+        returns="核对公开退货政策是否同时接受有缺陷商品和无缺陷商品",
+        exchanges="核对公开政策是否提供直接换货。退款后重新下单按退货处理",
+        method={"by mail": "邮寄", "in store": "到店"}.get(method.casefold(), f"按公开政策选择 {method}".strip()),
+        condition={"new only": "仅限新商品"}.get(condition.casefold(), f"按公开政策选择 {condition}".strip()),
+    )
 
 
 def report_markdown(report):
@@ -199,7 +295,7 @@ def report_markdown(report):
 
 
 def _render_copy_row(label, value, *, hint="", warn=False):
-    val = str(value or "").strip()
+    val = "" if value is None else str(value).strip()
     esc_label = html.escape(label)
     esc_val = html.escape(val)
     hint_html = f'<div class="hint{" warn-text" if warn else ""}">{html.escape(hint)}</div>' if hint else ""
@@ -207,8 +303,8 @@ def _render_copy_row(label, value, *, hint="", warn=False):
         btn = f'<button type="button" class="copy-btn" data-copy="{esc_val}">复制</button>'
         val_html = f'<code class="val-code">{esc_val}</code>'
     else:
-        btn = '<span class="skip-pill">留空 / 跳过</span>'
-        val_html = '<span class="empty-val">（留空）</span>'
+        btn = '<span class="skip-pill">待核对</span>' if warn else '<span class="skip-pill">留空 / 跳过</span>'
+        val_html = '<span class="empty-val">（待补齐）</span>' if warn else '<span class="empty-val">（留空）</span>'
     return f'<div class="field-row"><div class="field-label">{esc_label}</div><div class="field-main"><div class="field-val">{val_html}{btn}</div>{hint_html}</div></div>'
 
 
@@ -216,7 +312,7 @@ def _render_choice_row(label, choice, *, hint=""):
     esc_label = html.escape(label)
     esc_choice = html.escape(str(choice))
     hint_html = f'<div class="hint">{html.escape(hint)}</div>' if hint else ""
-    return f'<div class="field-row"><div class="field-label">{esc_label}</div><div class="field-main"><div class="field-val"><span class="choice-pill">✓ {esc_choice}</span></div>{hint_html}</div></div>'
+    return f'<div class="field-row"><div class="field-label">{esc_label}</div><div class="field-main"><div class="field-val"><span class="choice-pill">{esc_choice}</span></div>{hint_html}</div></div>'
 
 
 def render_gmc_card_html(output):
@@ -232,7 +328,7 @@ def render_gmc_card_html(output):
     warn_banner = ""
     if warnings:
         items = "".join(f"<li>{html.escape(w)}</li>" for w in warnings)
-        warn_banner = f'<div class="alert-box"><strong>⚠️ 网站政策一致性提醒（填写 GMC 前请先核对）</strong><ul>{items}</ul></div>'
+        warn_banner = f'<div class="alert-box"><strong>填写卡待核对 · 网站政策一致性提醒</strong><ul>{items}</ul></div>'
 
     ship_cards = []
     for country, ship in output["gmc_shipping_setup"].items():
@@ -252,21 +348,25 @@ def render_gmc_card_html(output):
           {_render_copy_row("订单截止时间", ship["order_cutoff_time"], hint=f"时区选择：{_timezone_label(ship['order_cutoff_timezone'])}")}
           {_render_copy_row("订单处理时间 — 最短（天）", ship["min_handling_days"], hint=f"最长填 {ship['max_handling_days']}，履单时间选「{_weekdays_zh(ship['handling_business_days'])}」")}
           {_render_copy_row("订单处理时间 — 最长（天）", ship["max_handling_days"])}
-          {_render_copy_row("运送时间 — 最短（天）", ship["min_transit_days"], hint=f"运送时间选「所有目的地」，送货时间选「{_weekdays_zh(ship['transit_business_days'])}」，最长填 {ship['max_transit_days']}")}
+          {_render_copy_row("运送时间 — 最短（天）", ship["min_transit_days"], hint=f"运送时间选「所有目的地」，最长填 {ship['max_transit_days']}")}
           {_render_copy_row("运送时间 — 最长（天）", ship["max_transit_days"], hint=f"GMC 自动计算总送货时长应显示：{total_str}（与网站配送政策一致）")}
+          {_render_choice_row("送货工作日", _weekdays_zh(ship["transit_business_days"]) if ship["transit_business_days"] else "按承运商在此市场实际送货日核对")}
           <div class="mini-step">④ 运费</div>
           {_render_choice_row("货币", ship["currency"])}
-          {_render_choice_row("订单金额条件", "默认都不勾选" if fee["is_free"] else "按实际满额条件勾选")}
+          {_render_choice_row("订单金额条件", "按此市场已核对的全单运费设置，金额条件留空")}
           {_render_choice_row("运费类型", fee["option"], hint="与网站结账页实测运费完全一致")}
+          {"" if fee["is_free"] else _render_copy_row("固定运费金额", fee["amount"])}
+          {_render_copy_row("网站配送政策网址（核对用）", ship.get("shipping_policy_url"))}
         </div>""")
 
     ret_cards = []
     for country, ret in output["gmc_return_setup"].items():
-        refund_days = ret.get("refund_processing_days") or ""
+        choices = ret.get("choices", {})
+        refund_days = ret.get("refund_receipt_days")
         refund_hint = (
-            f"网站政策原文：{ret['refund_processing_time']}"
-            if refund_days
-            else "⚠️ 网站退货政策未写明具体退款天数！请先在网站退货政策补写具体天数（如 5 business days）后再填 GMC"
+            f"公开政策中的到账说明：{ret['refund_receipt_time']}"
+            if refund_days is not None
+            else "Google 要填买家收到退款的天数。请先核实收款渠道到账时限，并更新公开退货政策。"
         )
         ret_cards.append(f"""
         <div class="sub-block">
@@ -274,17 +374,20 @@ def render_gmc_card_html(output):
           <div class="mini-step">① 国家/地区和政策</div>
           {_render_copy_row("退货政策的网址*", ret["return_policy_url"], hint="Google 会自动抓取此网址核对一致性")}
           {_render_choice_row("国家/地区", _country_zh(country))}
-          {_render_choice_row("退货", "是，我接受有缺陷和无缺陷商品的退货")}
-          {_render_choice_row("换货", "是，我接受换货")}
+          {_render_choice_row("退货", choices.get("returns", "按公开退货政策选择"))}
+          {_render_choice_row("换货", choices.get("exchanges", "按公开退货政策选择"))}
           <div class="mini-step">② 商品使用情况和退货期限</div>
-          {_render_choice_row("商品状况", "仅限新商品")}
+          {_render_choice_row("商品状况", choices.get("condition", "按公开退货政策选择"))}
           {_render_copy_row("退货期限 — 在特定天数内", ret["return_window_days"], hint="延长退货期限留空跳过")}
+          {_render_choice_row("退货期限起算点（政策核对）", ret.get("return_window_starts_from") or "按公开政策核对")}
           <div class="mini-step">③ 退货方式和费用</div>
-          {_render_choice_row("退货方式", "勾选「邮寄」")}
+          {_render_choice_row("退货方式", choices.get("method", "按公开退货政策选择"))}
           {_render_choice_row("适用于此政策的币种*", output["gmc_shipping_setup"][country]["currency"])}
           {_render_choice_row("退货单（标签）", _return_label_choice(ret.get("return_label_source"), ret.get("return_shipping_cost")))}
+          {_render_choice_row("退货运费承担方（政策原文）", ret.get("return_shipping_cost") or "待核对")}
           {_render_choice_row("重新上架费", _restocking_choice(ret.get("restocking_fee")))}
-          {_render_copy_row("退款处理时间（天数）", refund_days, hint=refund_hint, warn=not refund_days)}
+          {_render_choice_row("网站退款时限（政策原文）", ret.get("refund_processing_time") or "待补齐公开政策")}
+          {_render_copy_row("退款处理时间（天数）", refund_days, hint=refund_hint, warn=refund_days is None)}
         </div>""")
 
     phone_country = _country_zh(reg_country_code)
@@ -342,7 +445,7 @@ def render_gmc_card_html(output):
 <div class="wrap">
   <div class="hero">
     <h1>{html.escape(brand)} — GMC 注册一键复制填写卡</h1>
-    <p>所有信息均与网站当前公开政策 100% 一致。按下面 4 步直接点「复制」粘贴到 Google Merchant Center 即可，切勿填写 Shopify 后台的国内/私人注册主体。</p>
+    <p>按 4 步复制已核对的字段。遇到「按公开政策选择」或「待核对」时，请查看对应市场的公开政策。</p>
     <div class="progress-bar" id="progressBar">
       <span class="p-chip" data-step="1">1. 注册开户</span>
       <span class="p-chip" data-step="2">2. 商家信息</span>
@@ -360,7 +463,7 @@ def render_gmc_card_html(output):
     <div class="step-body">
       {_render_choice_row("Do you sell products online?", "Yes")}
       {_render_copy_row("Your store's website", output["website"])}
-      {_render_choice_row("Do you have a physical store?", "No")}
+      {_render_choice_row("Do you have a physical store?", "按实际是否有顾客可到访的门店选择")}
       {_render_copy_row("Business name*", brand)}
       {_render_choice_row("Registered country", reg_country_display, hint="点 Continue to Merchant Center，然后跳过初始化引导直接进 GMC 后台")}
     </div>
@@ -416,12 +519,27 @@ def render_gmc_card_html(output):
 document.querySelectorAll('.copy-btn').forEach((btn) => {{
   btn.addEventListener('click', async () => {{
     const text = btn.getAttribute('data-copy') || '';
-    try {{ await navigator.clipboard.writeText(text); }} catch {{
+    let copied = false;
+    try {{
+      await navigator.clipboard.writeText(text);
+      copied = true;
+    }} catch {{
       const ta = document.createElement('textarea');
-      ta.value = text; document.body.appendChild(ta); ta.select(); document.execCommand('copy'); ta.remove();
+      ta.value = text;
+      document.body.appendChild(ta);
+      ta.select();
+      try {{ copied = document.execCommand('copy'); }} catch {{ /* clipboard disabled */ }}
+      finally {{ ta.remove(); }}
     }}
-    btn.textContent = '✓ 已复制';
-    btn.classList.add('copied');
+    if (!copied) {{
+      const range = document.createRange();
+      range.selectNodeContents(btn.previousElementSibling);
+      const selection = window.getSelection();
+      selection.removeAllRanges();
+      selection.addRange(range);
+    }}
+    btn.textContent = copied ? '✓ 已复制' : '请手动复制';
+    btn.classList.toggle('copied', copied);
     setTimeout(() => {{ btn.textContent = '复制'; btn.classList.remove('copied'); }}, 1600);
   }});
 }});
@@ -437,34 +555,41 @@ document.querySelectorAll('.step-check').forEach((cb) => {{
 """
 
 
-def export(store):
+def export(store, read_public_policies=None):
+    # Fetch before taking the shop lock, then verify the report still refers to the same content inside it.
+    refreshed = None
+    if read_public_policies and store.read("run-state.json")["mode"] == "live" and store.file("qa-public.json").is_file():
+        readbacks = store.read("qa-public.json").get("policy_readbacks", {})
+        urls = sorted({page["url"] for market in readbacks.values() for page in market.values()})
+        if urls:
+            refreshed = read_public_policies(urls)
     with store.locked():
         run, data = store.read("run-state.json"), store.read("store-facts.json")
+        from .state import _menu_sequence, completed_phases, prepared_actions
+        if run["mode"] == "live" and prepared_actions(store):
+            raise ValueError("有 Shopify 写入待刷新读回，核对后再生成 GMC 资料")
         require_identity_clear(store)
         report = store.read("qa-public.json")
         capture = store.read("capture-public.json")
         current = qa.compare(store, capture)
         if (not report["passed"] or not current["passed"] or report["capture_hash"] != current["capture_hash"]
                 or not qa.fresh(current["completed_at"]) or data["pending_sync"]):
-            raise ValueError("公开复查过期、存在阻断或经营资料有未同步变更")
+            blocked = "；".join(item["reason"] for item in current["issues"]
+                               if item["severity"] in {"P0", "P1"} and item["status"] != "verified_fixed")
+            raise ValueError("公开复查过期、存在阻断或经营资料有未同步变更" + (f"。{blocked[:240]}" if blocked else ""))
+        if read_public_policies and run["mode"] == "live":
+            for market, readbacks in current["policy_readbacks"].items():
+                if any(not refreshed or qa.words(refreshed.get(page["url"], "")) != qa.words(page["text"])
+                       for page in readbacks.values()):
+                    raise ValueError(f"{market} 的公开配送或退货政策在上次复查后有变化，请重新巡检并核对条款")
         approval = run["approvals"].get("D", {})
         public = run["phases"].get("public", {})
-        direct_live_new = run["mode"] == "live" and run.get("shop_use") == "new_store" and approval.get("purpose") in {"live_ready", None}
+        direct_live_new = run["mode"] == "live" and run.get("shop_use") == "new_store" and run["menu"] == "1"
         if direct_live_new:
-            if public.get("facts_version") != data["version"] or public.get("status") not in {"done_verified", "done_with_warning"}:
-                raise ValueError("需要当前在线 Dawn 主题的公开复查与版本核验")
-            if approval:
-                if approval.get("facts_version") != data["version"]:
-                    raise ValueError("需要当前在线 Dawn 主题的公开复查与版本核验")
-                store.evidence(approval["evidence"])
-                expected_theme_id = approval["target"]
-            else:
-                # 3-gate new_store flow (A / C / B without redundant D publish gate): verify B & C are current and match live theme
-                from .state import approval_current
-                if not all(approval_current(run, data, gate, store) for gate in ("B", "C")):
-                    raise ValueError("新建站导出 GMC 前需完成当前版本的 B 视觉方案与 C 商品样板确认")
-                expected_theme_id = run["approvals"]["B"]["target"]
-                store.evidence(run["approvals"]["B"]["evidence"])
+            sequence = _menu_sequence(run)[:-1]
+            if completed_phases(store, run, data, sequence) != sequence:
+                raise ValueError("新建站导出 GMC 前需完成 A、C、B、全店落地和当前版本的公开复查")
+            expected_theme_id = run["approvals"]["B"]["target"]
             if capture.get("unauthenticated_public") is not True or expected_theme_id != report.get("theme_id"):
                 raise ValueError("请在未登录访问中验证同一公开主题及站点")
         else:
@@ -520,21 +645,20 @@ def export(store):
                 handling_business_days=fields.get("shipping.business_days", ["Mon", "Tue", "Wed", "Thu", "Fri"]),
                 min_transit_days=min_t,
                 max_transit_days=max_t,
-                transit_business_days=fields.get("shipping.transit_business_days", ["Mon", "Tue", "Wed", "Thu", "Fri"]),
+                transit_business_days=fields.get("shipping.transit_business_days"),
                 total_estimated_days=[min_h + min_t, max_h + max_t] if None not in (min_h, max_h, min_t, max_t) else None,
                 shipping_fee=fields.get("shipping.fee"),
                 duties=fields.get("shipping.duties"),
                 shipping_policy_url=policy_map.get("shipping", ""),
             )
-            refund_days = _refund_days_number(fields.get("returns.refund_timeline"))
-            if not refund_days:
+            timing = refund_timings(fields)
+            if timing["refund_receipt_days"] is None:
                 policy_consistency_warnings.append(
-                    f"{_country_zh(country)}（{country}）退货政策中的退款处理时间未包含具体数字天数，建议先在网站退货政策补写明确天数（如 5 business days）再提交 GMC。"
+                    f"{_country_zh(country)}（{country}）尚未确认买家收到退款所需天数。填写卡已保留网站退款条款，请先核实到账时限。"
                 )
             gmc_return_setup[country] = dict(
                 target_country=country,
-                accept_returns=True,
-                accept_exchanges=True,
+                choices=_return_setup_choices(fields),
                 return_policy_url=policy_map.get("returns", ""),
                 return_window_days=fields.get("returns.window_days"),
                 return_window_starts_from=fields.get("returns.starts_from"),
@@ -543,13 +667,13 @@ def export(store):
                 exclusions=fields.get("returns.exclusions"),
                 return_shipping_cost=fields.get("returns.shipping_payer"),
                 return_label_source=fields.get("returns.label_source", ""),
-                restocking_fee=fields.get("returns.restocking_fee", "0 (No restocking fee)"),
+                restocking_fee=fields.get("returns.restocking_fee"),
                 return_destination_country=fields.get("returns.destination_country") or country,
                 return_address=return_addr_text,
                 return_address_parsed=_split_address_hint(return_addr_text),
-                refund_processing_time=fields.get("returns.refund_timeline"),
-                refund_processing_days=refund_days,
+                refund_processing_days=timing["refund_receipt_days"],
                 refund_method=fields.get("returns.refund_method"),
+                **timing,
             )
 
         company = {key.removeprefix("company."): val for key, val in values.items() if key.startswith("company.")}
@@ -561,7 +685,8 @@ def export(store):
 
         output = dict(
             mode=run["mode"],
-            status="demo_only" if run["mode"] == "demo" else "internal_review_passed",
+            status=("demo_only" if run["mode"] == "demo" else
+                    "gmc_fields_pending" if policy_consistency_warnings else "internal_review_passed"),
             shop_domain=store.shop,
             website=website_url,
             facts_version=data["version"],
@@ -581,14 +706,14 @@ def export(store):
             policies=report["policy_urls"],
             sources={key: dict(source=entry["source"], verified_at=entry["verified_at"], evidence_ref=entry["evidence_ref"])
                      for key, entry in data["fields"].items() if entry["status"] == "confirmed"},
-            evidence={"review": "qa-public.json", "capture": "capture-public.json"},
+            evidence={"review": "qa-public.json", "capture": "capture-public.json", "capture_hash": report["capture_hash"]},
         )
 
         # 生成员工可直接 4 步照抄的极简 GMC 填写指引（与 GMC 真实界面 1:1 对齐）
         lines = [
             f"# {output['brand']} — GMC 4 步极简填写指引",
             "",
-            "> **推荐直接打开同目录下的 `GMC_一键复制填写卡.html`**（浏览器点一下即可复制每个字段）。以下所有信息均与网站公开政策 100% 一致，**切勿填写 Shopify 后台的国内/私人注册主体**。",
+            "> 打开同目录下的《GMC 一键复制填写卡》可复制已核对字段。标有「核对」的选项请根据当前公开政策选择。商家信息使用已确认的对外经营主体。",
             "",
         ]
         if policy_consistency_warnings:
@@ -605,7 +730,7 @@ def export(store):
             "| --- | --- |",
             "| Do you sell products online? | 选 `Yes` |",
             f"| Your store's website | `{website_url}` |",
-            "| Do you have a physical store? | 选 `No` |",
+            "| Do you have a physical store? | 按实际是否有顾客可到访的门店选择 |",
             f"| Business name* | `{output['brand']}` |",
             f"| Registered country | 选 `{_country_en(reg_country_code)}`（{_country_zh(reg_country_code)}） |",
             "",
@@ -645,7 +770,8 @@ def export(store):
                 "| ③ 如何确定送货时长? | 选 `手动输入具体送货时长` |",
                 f"| ③ 订单截止时间 | 时间 `{ship['order_cutoff_time']}` · 时区 `{_timezone_label(ship['order_cutoff_timezone'])}` |",
                 f"| ③ 订单处理时间（天） | 最短 `{ship['min_handling_days']}` · 最长 `{ship['max_handling_days']}` · 履单时间 `{_weekdays_zh(ship['handling_business_days'])}` |",
-                f"| ③ 运送时间（天） | 所有目的地 · 送货时间 `{_weekdays_zh(ship['transit_business_days'])}` · 最短 `{ship['min_transit_days']}` · 最长 `{ship['max_transit_days']}`（合计 `{total_str}`） |",
+                f"| ③ 运送时间（天） | 所有目的地 · 最短 `{ship['min_transit_days']}` · 最长 `{ship['max_transit_days']}`（合计 `{total_str}`） |",
+                f"| ③ 送货工作日 | {_weekdays_zh(ship['transit_business_days']) if ship['transit_business_days'] else '按承运商在此市场实际送货日核对'} |",
                 f"| ④ 货币 | `{ship['currency']}` |",
                 f"| ④ 运费类型 | 选 `{fee['option']}` |",
                 "",
@@ -656,7 +782,9 @@ def export(store):
             "",
         ]
         for country, ret in gmc_return_setup.items():
-            refund_val = f"`{ret['refund_processing_days']}` 天" if ret.get("refund_processing_days") else "⚠️ 网站退货政策缺具体天数，请先补齐网站政策"
+            choices = ret["choices"]
+            refund_val = (f"`{ret['refund_receipt_days']}` 天 · {ret['refund_receipt_time']}"
+                          if ret["refund_receipt_days"] is not None else "待核对买家到账时限")
             lines += [
                 f"### 目标国家：{_country_zh(country)}（{country}）",
                 "",
@@ -664,15 +792,16 @@ def export(store):
                 "| --- | --- |",
                 f"| ① 退货政策的网址* | `{ret['return_policy_url']}` |",
                 f"| ① 国家/地区 | `{_country_zh(country)}` |",
-                "| ① 退货 | 选 `是，我接受有缺陷和无缺陷商品的退货` |",
-                "| ① 换货 | 选 `是，我接受换货` |",
-                "| ② 商品状况 | 选 `仅限新商品` |",
+                f"| ① 退货 | {choices['returns']} |",
+                f"| ① 换货 | {choices['exchanges']} |",
+                f"| ② 商品状况 | {choices['condition']} |",
                 f"| ② 退货期限 | 选 `在特定天数内`，填 `{ret['return_window_days']}`（延长退货期限跳过） |",
-                "| ③ 退货方式 | 勾选 `邮寄` |",
+                f"| ③ 退货方式 | {choices['method']} |",
                 f"| ③ 适用于此政策的币种* | `{gmc_shipping_setup[country]['currency']}` |",
                 f"| ③ 退货单（标签） | 选 `{_return_label_choice(ret.get('return_label_source'), ret.get('return_shipping_cost'))}` |",
                 f"| ③ 重新上架费 | 选 `{_restocking_choice(ret.get('restocking_fee'))}` |",
-                f"| ③ 退款处理时间（天数） | {refund_val} |",
+                f"| ③ 网站退款时限 | {ret['refund_processing_time']} |",
+                f"| ③ 退款处理时间（天数） | {refund_val}（买家到账） |",
                 "",
             ]
 
@@ -686,7 +815,9 @@ def export(store):
         ]
 
         revision_dir = f"delivery/v{data['version']}"
-        store.text(f"{revision_dir}/GMC_一键复制填写卡.html", render_gmc_card_html(output))
+        card = render_gmc_card_html(output)
+        output["evidence"]["card_sha256"] = hashlib.sha256(card.encode("utf-8")).hexdigest()
+        store.text(f"{revision_dir}/GMC_一键复制填写卡.html", card)
         store.text(f"{revision_dir}/GMC_填写指引.md", "\n".join(lines) + "\n")
         store.write(f"{revision_dir}/GMC_商家资料.json", output)
         issues = {issue["issue_id"]: issue for issue in report["issues"]}

@@ -8,7 +8,7 @@
 
 1. 从 Shopify 按商品 ID、真实变体 ID 和 SKU 取原图与资料，保留本地原件备份。**所有已上架至 Shopify 商品库的图片均默认已获得商用及改图授权（或商家自拍）**，严禁向员工索要商品图授权证明。先选择 1–2 款代表商品制作样板。
 2. **处理员工上传的中文图文与含中文 1688 原图**：员工上传中文标题、中文变体名、中文参数表图或带中文角标的 1688 原图完全正常。中文参数表/对比海报仅用于提取真实规格（写入 `factory_details` 元字段与 `Specifications` Tab），**绝不上传为商品图或直译成文字海报**；带中文贴片的实物原图送入 Codex 内置 ImageGen 图生图时，提示词必须指令彻底剥离全部中文文字、角标、水印、贴片与廉价抠图感，仅 100% 忠实保留产品轮廓、织纹、颜色和真实配件，并重构为目标国家高端独立站统一影棚/室内杂志实拍（全店商品主图共用同一柔和背景色板与光影，呈现立体质感而非死板平面矩形；画面绝对零文字、零乱码英文、零国内环境穿帮）。同时将 Shopify 变体 Option Name 与 Option Value 同步本地化。
-3. 并排对比原图与候选，重点检查 11 项：基础 6 项（`shape,color,details,quantity,view,crop`）+ 净化与旗舰 5 项（`no_foreign_text` 零中文、`no_watermark` 零水印贴片、`no_garbled_text` 零 AI 乱码英文、`target_market_localized` 符合目标国居住审美、`consistent_studio_style` 全店同系列底色光影统一）。候选不合格时重绘。**多变体精准配额铁律（代码层硬拦截）**：主色/主款保留完整 **5–7 张套图**（1 张影棚主图 + 4–6 张公共场景/细节/功能/尺寸图，公共图 `variant_id: null`，第 2 张优先放杂志级使用大景以适配 Collection 悬停切换）；**其余每个不同颜色/款式变体仅生成 1 张同影棚底色专属主图**（挂对应 `variant_id`），**严禁为次要颜色单独再做场景/细节套图**（纯尺码/包装数量变体直接复用同色主图，0 新增生图）。单品合格总图数支持 5–25 张，且公共图 `variant_id: null` 可基于该商品任意已登记原图生成。
+3. 并排对比原图与候选，检查原图保真 6 项（`shape,color,details,quantity,view,crop`）和合规 5 项（`no_foreign_text,no_watermark,no_garbled_text,target_market_localized,consistent_studio_style`）。多变体商品将不同颜色或视觉款式各做一张主图。同款同色尺码关联同一张图，尺寸以变体选项和规格文案展示。两色三尺码生成两张图，并在前台核验六个组合。
 4. 商品图写入前记录旧图库与变体顺序备份。确认样板 C 后，按 **`replace_media: true`（默认替换模式）用全新原创套图正式替换掉旧供应商图**，避免前台残留 1688/中文/同质化旧图。上传优先使用 `scripts/admin-session.mjs upload-files`（无头 `setInputFiles` 一次性批量注入，不弹文件框、不抢鼠标），写入后用 `node scripts/browser.mjs verify-variants` 无头极速核对每个变体前台展示。
 
 ## Codex 执行字段
@@ -22,7 +22,7 @@
 
 先在 Shopify 商品后台清除过滤条件，读完分页，保存列表、商品总数、变体与原图。传给 `goods` 的根对象另含 `inventory_evidence`（该记录的店内文件）及 `inventory_count`。两者用于全量验收。每件商品登记 `category`，可用 `home/apparel/accessories/electronics/window-coverings` 的默认镜头，或提供自己的品类名和 `shot_briefs` 数组（5–7 个互异镜头目的）。
 
-Codex 对每件商品执行内置 ImageGen 原图编辑，留存每张图的生成记录（工具、源文件、请求、输出文件）、原图对照和手机截图。`media-review` 中每张成品另填 `generator: "ImageGen"`、`generation_evidence`、与计划对应的 `shot_brief`。多变体商品中不同颜色/款式变体可以共享同一主图 `shot_brief`，单品合格总图数支持 5–25 张（且至少覆盖 4–5 个互异镜头视角）；无需因为没有授权证明文件或 XMP 标签而阻断制作或写入。
+Codex 对每件商品执行内置 ImageGen 原图编辑，留存每张图的生成记录（工具、源文件、请求、输出文件）、原图对照和手机截图。`media-review` 中每张成品另填 `generator: "ImageGen"`、`generation_evidence`、与计划对应的 `shot_brief`。多变体商品的各颜色或款式共用同一个主图镜头目的，按 `media-plan` 的实际组数验收。无变体商品走既定图文审核。
 
 `listing-review SHOP input.json` 审核具体商品的四项本地化文案（`title,description_html,seo_title,seo_description`）。**必须执行双标题规范**：① 站内显示标题 `title` 保持极简清爽（欧美市场推荐 20–45 字符、硬上限 `≤ 58` 字符；中文站 `≤ 28` 字符），仅写「核心品类 + 关键尺寸」，确保桌面与手机端均在 1–2 行内且严禁供应商货号/竖线堆词；② 搜索标题 `seo_title` 面向搜索引擎长尾关键词（推荐 50–65 字符、硬上限 `≤ 75` 字符），融合核心卖点、适用场景、规格与品牌名。`benchmark` 支持**品类级轻量对标**（`key_selling_points` ≥ 3 条 + `application`，不强制抓取 Amazon ASIN），或可选附真实 Amazon 商品页 `sources`。详情 HTML 须包含至少 3 个清晰的 `<h2>`/`<h3>` 决策章节（核心卖点、规格参数与包装清单、测量/安装与护理指南）。仅在全部声明核实后填 `all_claims_checked: true`。
 

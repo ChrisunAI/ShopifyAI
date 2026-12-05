@@ -11,14 +11,17 @@ import re
 import shutil
 import subprocess
 import sys
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from urllib.parse import urlparse
+from uuid import uuid4
 
 from . import facts
 from .storage import now
 
 ROOT = Path(__file__).resolve().parents[1]
 BROWSER_MJS = ROOT / "scripts/browser.mjs"
+MARKET_TIMEOUT_SECONDS = 360
 
 CARD_METHOD_RE = re.compile(
     r"visa|master|amex|american express|discover|credit|debit|card|shopify payments?|stripe|carte|kreditkarte|tarjeta|carta|creditcard|信用卡|借记卡",
@@ -34,6 +37,11 @@ def _normalize_market_path(raw):
     if not text.startswith("/"):
         text = "/" + text
     return text.rstrip("/").lower()
+
+
+def _market_endpoint(url, prefix):
+    parsed = urlparse(url)
+    return (parsed.scheme.lower(), parsed.netloc.lower(), _normalize_market_path(prefix))
 
 
 def _confirmed_payment_list(confirmed_values, market):
@@ -101,6 +109,8 @@ def augmented_path_env(base_env=None):
     if sys.platform == "darwin":
         home = Path.home()
         extras = [
+            "/opt/homebrew/opt/node@22/bin",
+            "/usr/local/opt/node@22/bin",
             "/opt/homebrew/bin",
             "/opt/homebrew/sbin",
             "/usr/local/bin",
@@ -162,31 +172,28 @@ def detect_system_browser_channel():
 
 
 def _playwright_candidates():
-    candidates = []
     seen = set()
 
-    def add(path_like):
-        if not path_like:
-            return
+    def candidate(path_like):
         p = Path(path_like)
         if p.is_file():
             key = str(p.resolve())
             if key not in seen:
                 seen.add(key)
-                candidates.append(key)
+                yield key
 
     env_pw = os.environ.get("FACTORY_PLAYWRIGHT", "").strip()
     if env_pw:
-        add(env_pw)
+        yield from candidate(env_pw)
 
     for pkg in ("playwright", "playwright-core"):
-        add(ROOT / "node_modules" / pkg / "index.mjs")
+        yield from candidate(ROOT / "node_modules" / pkg / "index.mjs")
 
     for raw_dir in os.environ.get("NODE_PATH", "").split(os.pathsep):
         raw_dir = raw_dir.strip()
         if raw_dir:
             for pkg in ("playwright", "playwright-core"):
-                add(Path(raw_dir) / pkg / "index.mjs")
+                yield from candidate(Path(raw_dir) / pkg / "index.mjs")
 
     search_roots = [
         Path.home() / ".npm/_npx",
@@ -199,12 +206,12 @@ def _playwright_candidates():
         if npx_dir.is_dir():
             for pkg in ("playwright", "playwright-core"):
                 for match in sorted(npx_dir.glob(f"*/node_modules/{pkg}/index.mjs")):
-                    add(match)
+                    yield from candidate(match)
 
     app_data = os.environ.get("APPDATA", "").strip()
     if app_data:
         for pkg in ("playwright", "playwright-core"):
-            add(Path(app_data) / "npm/node_modules" / pkg / "index.mjs")
+            yield from candidate(Path(app_data) / "npm/node_modules" / pkg / "index.mjs")
 
     npm_bin = which_tool("npm")
     if npm_bin:
@@ -222,19 +229,15 @@ def _playwright_candidates():
                 groot = res.stdout.strip()
                 if groot:
                     for pkg in ("playwright", "playwright-core"):
-                        add(Path(groot) / pkg / "index.mjs")
+                        yield from candidate(Path(groot) / pkg / "index.mjs")
         except (OSError, subprocess.TimeoutExpired):
             pass
-
-    return candidates
-
 
 def find_playwright_entry():
     node_bin = which_tool("node")
     if not node_bin:
         return ""
     system_channel = detect_system_browser_channel()
-    fallback_candidate = ""
     env = augmented_path_env()
     for candidate in _playwright_candidates():
         probe = (
@@ -255,11 +258,9 @@ def find_playwright_entry():
             )
         except (OSError, subprocess.TimeoutExpired):
             continue
-        if res.returncode == 0:
+        if res.returncode == 0 or (res.returncode == 2 and system_channel):
             return candidate
-        if res.returncode == 2 and system_channel and not fallback_candidate:
-            fallback_candidate = candidate
-    return fallback_candidate
+    return ""
 
 
 def build_audit_plan(
@@ -365,6 +366,7 @@ def build_audit_plan(
         "shop_domain": store.shop,
         "primary_domain": run_state["primary_domain"],
         "facts_version": fact_data["version"],
+        "content_generation": run_state.get("content_generation", 0),
         "preview_theme_id": str(preview_theme_id or ""),
         "markets": targets,
     }
@@ -425,6 +427,7 @@ def run_store_audit(
     local_fixture=False,
 ):
     """Automatically run browser.mjs audit for EVERY configured market and write a unified Chinese report."""
+    started_at = now()
     plan = build_audit_plan(
         store,
         preview_theme_id=preview_theme_id,
@@ -441,10 +444,17 @@ def run_store_audit(
 
     audited_entries = []
     blocking_issues = []
-    audited_prefixes = set()
+    audited_endpoints = set()
     detected_alternates = []
 
-    for target in plan["markets"]:
+    audit_id = uuid4().hex
+    node = which_tool("node", env) or "node"
+
+    def collect(target):
+        # Each run owns its reports, including when a timed-out market is retried.
+        output_rel = f"evidence/audit/{audit_id}/{target['market'].lower()}"
+        output_dir = str(store.path / output_rel)
+        target = dict(target, output_rel=output_rel, output_dir=output_dir)
         Path(target["output_dir"]).mkdir(parents=True, exist_ok=True)
         if local_fixture:
             runner = (
@@ -463,18 +473,11 @@ def run_store_audit(
                 "  });"
                 "} finally { await browser.close(); }"
             )
-            proc = subprocess.run(
-                [which_tool("node", env) or "node", "--input-type=module", "-e", runner],
-                env=env,
-                capture_output=True,
-                text=True,
-                encoding="utf-8",
-                errors="replace",
-            )
+            cmd = [node, "--input-type=module", "-e", runner]
         else:
             cmd = list(target["command"])
-            if cmd and cmd[0] == "node":
-                cmd[0] = which_tool("node", env) or "node"
+            cmd[:5] = [node, str(BROWSER_MJS), "audit", target["entry_url"], output_dir]
+        try:
             proc = subprocess.run(
                 cmd,
                 env=env,
@@ -482,24 +485,33 @@ def run_store_audit(
                 text=True,
                 encoding="utf-8",
                 errors="replace",
+                timeout=MARKET_TIMEOUT_SECONDS,
             )
+            if proc.returncode != 0:
+                return target, {}, "浏览器巡检中断。请检查该市场的公开访问后重试。"
+            report = store.read(f"{output_rel}/storefront-audit.json")
+            if not isinstance(report.get("market_summary"), dict):
+                return target, {}, "浏览器未生成完整巡检结果。"
+            return target, report, ""
+        except subprocess.TimeoutExpired:
+            return target, {}, f"市场巡检超过 {MARKET_TIMEOUT_SECONDS // 60} 分钟。请检查该市场后重试。"
+        except (OSError, ValueError, AttributeError):
+            return target, {}, "无法启动浏览器或读取本次巡检结果。请重试该市场。"
 
-        if proc.returncode != 0:
-            raise RuntimeError(
-                f"市场 {target['market']} 自动巡检失败（{target['entry_url']}）：\n{proc.stderr.strip() or proc.stdout.strip()}"
-            )
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        collected = list(executor.map(collect, plan["markets"]))
 
-        report_json_path = Path(target["output_dir"]) / "storefront-audit.json"
-        report = json.loads(report_json_path.read_text(encoding="utf-8"))
+    for target, report, failure in collected:
         ms = report.get("market_summary", {})
-        issues = report.get("issues", [])
+        issues = ([{"severity": "P1", "area": "市场巡检", "reason": failure}]
+                  if failure else report.get("issues", []))
         p0 = [i for i in issues if i.get("severity") == "P0"]
         p1 = [i for i in issues if i.get("severity") == "P1"]
         p2 = [i for i in issues if i.get("severity") == "P2"]
         for iss in p0 + p1:
             blocking_issues.append({"market": target["market"], **iss})
 
-        audited_prefixes.add(target["expected_market_path"])
+        audited_endpoints.add(_market_endpoint(target["entry_url"], target["expected_market_path"]))
         for alt in report.get("detected_alternate_markets", []):
             detected_alternates.append(alt)
 
@@ -528,8 +540,8 @@ def run_store_audit(
                 "p0_count": len(p0),
                 "p1_count": len(p1),
                 "p2_count": len(p2),
-                "report_json": f"{target['output_rel']}/storefront-audit.json",
-                "report_md": f"{target['output_rel']}/storefront-audit.md",
+                "report_json": f"{target['output_rel']}/storefront-audit.json" if not failure else "",
+                "report_md": f"{target['output_rel']}/storefront-audit.md" if not failure else "巡检中断",
             }
         )
 
@@ -542,7 +554,7 @@ def run_store_audit(
         if key in seen_alt:
             continue
         seen_alt.add(key)
-        if not market and prefix not in audited_prefixes:
+        if not market and _market_endpoint(alt.get("url", ""), prefix) not in audited_endpoints:
             uncovered.append({"market_prefix": prefix, "url": alt.get("url", ""), "source": alt.get("source", "")})
             blocking_issues.append(
                 {
@@ -555,10 +567,17 @@ def run_store_audit(
 
     markets_verified = sum(1 for item in audited_entries if item["market_fully_verified"])
     all_markets_verified = bool(audited_entries) and markets_verified == len(audited_entries) and not uncovered
+    summary_dir = f"evidence/audit/{audit_id}" if market else "evidence/audit"
     summary = {
         "shop_domain": store.shop,
         "facts_version": plan["facts_version"],
+        "content_generation": plan.get("content_generation", 0),
+        "started_at": started_at,
         "checked_at": now(),
+        "primary_domain": plan.get("primary_domain"),
+        "preview_theme_id": str(preview_theme_id or ""),
+        "scope": "market" if market else "preview" if preview_theme_id or password or local_fixture or use_myshopify else "public",
+        "snapshot_json": f"evidence/audit/{audit_id}/audit-summary.json",
         "markets_total": len(audited_entries),
         "markets_verified": markets_verified,
         "all_markets_verified": all_markets_verified,
@@ -566,9 +585,44 @@ def run_store_audit(
         "markets": audited_entries,
         "uncovered_alternate_markets": uncovered,
         "blocking_issues": blocking_issues,
-        "summary_json": "evidence/audit/audit-summary.json",
-        "summary_md": "evidence/audit/AUDIT-SUMMARY.md",
+        "summary_json": f"{summary_dir}/audit-summary.json",
+        "summary_md": f"{summary_dir}/AUDIT-SUMMARY.md",
     }
-    store.write("evidence/audit/audit-summary.json", summary)
-    store.text("evidence/audit/AUDIT-SUMMARY.md", render_multi_market_summary(summary))
+    with store.locked():
+        if (store.read("store-facts.json")["version"] != summary["facts_version"]
+                or store.read("run-state.json").get("content_generation", 0) != summary["content_generation"]):
+            summary["passed"] = False
+            summary["blocking_issues"].append(
+                {"market": "ALL", "severity": "P1", "area": "巡检版本",
+                 "reason": "巡检期间店铺经营资料或已验证的线上内容发生变更，请复查当前版本。"}
+            )
+        store.write(summary["snapshot_json"], summary)
+        if summary["scope"] != "market":
+            store.write(f"evidence/audit/latest-{summary['scope']}.json", {"ref": summary["snapshot_json"]})
+        store.write(summary["summary_json"], summary)
+        store.text(summary["summary_md"], render_multi_market_summary(summary))
     return summary
+
+
+def public_policy_readbacks(urls):
+    """Read the current public policy URLs in a clean session at GMC export time."""
+    env = augmented_path_env()
+    pw_entry = find_playwright_entry()
+    if pw_entry:
+        env["FACTORY_PLAYWRIGHT"] = pw_entry
+    runner = (
+        f"import {{ chromium, readPublicPolicies }} from {json.dumps(BROWSER_MJS.as_uri())};"
+        "let input = ''; for await (const chunk of process.stdin) input += chunk;"
+        "const browser = await chromium();"
+        "try { console.log(JSON.stringify(await readPublicPolicies(browser, JSON.parse(input)))); }"
+        "finally { await browser.close(); }"
+    )
+    try:
+        result = subprocess.run(
+            [which_tool("node", env) or "node", "--input-type=module", "-e", runner],
+            input=json.dumps(urls), env=env, capture_output=True, text=True, encoding="utf-8",
+            errors="replace", timeout=min(300, 20 + 15 * len(urls)), check=True,
+        )
+        return {item["url"]: item["text"] for item in json.loads(result.stdout)}
+    except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError) as exc:
+        raise ValueError("无法重读当前公开配送和退货政策。请重新完成公开复查后生成填写卡。") from exc

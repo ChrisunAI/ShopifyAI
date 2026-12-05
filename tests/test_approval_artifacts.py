@@ -34,6 +34,18 @@ class ApprovalArtifactsTest(unittest.TestCase):
         self.store.text("dawn-patch/assets/sf-brand.css", "body {font-family: sans-serif}")
         self.assertFalse(self.current("B"))
 
+    def test_legacy_windows_newlines_do_not_change_the_design_approval(self):
+        install_design(self.store, self.proof, "451", "snapshot-1")
+        refs = ("design/blueprint.json", "dawn-patch/assets/sf-brand.css")
+        for ref in refs:
+            file = self.store.file(ref)
+            generated = file.read_bytes()
+            self.assertNotIn(b"\r\n", generated)
+            file.write_bytes(generated.replace(b"\n", b"\r\n"))
+        self.assertTrue(self.current("B"))
+        file.write_bytes(file.read_bytes() + b"body { display: none; }\r\n")
+        self.assertFalse(self.current("B"))
+
     def test_single_product_store_sample_and_source_replacement(self):
         install_sample_selection(self.store, self.proof, ("42",))
         self.assertTrue(self.current("C"))

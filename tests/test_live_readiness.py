@@ -117,15 +117,23 @@ class LiveReadinessTest(unittest.TestCase):
         for rows in (capture["checks"], capture["offers"], capture["pages"], capture["observations"], capture["catalog"].values()):
             for row in rows:
                 row["checked_at"] = observed
+        demo.fixture_browser_audit(self.store, capture)
         self.assertTrue(qa.scan_and_save(self.store, capture)["passed"])
         state.phase(self.store, "public", "done_verified", "Codex", evidence=[self.proof], binding_id=self.binding_id)
-        directory = delivery.export(self.store)
-        state.phase(self.store, "gmc", "done_verified", "Codex", evidence=[self.proof], binding_id=self.binding_id)
+        readbacks = self.store.read("qa-public.json")["policy_readbacks"]["FR"]
+        official = {page["url"]: page["text"] for page in readbacks.values()}
+        with self.assertRaisesRegex(ValueError, "上次复查后有变化"):
+            delivery.export(self.store, read_public_policies=lambda urls: dict.fromkeys(urls, "Published new policy"))
+        directory = delivery.export(self.store, read_public_policies=lambda urls: official)
+        handoff = state.phase(self.store, "gmc", "done_verified", "Codex", evidence=[self.proof], binding_id=self.binding_id)
+        self.assertEqual(handoff["status"], "done_with_warning")
         self.assertEqual(len(list(directory.iterdir())), 4)
         self.assertTrue((directory / "GMC_一键复制填写卡.html").exists())
         guide_text = (directory / "GMC_填写指引.md").read_text(encoding="utf-8")
         self.assertIn("将 Shopify 店铺与 GMC 关联并同步产品", guide_text)
         self.assertNotIn("Google Shopping Feed", guide_text)
+        (directory / "GMC_一键复制填写卡.html").write_text("Old or hand-edited card", encoding="utf-8")
+        self.assertFalse(state.delivery_matches_review(self.store, self.store.read("store-facts.json")))
 
     def test_final_approval_and_publish_are_bound_to_same_revision(self):
         self.prepare_full_build()
@@ -160,6 +168,47 @@ class LiveReadinessTest(unittest.TestCase):
         saved = self.store.read("capture-draft.json")
         url = next(item["location"] for item in saved["checks"] if item["check"] == "checkout")
         self.assertEqual(url, "https://atelier-rivage.example/checkout")
+
+    def test_qa_rejects_browser_blockers_even_if_structured_checks_are_green(self):
+        capture = self.save_draft()
+        ref = capture["browser_audit"]
+        report = self.store.read(ref)
+        report["passed"] = False
+        report["blocking_issues"] = [{"market": "FR", "severity": "P0", "area": "seo-robots", "reason": "Visible noindex"}]
+        self.store.write(ref, report)
+        result = qa.scan_and_save(self.store, capture)
+        self.assertFalse(result["passed"])
+        self.assertTrue(any(item["reason"] == "Visible noindex" for item in result["issues"]))
+        self.assertTrue(any(task["reason"] == "Visible noindex" for task in result["repair_queue"]))
+        demo.fixture_browser_audit(self.store, capture)
+        verified = qa.scan_and_save(self.store, capture)
+        self.assertTrue(verified["passed"], verified["issues"])
+        self.assertTrue(any(item["reason"] == "Visible noindex" and item["status"] == "verified_fixed"
+                            for item in verified["issues"]))
+
+    def test_qa_rejects_refund_conflict_in_the_browser_body(self):
+        capture = self.save_draft()
+        audit = self.store.read(capture["browser_audit"])
+        page_file = audit["markets"][0]["report_json"]
+        published = self.store.read(page_file)
+        refunds = next(p for p in published["pages"] if p["url"].endswith("/refund-policy"))
+        refund = facts.confirmed(self.store.read("store-facts.json"))["market.FR.returns.refund_timeline"]
+        refunds["policy_text"] = f"Remboursements sans délai garanti. Return request window: {refund}."
+        self.store.write(page_file, published)
+        result = qa.compare(self.store, capture)
+        self.assertFalse(result["passed"])
+        self.assertTrue(any("退款" in item["reason"] for item in result["issues"]))
+
+    def test_checkout_pass_requires_both_brand_and_policy_evidence(self):
+        capture = self.save_draft()
+        checkout = next(row for row in capture["checks"] if row["check"] == "checkout")
+        for missing in ("checkout_logo_ok", "checkout_policies_verified"):
+            with self.subTest(missing=missing):
+                value = checkout.pop(missing)
+                report = qa.compare(self.store, capture)
+                self.assertFalse(report["passed"])
+                self.assertTrue(any("结账至付款前" in item["reason"] for item in report["issues"]))
+                checkout[missing] = value
 
     def test_menu_five_can_attest_already_live_without_publishing(self):
         state.route(self.store, menu="4", binding_id=self.binding_id)

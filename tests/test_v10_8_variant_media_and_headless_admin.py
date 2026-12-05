@@ -48,6 +48,7 @@ class V108VariantMediaAndHeadlessAdminTest(unittest.TestCase):
                 "title": "Ceramic Pet Bowl",
                 "category": "pet",
                 "variant_ids": ["red", "yellow"],
+                "variant_options": {"red": {"Color": "Red"}, "yellow": {"Color": "Yellow"}},
                 "source_images": [
                     {"file": "media/red-src.png", "view": "front", "variant_id": "red"},
                     {"file": "media/yellow-src.png", "view": "front", "variant_id": "yellow"},
@@ -76,7 +77,7 @@ class V108VariantMediaAndHeadlessAdminTest(unittest.TestCase):
             },
         })
 
-    def test_primary_full_set_plus_one_shot_per_extra_variant_passes_and_gallery_renders(self):
+    def test_one_image_per_color_passes_and_gallery_renders(self):
         with tempfile.TemporaryDirectory() as tmp:
             store, proof, _ = self._make_live_store(tmp)
             self._register_two_color_product(store, proof)
@@ -100,34 +101,25 @@ class V108VariantMediaAndHeadlessAdminTest(unittest.TestCase):
                 "comparison_evidence": proof, "generator": "ImageGen", "generation_evidence": proof,
                 "shot_brief": shots[0], "checks": checks,
             })
-            # 4 shared product-level scene/detail/usage/scale shots (variant_id: None)
-            for idx, brief in enumerate(shots[1:], 1):
-                fname = f"media/bowl-shared-{idx}.png"
-                write_png(store.file(fname), 1200, 1200, (120 + idx * 15, 130, 140))
-                images.append({
-                    "file": fname, "source": "media/red-src.png", "variant_id": None,
-                    "view": "front", "operation": "composite", "alt": f"Ceramic pet bowl {brief}",
-                    "comparison_evidence": proof, "generator": "ImageGen", "generation_evidence": proof,
-                    "shot_brief": brief, "checks": checks,
-                })
             goods.review_media(store, {
                 "shop_domain": store.shop, "facts_version": 1, "product_id": "101", "images": images,
             })
             sample = goods.require_product_sample(store, "101")
-            self.assertEqual(len(sample["approved_media"]), 6)
+            self.assertEqual(len(sample["approved_media"]), 2)
 
             plan = goods.media_plan(store)
             self.assertEqual(plan["product_count"], 1)
             self.assertEqual(plan["products"][0]["extra_variant_main_shots"], 1)
             self.assertEqual(plan["products"][0]["extra_variant_scene_shots"], 0)
-            self.assertEqual(plan["products"][0]["recommended_image_range"], [6, 8])
+            self.assertEqual(plan["products"][0]["shared_gallery_shots"], [0, 0])
+            self.assertEqual(plan["products"][0]["recommended_image_range"], [2, 2])
 
             gallery = goods.render_media_gallery(store)
             html = Path(gallery["gallery_path"]).read_text(encoding="utf-8")
             self.assertIn("Elevated Ceramic Pet Bowl", html)
             self.assertIn("bowl-red-main.png", html)
             self.assertIn("bowl-yellow-main.png", html)
-            self.assertEqual(gallery["approved_images"], 6)
+            self.assertEqual(gallery["approved_images"], 2)
 
     def test_multi_variant_duplicate_scene_sets_are_hard_blocked(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -161,7 +153,7 @@ class V108VariantMediaAndHeadlessAdminTest(unittest.TestCase):
             goods.review_media(store, {
                 "shop_domain": store.shop, "facts_version": 1, "product_id": "101", "images": images,
             })
-            with self.assertRaisesRegex(ValueError, "多变体商品严禁为每个颜色/款式分别制作多张场景/细节图"):
+            with self.assertRaisesRegex(ValueError, "每组视觉变体需一张代表主图"):
                 goods.require_product_sample(store, "101")
 
     def test_goods_plan_does_not_nudge_interrogating_employee_for_trivial_specs(self):
@@ -232,7 +224,7 @@ class V108VariantMediaAndHeadlessAdminTest(unittest.TestCase):
         self.assertIn("严禁手写编造单行简略进度条", guide_md)
         self.assertIn("严禁停下来抛「1. 进第 2 步 / 2. 返回主菜单」的假选项", check_md)
         self.assertIn("admin-session.mjs", setup_md)
-        self.assertIn("其他颜色/款式变体只做 1 张该变体专属棚拍主图", goods_md)
+        self.assertIn("每个颜色或视觉款式只生成一张主图", goods_md)
         self.assertIn("media-gallery.html", goods_md)
 
         rel_paths = {p.relative_to(ROOT).as_posix() for p in release.sources()}

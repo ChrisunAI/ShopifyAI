@@ -16,9 +16,10 @@
  *      商品/页面/政策/博文写入直接通过 CDP 复用同一会话，告别频繁冷启杀进程触发 Shopify 风控！
  * 5. 安全底线：绝不向磁盘、标准输出或报告打印 Cookies、密码、令牌或 KYC 信息。
  */
-import { existsSync, readdirSync } from 'node:fs';
-import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { existsSync, lstatSync, readdirSync } from 'node:fs';
+import { mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { spawn, spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
@@ -64,7 +65,12 @@ export function storeHandle(shop) {
 
 export function profileDirForShop(shop, privateRoot = PRIVATE_ROOT) {
   const clean = normalizeShop(shop);
-  return path.join(privateRoot, clean, '.chrome-profile');
+  const directory = path.join(privateRoot, clean);
+  const profile = path.join(directory, '.chrome-profile');
+  if ([directory, profile].some((item) => lstatSync(item, { throwIfNoEntry: false })?.isSymbolicLink())) {
+    throw new Error('店铺私有目录和 Chrome 档案不能链接到其他目录');
+  }
+  return profile;
 }
 
 export function sessionMetaPath(shop, privateRoot = PRIVATE_ROOT) {
@@ -116,6 +122,22 @@ export function detectWrongStoreInAdminUrl(rawUrl, expectedShop) {
   }
 }
 
+function requireExpectedStore(url, shop) {
+  const wrong = detectWrongStoreInAdminUrl(url, shop);
+  if (wrong.wrongStore) {
+    throw new Error(`已停止 Shopify 操作。任务店铺是 ${shop}，当前后台是 ${wrong.actualHandle}.myshopify.com。`);
+  }
+}
+
+function safeStatusUrl(url) {
+  try {
+    const parsed = new URL(url);
+    return `${parsed.origin}${parsed.pathname}`;
+  } catch {
+    return '';
+  }
+}
+
 export function isAdminLoggedInUrl(rawUrl, shop) {
   try {
     const parsed = new URL(String(rawUrl || ''));
@@ -123,7 +145,7 @@ export function isAdminLoggedInUrl(rawUrl, shop) {
     const host = parsed.hostname.toLowerCase();
     const pathname = parsed.pathname.toLowerCase();
     const handle = storeHandle(shop);
-    if (host === 'admin.shopify.com' && pathname.startsWith(`/store/${handle}`)) return true;
+    if (host === 'admin.shopify.com' && (pathname === `/store/${handle}` || pathname.startsWith(`/store/${handle}/`))) return true;
     if (host === normalizeShop(shop) && pathname.startsWith('/admin')) return true;
     return false;
   } catch {
@@ -137,24 +159,24 @@ export function cleanHeadlessUserAgent(ua) {
   return text.replace(/HeadlessChrome\//gi, 'Chrome/');
 }
 
-export function detectSystemBrowserPath() {
+export function detectSystemBrowserPath(channel = '') {
   if (process.platform === 'darwin') {
     const macCandidates = [
       { channel: 'chrome', executablePath: '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome' },
       { channel: 'msedge', executablePath: '/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge' },
     ];
     for (const c of macCandidates) {
-      if (existsSync(c.executablePath)) return c;
+      if ((!channel || channel === c.channel) && existsSync(c.executablePath)) return c;
     }
   } else if (process.platform === 'win32') {
     const bases = [process.env.PROGRAMFILES, process.env['PROGRAMFILES(X86)'], process.env.LOCALAPPDATA].filter(Boolean);
     for (const base of bases) {
       const chromeExe = path.join(base, 'Google', 'Chrome', 'Application', 'chrome.exe');
-      if (existsSync(chromeExe)) return { channel: 'chrome', executablePath: chromeExe };
+      if ((!channel || channel === 'chrome') && existsSync(chromeExe)) return { channel: 'chrome', executablePath: chromeExe };
     }
     for (const base of bases) {
       const edgeExe = path.join(base, 'Microsoft', 'Edge', 'Application', 'msedge.exe');
-      if (existsSync(edgeExe)) return { channel: 'msedge', executablePath: edgeExe };
+      if ((!channel || channel === 'msedge') && existsSync(edgeExe)) return { channel: 'msedge', executablePath: edgeExe };
     }
   }
   return { channel: '', executablePath: '' };
@@ -230,13 +252,14 @@ async function detectPageChallenge(page) {
     const signal = await page.evaluate(() => {
       const title = (document.title || '').toLowerCase();
       const text = (document.body?.innerText || '').slice(0, 3000).toLowerCase();
-      const hasCaptcha = Boolean(
-        document.querySelector('iframe[src*="hcaptcha"], iframe[src*="turnstile"], iframe[src*="recaptcha"], #captcha, [data-hcaptcha-widget-id]')
-      );
+      const hasCaptcha = [...document.querySelectorAll(
+        'iframe[src*="hcaptcha"], iframe[src*="turnstile"], iframe[src*="recaptcha"], #captcha, [data-hcaptcha-widget-id]'
+      )].some((node) => node.getClientRects().length > 0 && node.getBoundingClientRect().height > 30
+        && getComputedStyle(node).visibility !== 'hidden');
       const hasVerifyPrompt = /verify you are human|are you human|enter the authentication code|confirm it'?s you|输入验证码|安全验证|身份验证/.test(`${title}\n${text}`);
       const hasSoftAuthPrompt = /two-step authentication|security check/.test(`${title}\n${text}`);
       const hasAdminShell = Boolean(
-        document.querySelector('[class*="Polaris"], #AppFrameMain, nav[aria-label], [data-polaris-top-bar], main')
+        document.querySelector('#AppFrameMain, [data-polaris-top-bar], nav[aria-label], main [class*="Polaris"]')
       );
       return { hasCaptcha, hasVerifyPrompt, hasSoftAuthPrompt, hasAdminShell };
     });
@@ -259,8 +282,8 @@ async function applyStealth(context) {
 
 /**
  * Resolve channel order with strict pinning:
- * 1. Explicit FACTORY_CHROME_CHANNEL env var
- * 2. Previously pinned channel saved in `.session-meta.json` (prevents Keychain cookie mismatch!)
+ * 1. Previously pinned channel saved in `.session-meta.json` (preserves cookie compatibility)
+ * 2. Explicit FACTORY_CHROME_CHANNEL env var for a new profile
  * 3. Locally installed Google Chrome (`chrome`) -> Microsoft Edge (`msedge`) -> bundled Chromium (`''`)
  */
 export async function resolveChannelOrder(shop, privateRoot = PRIVATE_ROOT) {
@@ -268,12 +291,12 @@ export async function resolveChannelOrder(shop, privateRoot = PRIVATE_ROOT) {
   const push = (ch) => {
     if (ch !== undefined && ch !== null && !order.includes(ch)) order.push(ch);
   };
-  const explicit = (process.env.FACTORY_CHROME_CHANNEL || '').trim();
-  if (explicit) push(explicit);
   const meta = await readSessionMeta(shop, privateRoot);
   if (typeof meta.channel === 'string' && meta.channel) {
-    push(meta.channel);
+    return [meta.channel === 'chromium' ? '' : meta.channel];
   }
+  const explicit = (process.env.FACTORY_CHROME_CHANNEL || '').trim();
+  if (explicit) push(explicit);
   const sysBrowser = detectSystemBrowserPath();
   if (sysBrowser.channel) push(sysBrowser.channel);
   push('chrome');
@@ -286,7 +309,9 @@ function isProfileHeldByChrome(profileDir) {
   if (process.platform !== 'darwin' && process.platform !== 'linux') return false;
   try {
     // Match exact --user-data-dir=<profileDir> so two stores with similar prefixes never collide
-    const res = spawnSync('pgrep', ['-f', `--user-data-dir=${profileDir}`], { encoding: 'utf-8', timeout: 2000 });
+    const escaped = profileDir.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const pattern = `[[:space:]]--user-data-dir=${escaped}([[:space:]]|$)`;
+    const res = spawnSync('pgrep', ['-f', pattern], { encoding: 'utf-8', timeout: 2000 });
     return res.status === 0 && Boolean(String(res.stdout || '').trim());
   } catch {
     return false;
@@ -300,7 +325,7 @@ export async function cleanupStaleProfileLocks(profileDir) {
   let removed = false;
   for (const name of ['SingletonLock', 'SingletonSocket', 'SingletonCookie']) {
     const target = path.join(profileDir, name);
-    if (existsSync(target)) {
+    if (lstatSync(target, { throwIfNoEntry: false })) {
       await rm(target, { force: true }).catch(() => null);
       removed = true;
     }
@@ -311,20 +336,14 @@ export async function cleanupStaleProfileLocks(profileDir) {
 async function waitForProfileUnlock(profileDir, maxMs = 3000) {
   const deadline = Date.now() + maxMs;
   while (Date.now() < deadline) {
-    if (!existsSync(path.join(profileDir, 'SingletonLock')) && !isProfileHeldByChrome(profileDir)) {
+    if (!lstatSync(path.join(profileDir, 'SingletonLock'), { throwIfNoEntry: false }) && !isProfileHeldByChrome(profileDir)) {
       return true;
     }
     await new Promise((r) => setTimeout(r, 200));
   }
   await cleanupStaleProfileLocks(profileDir);
-  return !existsSync(path.join(profileDir, 'SingletonLock'));
-}
-
-function bringChromeToFrontOnMacOnce() {
-  if (process.platform !== 'darwin') return;
-  try {
-    spawnSync('osascript', ['-e', 'tell application "Google Chrome" to activate'], { timeout: 2000 });
-  } catch { /* non-fatal */ }
+  return !lstatSync(path.join(profileDir, 'SingletonLock'), { throwIfNoEntry: false })
+    && !isProfileHeldByChrome(profileDir);
 }
 
 export async function launchPersistentAdmin(shop, { headless = true, privateRoot = PRIVATE_ROOT } = {}) {
@@ -363,8 +382,9 @@ export async function launchPersistentAdmin(shop, { headless = true, privateRoot
       const context = await playwright.chromium.launchPersistentContext(profileDir, opts);
       await applyStealth(context);
       // Pin chosen channel (never store cookies/secrets) so future calls use identical binary & Keychain key
-      if (ch !== (meta.channel || '')) {
-        await writeSessionMeta(cleanShop, { channel: ch || 'chromium' }, privateRoot);
+      const chosenChannel = ch || 'chromium';
+      if (chosenChannel !== meta.channel) {
+        await writeSessionMeta(cleanShop, { channel: chosenChannel }, privateRoot);
       }
       return context;
     } catch (err) {
@@ -374,15 +394,22 @@ export async function launchPersistentAdmin(shop, { headless = true, privateRoot
   throw lastErr || new Error('无法启动本店铺独立 Chrome 档案，请确认已安装 Google Chrome 或 Playwright');
 }
 
+async function daemonFingerprint(port, timeout = 1500) {
+  const response = await fetch(`http://127.0.0.1:${port}/json/version`, { signal: AbortSignal.timeout(timeout) });
+  if (!response.ok) return '';
+  const { webSocketDebuggerUrl } = await response.json();
+  return typeof webSocketDebuggerUrl === 'string' ? createHash('sha256').update(webSocketDebuggerUrl).digest('hex') : '';
+}
+
 async function tryConnectDaemon(shop, { privateRoot = PRIVATE_ROOT } = {}) {
   try {
     const raw = await readFile(daemonMetaPath(shop, privateRoot), 'utf-8');
     const info = JSON.parse(raw);
-    if (!info.port) return null;
-    const res = await fetch(`http://127.0.0.1:${info.port}/json/version`, { signal: AbortSignal.timeout(1500) });
-    if (!res.ok) return null;
+    if (!info.port || info.shop_domain !== normalizeShop(shop) || !processAlive(info.pid)) return null;
+    const fingerprint = await daemonFingerprint(info.port);
+    if (!fingerprint || (info.endpoint_sha256 && fingerprint !== info.endpoint_sha256)) return null;
     const playwright = await resolvePlaywright();
-    const browser = await playwright.chromium.connectOverCDP(`http://127.0.0.1:${info.port}`);
+    const browser = await playwright.chromium.connectOverCDP(`http://127.0.0.1:${info.port}`, { timeout: 5000 });
     const context = browser.contexts()[0];
     if (!context) {
       await browser.close();
@@ -395,7 +422,7 @@ async function tryConnectDaemon(shop, { privateRoot = PRIVATE_ROOT } = {}) {
   }
 }
 
-async function openAdminContext(shop, { headless = true, privateRoot = PRIVATE_ROOT } = {}) {
+async function openAdminContext(shop, { headless = true, privateRoot = PRIVATE_ROOT, startupLocked = false } = {}) {
   if (headless) {
     const reused = await tryConnectDaemon(shop, { privateRoot });
     if (reused) {
@@ -408,6 +435,23 @@ async function openAdminContext(shop, { headless = true, privateRoot = PRIVATE_R
         },
       };
     }
+  }
+  if (!startupLocked) {
+    let release;
+    const closed = new Promise((resolve) => { release = resolve; });
+    return new Promise((resolve, reject) => {
+      withAdminStartupLock(shop, privateRoot, 390000, async () => {
+        const handle = await openAdminContext(shop, { headless, privateRoot, startupLocked: true });
+        if (handle.viaDaemon) {
+          resolve(handle);
+          return;
+        }
+        resolve({ ...handle, close: async () => {
+          try { await handle.close(); } finally { release(); }
+        } });
+        await closed;
+      }).catch(reject);
+    });
   }
   const context = await launchPersistentAdmin(shop, { headless, privateRoot });
   return {
@@ -447,7 +491,8 @@ export async function startAdminDaemon(shop, { privateRoot = PRIVATE_ROOT } = {}
       checked_at: new Date().toISOString(),
     };
   }
-  const sysBrowser = detectSystemBrowserPath();
+  const meta = await readSessionMeta(cleanShop, privateRoot);
+  const sysBrowser = detectSystemBrowserPath(meta.channel);
   if (!sysBrowser.executablePath) {
     return {
       shop_domain: cleanShop,
@@ -462,9 +507,7 @@ export async function startAdminDaemon(shop, { privateRoot = PRIVATE_ROOT } = {}
   await mkdir(profileDir, { recursive: true, mode: 0o700 });
   await cleanupStaleProfileLocks(profileDir);
   const port = await findFreePort();
-  const meta = await readSessionMeta(cleanShop, privateRoot);
-  const defaultMacUa = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/136.0.0.0 Safari/537.36';
-  const savedUa = cleanHeadlessUserAgent(meta.user_agent || '') || (process.platform === 'darwin' ? defaultMacUa : '');
+  const savedUa = cleanHeadlessUserAgent(meta.user_agent || '');
   const args = [
     '--headless=new',
     `--user-data-dir=${profileDir}`,
@@ -490,18 +533,15 @@ export async function startAdminDaemon(shop, { privateRoot = PRIVATE_ROOT } = {}
   child.unref();
 
   const deadline = Date.now() + 12000;
-  let ready = false;
+  let fingerprint = '';
   while (Date.now() < deadline) {
     try {
-      const res = await fetch(`http://127.0.0.1:${port}/json/version`, { signal: AbortSignal.timeout(1000) });
-      if (res.ok) {
-        ready = true;
-        break;
-      }
+      fingerprint = await daemonFingerprint(port, 1000);
+      if (fingerprint) break;
     } catch { /* wait */ }
     await new Promise((r) => setTimeout(r, 300));
   }
-  if (!ready) {
+  if (!fingerprint) {
     try { process.kill(child.pid); } catch { /* ignore */ }
     throw new Error('常驻后台 Chrome 启动超时，请重试');
   }
@@ -509,6 +549,7 @@ export async function startAdminDaemon(shop, { privateRoot = PRIVATE_ROOT } = {}
     shop_domain: cleanShop,
     pid: child.pid,
     port,
+    endpoint_sha256: fingerprint,
     cdp_url: `http://127.0.0.1:${port}`,
     channel: sysBrowser.channel,
     started_at: new Date().toISOString(),
@@ -529,7 +570,10 @@ export async function stopAdminDaemon(shop, { privateRoot = PRIVATE_ROOT } = {})
   let stopped = false;
   try {
     const info = JSON.parse(await readFile(metaFile, 'utf-8'));
-    if (info.pid) {
+    const matches = info.port && info.shop_domain === cleanShop && processAlive(info.pid)
+      && (info.endpoint_sha256 ? await daemonFingerprint(info.port).catch(() => '') === info.endpoint_sha256
+        : isProfileHeldByChrome(profileDirForShop(cleanShop, privateRoot)));
+    if (matches) {
       try {
         process.kill(info.pid, 'SIGTERM');
         stopped = true;
@@ -554,17 +598,25 @@ async function saveStatusEvidence(cleanShop, result, privateRoot = PRIVATE_ROOT)
   );
 }
 
-export async function checkAdminSessionStatus(shop, { privateRoot = PRIVATE_ROOT } = {}) {
+export async function checkAdminSessionStatus(shop, { privateRoot = PRIVATE_ROOT, startupLocked = false } = {}) {
   const cleanShop = normalizeShop(shop);
   const profileDir = profileDirForShop(cleanShop, privateRoot);
-  const handle = await openAdminContext(cleanShop, { headless: true, privateRoot });
+  const handle = await openAdminContext(cleanShop, { headless: true, privateRoot, startupLocked });
+  let page;
   try {
-    const page = handle.context.pages()[0] || await handle.context.newPage();
-    await page.goto(adminHomeUrl(cleanShop), { waitUntil: 'domcontentloaded', timeout: 30000 });
-    await page.waitForTimeout(2200);
+    page = handle.viaDaemon ? await handle.context.newPage() : (handle.context.pages()[0] || await handle.context.newPage());
+    const response = await page.goto(adminHomeUrl(cleanShop), { waitUntil: 'domcontentloaded', timeout: 30000 });
+    if (isAdminLoggedInUrl(page.url(), cleanShop)) {
+      await page.locator('#AppFrameMain, [data-polaris-top-bar], nav[aria-label], main [class*="Polaris"]')
+        .first().waitFor({ state: 'attached', timeout: 6500 }).catch(() => null);
+    }
     const currentUrl = page.url();
+    requireExpectedStore(currentUrl, cleanShop);
     const challenge = await detectPageChallenge(page);
-    const loggedIn = isAdminLoggedInUrl(currentUrl, cleanShop) && !challenge.challenged;
+    const loggedIn = isAdminLoggedInUrl(currentUrl, cleanShop) && challenge.hasAdminShell && !challenge.challenged;
+    if (!loggedIn && !challenge.challenged) {
+      throw new Error(`Shopify 后台尚未加载到可操作状态（HTTP ${response?.status() ?? '未知'}），已保留登录会话。`);
+    }
     const title = await page.title().catch(() => '');
     const result = {
       shop_domain: cleanShop,
@@ -573,7 +625,7 @@ export async function checkAdminSessionStatus(shop, { privateRoot = PRIVATE_ROOT
       challenge_reason: challenge.reason || '',
       headless: true,
       via_daemon: handle.viaDaemon,
-      url: currentUrl,
+      url: safeStatusUrl(currentUrl),
       title,
       profile_dir: profileDir,
       checked_at: new Date().toISOString(),
@@ -586,11 +638,12 @@ export async function checkAdminSessionStatus(shop, { privateRoot = PRIVATE_ROOT
     await saveStatusEvidence(cleanShop, result, privateRoot);
     return result;
   } finally {
+    if (handle.viaDaemon) await page?.close().catch(() => null);
     await handle.close();
   }
 }
 
-export async function interactiveLoginOnce(shop, { timeoutSeconds = 300, privateRoot = PRIVATE_ROOT, startDaemonAfter = true } = {}) {
+async function interactiveLoginOnce(shop, { timeoutSeconds = 300, privateRoot = PRIVATE_ROOT, startDaemonAfter = true } = {}) {
   const cleanShop = normalizeShop(shop);
   const profileDir = profileDirForShop(cleanShop, privateRoot);
   // Stop any headless daemon holding the profile lock before launching visible Chrome window
@@ -612,36 +665,28 @@ export async function interactiveLoginOnce(shop, { timeoutSeconds = 300, private
         document.title = `【请登录店铺：${shopName}】${document.title}`;
       }
     }, cleanShop).catch(() => null);
-    // Bring login window to front once on macOS so employees immediately see it pop up
+    // Focus the login tab inside the isolated browser.
     await page.bringToFront().catch(() => null);
-    bringChromeToFrontOnMacOnce();
     const deadline = Date.now() + Math.max(30, Number(timeoutSeconds) || 300) * 1000;
-    let wrongStoreAlerted = '';
     while (Date.now() < deadline) {
       const url = page.url();
+      requireExpectedStore(url, cleanShop);
       // Re-apply shop title badge after OAuth redirects to accounts.shopify.com overwrite document.title
       await page.evaluate((shopName) => {
         if (document.title && !document.title.includes(shopName)) {
           document.title = `【请登录店铺：${shopName}】${document.title}`;
         }
       }, cleanShop).catch(() => null);
-      const wrong = detectWrongStoreInAdminUrl(url, cleanShop);
-      if (wrong.wrongStore) {
-        wrongStoreAlerted = `${wrong.actualHandle}.myshopify.com`;
-        // Redirect back to the intended store admin so cross-store contamination cannot happen
-        await page.goto(adminHomeUrl(cleanShop), { waitUntil: 'domcontentloaded', timeout: 25000 }).catch(() => null);
-        await page.waitForTimeout(1500);
-        continue;
-      }
       if (isAdminLoggedInUrl(url, cleanShop)) {
         const challenge = await detectPageChallenge(page);
-        if (!challenge.challenged) {
+        if (!challenge.challenged && challenge.hasAdminShell) {
           // Wait for Polaris admin shell & session cookies to fully settle (NEVER close immediately!)
           await page.waitForLoadState('networkidle', { timeout: 10000 }).catch(() => null);
           await page.waitForTimeout(3000);
           const recheckUrl = page.url();
+          requireExpectedStore(recheckUrl, cleanShop);
           const recheckChallenge = await detectPageChallenge(page);
-          if (isAdminLoggedInUrl(recheckUrl, cleanShop) && !recheckChallenge.challenged) {
+          if (isAdminLoggedInUrl(recheckUrl, cleanShop) && recheckChallenge.hasAdminShell && !recheckChallenge.challenged) {
             // Extra flush window so Chrome commits SQLite Cookies & LocalStorage cleanly before close
             await page.waitForTimeout(2000);
             settledLoggedIn = true;
@@ -656,8 +701,7 @@ export async function interactiveLoginOnce(shop, { timeoutSeconds = 300, private
       logged_in: settledLoggedIn,
       headless: false,
       session_settled: settledLoggedIn,
-      wrong_store_redirected: wrongStoreAlerted,
-      url: page.url(),
+      url: safeStatusUrl(page.url()),
       profile_dir: profileDir,
       checked_at: new Date().toISOString(),
       next_hint: settledLoggedIn
@@ -683,10 +727,62 @@ export async function interactiveLoginOnce(shop, { timeoutSeconds = 300, private
  * 2. If not logged in OR Shopify triggered a challenge/CAPTCHA, AUTOMATICALLY pops up
  *    the visible Chrome window once, waits for full session settlement, and resumes!
  */
+function processAlive(pid) {
+  if (!Number.isSafeInteger(pid) || pid <= 0) return false;
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    return error.code !== 'ESRCH';
+  }
+}
+
+export async function withAdminStartupLock(shop, privateRoot, waitMs, callback) {
+  const directory = path.join(privateRoot, normalizeShop(shop));
+  const lock = path.join(directory, '.admin-startup-lock');
+  const ownerPath = path.join(lock, 'owner');
+  const token = `${process.pid}:${Date.now()}:${Math.random()}`;
+  const deadline = Date.now() + waitMs;
+  await mkdir(directory, { recursive: true, mode: 0o700 });
+  while (true) {
+    try {
+      await mkdir(lock, { mode: 0o700 });
+      break;
+    } catch (error) {
+      if (error.code !== 'EEXIST') throw error;
+    }
+    const owner = await readFile(ownerPath, 'utf-8').catch(() => '');
+    const info = await stat(lock).catch(() => null);
+    if (owner ? !processAlive(Number(owner.split(':')[0])) : info && Date.now() - info.mtimeMs > 10000) {
+      // A single contender may reclaim the abandoned lock. Recheck the owner after claiming it.
+      const marker = path.join(lock, 'recovery');
+      const claimed = await mkdir(marker).then(() => true, () => false);
+      if (claimed) {
+        const current = await readFile(ownerPath, 'utf-8').catch(() => '');
+        if (current === owner) await rm(lock, { recursive: true, force: true });
+        else await rm(marker, { recursive: true, force: true });
+      }
+    }
+    if (Date.now() >= deadline) throw new Error('本店正在建立 Shopify 会话，等待超时。保留现有登录状态，稍后可继续。');
+    await new Promise((resolve) => setTimeout(resolve, 300));
+  }
+  try {
+    await writeFile(ownerPath, token, { mode: 0o600 });
+    return await callback();
+  } finally {
+    await rm(lock, { recursive: true, force: true });
+  }
+}
+
 export async function ensureAdminSession(shop, { timeoutSeconds = 300, privateRoot = PRIVATE_ROOT } = {}) {
+  const waitMs = (Math.max(30, Number(timeoutSeconds) || 300) + 90) * 1000;
+  return withAdminStartupLock(shop, privateRoot, waitMs, () => ensureAdminSessionLocked(shop, timeoutSeconds, privateRoot));
+}
+
+async function ensureAdminSessionLocked(shop, timeoutSeconds, privateRoot) {
   const cleanShop = normalizeShop(shop);
   const profileDir = profileDirForShop(cleanShop, privateRoot);
-  const status = await checkAdminSessionStatus(cleanShop, { privateRoot });
+  const status = await checkAdminSessionStatus(cleanShop, { privateRoot, startupLocked: true });
   if (status.logged_in && !status.challenge_detected) {
     // Wait for cold headless Chrome (if used) to release SingletonLock before booting warm daemon
     if (!status.via_daemon) {
@@ -719,7 +815,8 @@ export async function ensureAdminSession(shop, { timeoutSeconds = 300, privateRo
 
 export async function getAdminCdpUrl(shop, { privateRoot = PRIVATE_ROOT } = {}) {
   const cleanShop = normalizeShop(shop);
-  const daemon = await startAdminDaemon(cleanShop, { privateRoot });
+  const daemon = await withAdminStartupLock(cleanShop, privateRoot, 390000,
+    () => startAdminDaemon(cleanShop, { privateRoot }));
   return {
     shop_domain: cleanShop,
     running: Boolean(daemon.running),
@@ -748,10 +845,7 @@ export async function execAdminScript(shop, scriptPath, { privateRoot = PRIVATE_
       try {
         await page.goto(adminHomeUrl(cleanShop), { waitUntil: 'domcontentloaded', timeout: 35000 });
         await page.waitForTimeout(1800);
-        const wrong = detectWrongStoreInAdminUrl(page.url(), cleanShop);
-        if (wrong.wrongStore) {
-          throw new Error(`已停止后台脚本：目标店铺是 ${cleanShop}，当前页面落到 ${wrong.actualHandle}.myshopify.com`);
-        }
+        requireExpectedStore(page.url(), cleanShop);
         const challenge = await detectPageChallenge(page);
         if (!isAdminLoggedInUrl(page.url(), cleanShop) || challenge.challenged) {
           return { needsLogin: true, reason: challenge.reason || 'not_logged_in', url: page.url() };
@@ -773,7 +867,7 @@ export async function execAdminScript(shop, scriptPath, { privateRoot = PRIVATE_
   };
   let out = await runOnce();
   if (out.needsLogin && autoLogin) {
-    const login = await interactiveLoginOnce(cleanShop, { privateRoot, startDaemonAfter: true });
+    const login = await ensureAdminSession(cleanShop, { privateRoot });
     if (!login.logged_in) {
       throw new Error('等待员工完成 Shopify 登录超时，无法执行后台自动化脚本');
     }
@@ -797,7 +891,7 @@ export async function batchUploadFilesHeadless(shop, targetUrl, files, { selecto
       const page = handle.viaDaemon ? await handle.context.newPage() : (handle.context.pages()[0] || await handle.context.newPage());
       try {
         await page.goto(targetUrl, { waitUntil: 'domcontentloaded', timeout: 35000 });
-        await page.waitForTimeout(2200);
+        requireExpectedStore(page.url(), cleanShop);
         const challenge = await detectPageChallenge(page);
         if (!isAdminLoggedInUrl(page.url(), cleanShop) || challenge.challenged) {
           return { needsLogin: true, url: page.url(), challenge: challenge.reason || 'not_logged_in' };
@@ -842,7 +936,7 @@ export async function batchUploadFilesHeadless(shop, targetUrl, files, { selecto
 
   let res = await attemptUpload();
   if (res.needsLogin && autoLogin) {
-    const login = await interactiveLoginOnce(cleanShop, { privateRoot, startDaemonAfter: true });
+    const login = await ensureAdminSession(cleanShop, { privateRoot });
     if (!login.logged_in) {
       throw new Error('等待员工完成 Shopify 登录超时，无法继续批量上传图片');
     }
@@ -863,9 +957,13 @@ export async function captureAdminPageHeadless(shop, targetUrl, outDir, { privat
       const page = handle.viaDaemon ? await handle.context.newPage() : (handle.context.pages()[0] || await handle.context.newPage());
       try {
         await page.goto(targetUrl, { waitUntil: 'domcontentloaded', timeout: 35000 });
-        await page.waitForTimeout(2200);
+        requireExpectedStore(page.url(), cleanShop);
         const challenge = await detectPageChallenge(page);
         const loggedIn = isAdminLoggedInUrl(page.url(), cleanShop) && !challenge.challenged;
+        if (!loggedIn) {
+          return { shop_domain: cleanShop, logged_in: false, url: safeStatusUrl(page.url()),
+            challenge_detected: Boolean(challenge.challenged), challenge_reason: challenge.reason || '' };
+        }
         const screenshotPath = path.join(outDir, 'admin-capture-1440.png');
         await page.screenshot({ path: screenshotPath, fullPage: true, timeout: 25000 });
         const text = await page.evaluate(() => (document.body?.innerText || '').trim().slice(0, 12000)).catch(() => '');
@@ -893,7 +991,7 @@ export async function captureAdminPageHeadless(shop, targetUrl, outDir, { privat
   };
   let meta = await runCapture();
   if ((!meta.logged_in || meta.challenge_detected) && autoLogin) {
-    const login = await interactiveLoginOnce(cleanShop, { privateRoot, startDaemonAfter: true });
+    const login = await ensureAdminSession(cleanShop, { privateRoot });
     if (login.logged_in) {
       meta = await runCapture();
     }
@@ -938,9 +1036,9 @@ if (isMainEntry()) {
   } else if (command === 'status') {
     output = await checkAdminSessionStatus(shop);
   } else if (command === 'login') {
-    output = await interactiveLoginOnce(shop, { timeoutSeconds: Number(flag('--timeout') || 300) });
+    output = await ensureAdminSession(shop, { timeoutSeconds: Number(flag('--timeout') || 300) });
   } else if (command === 'daemon-start') {
-    output = await startAdminDaemon(shop);
+    output = await withAdminStartupLock(shop, PRIVATE_ROOT, 390000, () => startAdminDaemon(shop));
   } else if (command === 'daemon-stop') {
     output = await stopAdminDaemon(shop);
   } else if (command === 'cdp-url') {

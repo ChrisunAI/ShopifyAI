@@ -4,6 +4,7 @@ import subprocess
 import tempfile
 import threading
 import unittest
+from unittest.mock import patch
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -683,6 +684,38 @@ try {{
             result_ok = qa.compare(store, capture)
             returns_issues_ok = [i for i in result_ok["issues"] if i["area"] == "returns" and "非当前市场路径" in i["reason"]]
             self.assertEqual(len(returns_issues_ok), 0)
+
+    def test_market_timeout_preserves_other_results_and_marks_other_domains_uncovered(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            store = make_shop(Path(tmp), "US")
+            install_facts(store, "US")
+            primary = "https://us-shop.example/"
+            alternate = "https://other-market.example/"
+            targets = [
+                dict(market=code, expected_market="default", expected_market_path="", entry_url=url,
+                     command=["node", str(BROWSER_MJS), "audit", url, "unused"])
+                for code, url in [("CA", "https://ca-shop.example/"), ("US", primary)]
+            ]
+
+            def collect(command, **kwargs):
+                if command[3] == targets[0]["entry_url"]:
+                    self.assertGreater(kwargs["timeout"], 0)
+                    raise subprocess.TimeoutExpired(command, kwargs["timeout"])
+                Path(command[4], "storefront-audit.json").write_text(json.dumps({
+                    "market_summary": {"home_verified": True, "products_total": 1},
+                    "detected_alternate_markets": [{"url": alternate, "market_prefix": ""}],
+                }), encoding="utf-8")
+                return subprocess.CompletedProcess(command, 0)
+
+            store.write("evidence/audit/ca/storefront-audit.json", {"market_summary": {"home_verified": True}})
+            with patch.object(audit, "build_audit_plan", return_value={"markets": targets, "facts_version": 1}), \
+                    patch.object(audit, "find_playwright_entry", return_value=""), \
+                    patch.object(audit.subprocess, "run", side_effect=collect):
+                summary = audit.run_store_audit(store)
+            self.assertFalse(summary["passed"])
+            self.assertEqual(summary["markets_verified"], 1)
+            self.assertEqual(summary["markets"][0]["report_json"], "")
+            self.assertEqual(summary["uncovered_alternate_markets"][0]["url"], alternate)
 
     def test_auto_store_audit_orchestrates_all_markets_without_manual_url_flags(self):
         if not find_playwright_entry():

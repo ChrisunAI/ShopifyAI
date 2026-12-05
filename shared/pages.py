@@ -2440,6 +2440,9 @@ def auto_draft(store, country, *, market_path="", assortment="", category="", vo
                                "Once returned goods or evidence of return dispatch are received, we refund all payments received (including standard outbound delivery costs, where applicable) using the original payment method within 14 days."),
             })
 
+    if market_vals.get("market.returns.refund_receipt_timeline"):
+        drafts["returns"]["sections"]["refund"]["paragraphs"].append("{{market.returns.refund_receipt_timeline}}")
+
     app_source = legal["source_url"]
 
     def meta_entry(status, rationale, section=None):
