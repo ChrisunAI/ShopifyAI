@@ -598,6 +598,10 @@ def build_navigation_plan(output, required, market_path, language="en", blog_han
             continue
         if item.get("shopify_policy"):
             shopify_policies.append(dict(key=key, policy_name=item["shopify_policy"], policy_url=item["path"]))
+        elif key == "contact":
+            shopify_policies.append(dict(key="contact", policy_name="Contact information", policy_url=f"{market_path}/policies/contact-information"))
+        elif key == "legal":
+            shopify_policies.append(dict(key="legal", policy_name="Legal notice", policy_url=f"{market_path}/policies/legal-notice"))
         online_store_pages.append(dict(
             key=key,
             title=item["title"],

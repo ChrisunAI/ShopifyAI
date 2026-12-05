@@ -79,6 +79,26 @@ export function isShopifyChallengeUrl(rawUrl) {
   }
 }
 
+export function detectWrongStoreInAdminUrl(rawUrl, expectedShop) {
+  try {
+    const parsed = new URL(String(rawUrl || ''));
+    const host = parsed.hostname.toLowerCase();
+    const pathname = parsed.pathname.toLowerCase();
+    const expectedHandle = storeHandle(expectedShop);
+    if (host === 'admin.shopify.com') {
+      const m = pathname.match(/^\/store\/([a-z0-9-]+)/i);
+      if (m && m[1].toLowerCase() !== expectedHandle) {
+        return { wrongStore: true, actualHandle: m[1].toLowerCase(), expectedHandle };
+      }
+    } else if (host.endsWith('.myshopify.com') && host !== normalizeShop(expectedShop)) {
+      return { wrongStore: true, actualHandle: host.replace(/\.myshopify\.com$/i, ''), expectedHandle };
+    }
+    return { wrongStore: false, actualHandle: '', expectedHandle };
+  } catch {
+    return { wrongStore: false, actualHandle: '', expectedHandle: storeHandle(expectedShop) };
+  }
+}
+
 export function isAdminLoggedInUrl(rawUrl, shop) {
   try {
     const parsed = new URL(String(rawUrl || ''));
@@ -221,7 +241,8 @@ export async function resolveChannelOrder(shop, privateRoot = PRIVATE_ROOT) {
 function isProfileHeldByChrome(profileDir) {
   if (process.platform !== 'darwin' && process.platform !== 'linux') return false;
   try {
-    const res = spawnSync('pgrep', ['-f', profileDir], { encoding: 'utf-8', timeout: 2000 });
+    // Match exact --user-data-dir=<profileDir> so two stores with similar prefixes never collide
+    const res = spawnSync('pgrep', ['-f', `--user-data-dir=${profileDir}`], { encoding: 'utf-8', timeout: 2000 });
     return res.status === 0 && Boolean(String(res.stdout || '').trim());
   } catch {
     return false;
@@ -528,12 +549,27 @@ export async function interactiveLoginOnce(shop, { timeoutSeconds = 300, private
       await writeSessionMeta(cleanShop, { user_agent: realUa }, privateRoot);
     }
     await page.goto(adminHomeUrl(cleanShop), { waitUntil: 'domcontentloaded', timeout: 30000 });
+    // Tag window title with target shop so multi-store operators immediately know which shop to log into
+    await page.evaluate((shopName) => {
+      if (!document.title.includes(shopName)) {
+        document.title = `【请登录店铺：${shopName}】${document.title}`;
+      }
+    }, cleanShop).catch(() => null);
     // Bring login window to front once on macOS so employees immediately see it pop up
     await page.bringToFront().catch(() => null);
     bringChromeToFrontOnMacOnce();
     const deadline = Date.now() + Math.max(30, Number(timeoutSeconds) || 300) * 1000;
+    let wrongStoreAlerted = '';
     while (Date.now() < deadline) {
       const url = page.url();
+      const wrong = detectWrongStoreInAdminUrl(url, cleanShop);
+      if (wrong.wrongStore) {
+        wrongStoreAlerted = `${wrong.actualHandle}.myshopify.com`;
+        // Redirect back to the intended store admin so cross-store contamination cannot happen
+        await page.goto(adminHomeUrl(cleanShop), { waitUntil: 'domcontentloaded', timeout: 25000 }).catch(() => null);
+        await page.waitForTimeout(1500);
+        continue;
+      }
       if (isAdminLoggedInUrl(url, cleanShop)) {
         const challenge = await detectPageChallenge(page);
         if (!challenge.challenged) {
@@ -557,6 +593,7 @@ export async function interactiveLoginOnce(shop, { timeoutSeconds = 300, private
       logged_in: settledLoggedIn,
       headless: false,
       session_settled: settledLoggedIn,
+      wrong_store_redirected: wrongStoreAlerted,
       url: page.url(),
       profile_dir: profileDir,
       checked_at: new Date().toISOString(),

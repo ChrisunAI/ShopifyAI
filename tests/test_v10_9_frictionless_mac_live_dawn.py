@@ -7,7 +7,7 @@ from pathlib import Path
 from zipfile import ZipFile
 
 from scripts import demo, release
-from shared import actions, approvals, audit, delivery, facts, qa, rules, state
+from shared import actions, approvals, audit, delivery, design, facts, pages, qa, rules, state
 from shared.storage import now
 
 try:
@@ -163,6 +163,8 @@ class V109FrictionlessMacLiveDawnTest(unittest.TestCase):
             "  challengeCaptcha: adm.isShopifyChallengeUrl('https://admin.shopify.com/store/demo/challenge'),"
             "  loggedInOk: adm.isAdminLoggedInUrl('https://admin.shopify.com/store/demo/products', 'demo.myshopify.com'),"
             "  loggedInBlocked: adm.isAdminLoggedInUrl('https://admin.shopify.com/store/demo/challenge', 'demo.myshopify.com'),"
+            "  wrongStore: adm.detectWrongStoreInAdminUrl('https://admin.shopify.com/store/other-shop/products', 'demo.myshopify.com'),"
+            "  rightStore: adm.detectWrongStoreInAdminUrl('https://admin.shopify.com/store/demo/products', 'demo.myshopify.com'),"
             "  authErr: thm.isAuthOrPermissionError(\"You don't have permission to access this store\"),"
             "  authAlias: thm.authAliasForShop('my-brand-us.myshopify.com'),"
             "  dawnName: thm.isDawnThemeName('Dawn 15.4.1'),"
@@ -178,6 +180,9 @@ class V109FrictionlessMacLiveDawnTest(unittest.TestCase):
         self.assertTrue(data["challengeCaptcha"])
         self.assertTrue(data["loggedInOk"])
         self.assertFalse(data["loggedInBlocked"])
+        self.assertTrue(data["wrongStore"]["wrongStore"])
+        self.assertEqual(data["wrongStore"]["actualHandle"], "other-shop")
+        self.assertFalse(data["rightStore"]["wrongStore"])
         self.assertTrue(data["authErr"])
         self.assertEqual(data["authAlias"], "my-brand-us")
         self.assertTrue(data["dawnName"])
@@ -243,6 +248,83 @@ class V109FrictionlessMacLiveDawnTest(unittest.TestCase):
                 self.assertIn(f"{release.PROJECT_NAME}/scripts/theme-cli.mjs", names)
                 self.assertIn(f"{release.PROJECT_NAME}/docs/MAC-MINI-GUIDE.md", names)
                 self.assertEqual(zf.read(f"{release.PROJECT_NAME}/VERSION").decode("utf-8").strip(), version_str)
+
+    def test_payment_icon_matching_shopify_payments_paypal_cards_and_paypal_only(self):
+        # 1. Shopify Payments -> cards + shop_pay
+        sp_types = design._confirmed_payment_types({
+            "payment.enabled_methods": ["Shopify Payments", "Apple Pay"],
+            "market.US.payment_methods": ["Shopify Payments", "Apple Pay"],
+        })
+        self.assertIn("visa", sp_types)
+        self.assertIn("master", sp_types)
+        self.assertIn("american_express", sp_types)
+        self.assertIn("shopify_pay", sp_types)
+        self.assertIn("apple_pay", sp_types)
+        self.assertNotIn("paypal", sp_types)
+
+        # 2. PayPal + PayPal Credit/Debit Cards -> paypal + cards
+        pp_card_types = design._confirmed_payment_types({
+            "payment.enabled_methods": ["PayPal", "Credit/Debit Cards via PayPal"],
+            "market.US.payment_methods": ["PayPal", "Credit/Debit Cards via PayPal"],
+        })
+        self.assertIn("paypal", pp_card_types)
+        self.assertIn("visa", pp_card_types)
+        self.assertIn("master", pp_card_types)
+
+        # 3. PayPal-ONLY -> strictly paypal ONLY, no fabricated card badges in patched footer!
+        pp_only_types = design._confirmed_payment_types({
+            "payment.enabled_methods": ["PayPal"],
+            "market.US.payment_methods": ["PayPal"],
+        })
+        self.assertEqual(pp_only_types, ["paypal"])
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            (base / "sections").mkdir()
+            (base / "sections/footer.liquid").write_text(
+                "{%- for type in shop.enabled_payment_types -%}{{ type | payment_type_svg_tag }}{%- endfor -%}",
+                encoding="utf-8",
+            )
+            patched_only = design._patch_footer_liquid(base, {"payment.enabled_methods": ["PayPal"], "market.US.payment_methods": ["PayPal"]})
+            self.assertIn("assign sf_payment_types = 'paypal' | split: ',' | uniq", patched_only)
+            self.assertNotIn("shop.enabled_payment_types", patched_only)
+
+            patched_sp = design._patch_footer_liquid(base, {"payment.enabled_methods": ["Shopify Payments"], "market.US.payment_methods": ["Shopify Payments"]})
+            self.assertIn("visa,master,american_express,discover,shopify_pay", patched_sp)
+
+        # 4. Audit plan passes --expect-paypal / --no-cards accurately for PayPal-only store
+        with tempfile.TemporaryDirectory() as tmp:
+            store, proof, _ = self._make_new_live_store(tmp)
+            rec = facts.make_record(["PayPal"], "shopify", "confirmed", proof, actor="employee")
+            facts.update(store, {
+                "payment.enabled_methods": rec,
+                "market.US.payment_methods": rec,
+            }, 1)
+            plan = audit.build_audit_plan(store)
+            mkt = plan["markets"][0]
+            self.assertTrue(mkt["expect_paypal"])
+            self.assertFalse(mkt["expect_cards"])
+            self.assertTrue(mkt["no_cards"])
+            self.assertIn("--expect-paypal", mkt["command"])
+            self.assertIn("--no-cards", mkt["command"])
+
+    def test_native_contact_policy_in_nav_plan_and_faq_guide_without_body(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            store, proof, _ = self._make_new_live_store(tmp)
+            draft = pages.auto_draft(store, "US")
+            pol_names = {item["policy_name"] for item in draft["navigation_plan"]["shopify_policies"]}
+            self.assertIn("Contact information", pol_names)
+            self.assertIn("Shipping policy", pol_names)
+            self.assertIn("Refund policy", pol_names)
+            self.assertIn("Privacy policy", pol_names)
+            self.assertIn("Terms of service", pol_names)
+
+            # faq_guide with faqs (no body text) should NOT fail check_home
+            entries = [
+                {"role": "hero", "image": "shopify://shop_images/hero.jpg", "links": [{"label": "Shop", "url": "/collections/all"}], "scope_evidence": proof},
+                {"role": "collection", "collection": "all", "scope_evidence": proof},
+                {"role": "faq_guide", "heading": "Buying Guide", "faqs": [{"question": "Size?", "answer": "Fits standard."}], "scope_evidence": proof},
+            ]
+            design.check_home(store, entries)
 
 
 if __name__ == "__main__":

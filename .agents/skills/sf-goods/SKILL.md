@@ -44,7 +44,7 @@ description: 建站助手内部的 ImageGen 原创商品套图制作、中文源
     - 3C/硬件：呈现精密 45° 工业设计立体角、金属/磨砂光感与清晰接口；
     - 美妆/护肤：呈现柔光洁净瓶身 + 独立一镜拍膏体/精华微距质地；
     - 厨具/宠物/户外/珠宝：呈现自然光真实材质光泽、比例感与真实使用状态。
-- **逐图 11 项硬质检（`media-review`）**：基础 6 项（`shape`、`color`、`details`、`quantity`、`view`、`crop`）+ 净化与旗舰 5 项（`no_foreign_text`、`no_watermark`、`no_garbled_text`、`target_market_localized`、`consistent_studio_style`）。文件名必须为语义化英文，不合格立刻重绘！
+- **逐图 11 项硬质检（`media-review`）**：基础 6 项（`shape`、`color`、`details`、`quantity`、`view`、`crop`）+ 净化与旗舰 5 项（`no_foreign_text`、`no_watermark`、`no_garbled_text`、`target_market_localized`、`consistent_studio_style`）。文件名必须为语义化英文，不合格立刻重绘！*(技术防卡点提示：若某商品仅提供了正面 `front` 原图，基于该原图生成共享场景/细节/尺寸图时，`review_media` 中 `view` 须与源图一致填 `front`、用不同的 `shot_brief` 区分镜头，切勿凭空改填未提供的 `back`/`side` 角度。)*
 
 ## 3. 双标题高转化文案标准 + 按品类写入规格元字段
 

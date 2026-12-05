@@ -333,7 +333,7 @@ const LIVE_EXTENDED_AUDIT_PAGES = [
   '/cart',
 ];
 
-export async function auditStorefront(browser, baseUrl, output, { pages = DEFAULT_AUDIT_PAGES, password = '', forbiddenTerms = [], entityName = '', allowCjk = false, expectCards = false, localFixture = false } = {}) {
+export async function auditStorefront(browser, baseUrl, output, { pages = DEFAULT_AUDIT_PAGES, password = '', forbiddenTerms = [], entityName = '', allowCjk = false, expectCards = false, expectPayPal = false, noCards = false, localFixture = false } = {}) {
   const originUrl = new URL(baseUrl);
   const previewThemeId = originUrl.searchParams.get('preview_theme_id') || '';
   const expectedMarketPrefix = extractMarketPrefix(originUrl.pathname);
@@ -680,6 +680,8 @@ export async function auditStorefront(browser, baseUrl, output, { pages = DEFAUL
     }
 
     let paymentPolicyMentionsCards = false;
+    let paymentPolicyMentionsPayPal = false;
+    let paymentPolicyChecked = false;
 
     const effectivePages = localFixture ? pages : [...new Set([...pages, ...LIVE_EXTENDED_AUDIT_PAGES])];
     const prefixedPages = effectivePages.map((p) => applyMarketPrefix(p, expectedMarketPrefix));
@@ -880,14 +882,17 @@ export async function auditStorefront(browser, baseUrl, output, { pages = DEFAUL
             results.issues.push({ severity: 'P1', area: rel, reason: `信任/政策页阅读底色偏粉、偏暗或饱和度过高（rgb(${body.bgRgb.join(',')})），应保持纯白/极浅中性阅读底` });
           }
           if (isAbout) {
-            if (body.text.length < 450) results.issues.push({ severity: 'P1', area: rel, reason: `About Us 内容过于单薄（仅 ${body.text.length} 字符），不符合品牌官网与 GMC 信任标准` });
+            const minAboutLen = localFixture ? 450 : 600;
+            if (body.text.length < minAboutLen) results.issues.push({ severity: 'P1', area: rel, reason: `About Us 内容过于单薄（仅 ${body.text.length} 字符，建议 ≥ ${minAboutLen} 字符），不符合品牌官网与 GMC 信任标准` });
             if (!body.hasEmail || !body.hasPhone) results.issues.push({ severity: 'P1', area: rel, reason: 'About Us 缺少公开客服邮箱或电话，不符合 GMC 商家透明度要求' });
             if (!body.hasEntityBox && !/\b(?:address|adresse|anschrift|adres|dirección|indirizzo|street|st\.|dr\.|ave\.|rd\.|blvd|road|suite)\b/i.test(body.text)) {
               results.issues.push({ severity: 'P1', area: rel, reason: 'About Us 缺少经营主体商业地址信息，请补充完整经营主体披露块' });
             }
           }
           if (isCorePolicy) {
-            if (body.text.length < 350) results.issues.push({ severity: 'P1', area: rel, reason: `政策页内容过于单薄（仅 ${body.text.length} 字符），请使用新版 pages-draft 生成完整政策` });
+            const isContactPolicy = canonicalPath === '/policies/contact-information';
+            const minPolicyLen = isContactPolicy ? 100 : (localFixture ? 350 : (isPayment ? 450 : 600));
+            if (body.text.length < minPolicyLen) results.issues.push({ severity: 'P1', area: rel, reason: `政策页内容过于单薄（仅 ${body.text.length} 字符，最低标准 ${minPolicyLen} 字符），请使用新版 pages-draft 生成完整政策` });
             if (!body.hasEmail) results.issues.push({ severity: 'P1', area: rel, reason: '政策页缺少可核验的公开客服邮箱' });
             if (/contact details (?:provided|set out) below/i.test(body.text) && !body.hasEntityBox) {
               results.issues.push({ severity: 'P1', area: rel, reason: '政策页疑似残留 Shopify 默认模板悬空句（contact details provided below）且未附带经营主体联系信息块' });
@@ -961,8 +966,14 @@ export async function auditStorefront(browser, baseUrl, output, { pages = DEFAUL
           if (canonicalPath === '/cart' && !localFixture && !body.hasHeaderLogo) {
             results.issues.push({ severity: 'P1', area: rel, reason: '购物车页页眉缺失品牌 Logo 图片，请核对全站 Logo 统一配置' });
           }
-          if (isPayment && /\b(?:credit|debit|visa|mastercard|card|carte|kreditkarte|tarjeta|carta|creditcard)\b|信用卡|借记卡/i.test(body.text)) {
-            paymentPolicyMentionsCards = true;
+          if (isPayment) {
+            paymentPolicyChecked = true;
+            if (/\b(?:credit|debit|visa|mastercard|card|carte|kreditkarte|tarjeta|carta|creditcard)\b|信用卡|借记卡/i.test(body.text)) {
+              paymentPolicyMentionsCards = true;
+            }
+            if (/\bpaypal\b|贝宝/i.test(body.text)) {
+              paymentPolicyMentionsPayPal = true;
+            }
           }
         }
         if (leaked.length) results.issues.push({ severity: 'P0', area: rel, reason: `页面泄露后台注册主体：${leaked.join(', ')}` });
@@ -999,11 +1010,12 @@ export async function auditStorefront(browser, baseUrl, output, { pages = DEFAUL
     for (const [standalonePath, nativePath, label] of policySyncPairs) {
       const standaloneLen = verifiedPageLen.get(standalonePath);
       const nativeLen = verifiedPageLen.get(nativePath);
-      if (standaloneLen >= 400 && (nativeLen === undefined || nativeLen < Math.max(200, Math.round(standaloneLen * 0.4)))) {
+      const minRatio = localFixture ? 0.4 : 0.75;
+      if (standaloneLen >= 400 && (nativeLen === undefined || nativeLen < Math.max(200, Math.round(standaloneLen * minRatio)))) {
         results.issues.push({
           severity: 'P1',
           area: nativePath,
-          reason: `独立页 ${standalonePath}（${standaloneLen} 字符）与 Shopify 原生结账/购物车政策页 ${nativePath}（${nativeLen ?? 0} 字符）内容不同步，请立即同步至 Settings → Policies（${label}）`,
+          reason: `独立页 ${standalonePath}（${standaloneLen} 字符）与 Shopify 原生结账/购物车政策页 ${nativePath}（${nativeLen ?? 0} 字符）内容长度偏差过大或未同步，请立即将完整正文同步至 Settings → Policies（${label}）`,
         });
       }
     }
@@ -1019,14 +1031,52 @@ export async function auditStorefront(browser, baseUrl, output, { pages = DEFAUL
       }
     }
 
-    const cardIconSet = new Set(['visa', 'master', 'mastercard', 'american_express', 'discover', 'maestro', 'jcb', 'diners_club']);
-    if ((expectCards || paymentPolicyMentionsCards) && footerPaymentIcons.length > 0
-        && !footerPaymentIcons.some((icon) => cardIconSet.has(icon))) {
+    const cardIconSet = new Set(['visa', 'master', 'mastercard', 'american_express', 'discover', 'maestro', 'jcb', 'diners_club', 'unionpay']);
+    const hasCardIcon = footerPaymentIcons.some((icon) => cardIconSet.has(icon));
+    const hasPayPalIcon = footerPaymentIcons.some((icon) => icon.includes('paypal'));
+    if ((expectCards || (paymentPolicyMentionsCards && !noCards)) && footerPaymentIcons.length > 0 && !hasCardIcon) {
       results.issues.push({
         severity: 'P1',
         area: 'footer',
-        reason: `付款政策或配置包含信用卡/借记卡收款，但页脚仅显示 [${footerPaymentIcons.join(', ')}]，缺失 Visa/Mastercard 等信用卡图标`,
+        reason: `店铺后台或付款政策支持信用卡/借记卡收款，但页脚仅显示 [${footerPaymentIcons.join(', ')}]，缺失 Visa/Mastercard 等信用卡图标`,
       });
+    }
+    if (expectPayPal && footerPaymentIcons.length > 0 && !hasPayPalIcon) {
+      results.issues.push({
+        severity: 'P1',
+        area: 'footer',
+        reason: `店铺后台已绑定 PayPal 收款，但页脚支付图标 [${footerPaymentIcons.join(', ')}] 缺失 PayPal 图标`,
+      });
+    }
+    if (noCards && hasCardIcon) {
+      results.issues.push({
+        severity: 'P1',
+        area: 'footer',
+        reason: `店铺后台未开通信用卡/借记卡收款（仅确认非卡类方式），但页脚错误展示了信用卡图标 [${footerPaymentIcons.join(', ')}]，易触发 GMC 虚假陈述`,
+      });
+    }
+    if (paymentPolicyChecked) {
+      if (expectPayPal && !paymentPolicyMentionsPayPal) {
+        results.issues.push({
+          severity: 'P1',
+          area: '/pages/payment-policy',
+          reason: '店铺后台已绑定 PayPal 收款，但 Payment Policy 遗漏了 PayPal 说明，请与后台真实支付方式对齐',
+        });
+      }
+      if (expectCards && !paymentPolicyMentionsCards) {
+        results.issues.push({
+          severity: 'P1',
+          area: '/pages/payment-policy',
+          reason: '店铺后台已开通信用卡/借记卡收款，但 Payment Policy 未列明对应卡组/信用卡收款说明',
+        });
+      }
+      if (noCards && paymentPolicyMentionsCards) {
+        results.issues.push({
+          severity: 'P1',
+          area: '/pages/payment-policy',
+          reason: '店铺后台未开通信用卡/借记卡收款，但 Payment Policy 误写了信用卡/卡组字样，请更正为店铺真实支付方式',
+        });
+      }
     }
 
     // 深度抽查博客文章页（最多 5 篇：词数 ≥ 1,000、H2 结构、列表/表格、本店商品内链、去 AI 八股词、封面图、白底与 390px 溢出）
@@ -1566,6 +1616,8 @@ if (isMainEntry()) {
   const entityName = flag('--entity').trim();
   const allowCjk = argv.includes('--allow-cjk');
   const expectCards = argv.includes('--expect-cards');
+  const expectPayPal = argv.includes('--expect-paypal');
+  const noCards = argv.includes('--no-cards');
   const browser = await chromium(await referencePin(new URL(url)));
   try {
     if (command === 'reference') {
@@ -1575,7 +1627,7 @@ if (isMainEntry()) {
       const result = await verifyProductVariants(browser, url, output, { password });
       console.log(`已完成无头变体核验：共 ${result.variant_count} 个变体，图片正常=${result.all_images_ok}，中文残留=${result.any_cjk_options}。明细见 ${path.join(output, 'variant-verification.md')}`);
     } else {
-      const result = await auditStorefront(browser, url, output, { password, forbiddenTerms, entityName, allowCjk, expectCards });
+      const result = await auditStorefront(browser, url, output, { password, forbiddenTerms, entityName, allowCjk, expectCards, expectPayPal, noCards });
       const ms = result.market_summary || {};
       console.log(
         `已完成站点巡检（目标市场：${result.expected_market}，首页实际：${result.actual_home_url} [${ms.home_verified ? '已验证' : '未验证'}]）：`

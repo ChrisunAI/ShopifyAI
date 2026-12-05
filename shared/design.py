@@ -805,7 +805,16 @@ def newsletter_section(entry, lang="en"):
 
 def check_home(store, entries):
     hero = entries[0]
-    if not any(entry["role"] in {"guide", "faq_guide"} and entry.get("body", "").strip() for entry in entries[1:]):
+    has_guide = any(
+        entry["role"] in {"guide", "faq_guide"}
+        and (
+            str(entry.get("body") or "").strip()
+            or str(entry.get("subtitle") or "").strip()
+            or (entry["role"] == "faq_guide" and bool(entry.get("faqs")))
+        )
+        for entry in entries[1:]
+    )
+    if not has_guide:
         raise ValueError("首页需有解决本类目实际问题的选购指南")
     shopping_paths = {f"/collections/{entry['collection']}" for entry in entries[1:]
                       if entry["role"] == "collection" and entry.get("collection")}
@@ -902,12 +911,14 @@ def _confirmed_payment_types(confirmed):
         ("maestro", (r"\bmaestro\b",)),
         ("jcb", (r"\bjcb\b",)),
         ("diners_club", (r"\bdiners\b",)),
+        ("unionpay", (r"\bunion\s?pay\b|银联",)),
     )
     for key, patterns in card_matchers:
         if any(re.search(pat, joined) for pat in patterns):
             explicit_cards.append(key)
-    generic_card = bool(re.search(
-        r"\b(?:credit|debit|card|cards|carte\s+bancaire|kreditkarte|karta)\b|信用卡|借记卡",
+    has_shopify_payments = bool(re.search(r"\bshopify\s+payments?\b", joined))
+    generic_card = has_shopify_payments or bool(re.search(
+        r"\b(?:credit|debit|card|cards|stripe|carte\s+bancaire|kreditkarte|karta)\b|信用卡|借记卡",
         joined,
     ))
     types = []
@@ -916,17 +927,25 @@ def _confirmed_payment_types(confirmed):
     if explicit_cards:
         types.extend(explicit_cards)
     elif generic_card:
-        # Standard PayPal / gateway card networks for confirmed credit/debit card checkout
+        # Standard Shopify Payments / PayPal card networks for confirmed credit/debit card checkout
         eu_only = bool(markets) and set(markets) <= {"FR", "DE", "PL", "ES", "IT", "NL", "BE", "AT", "SE"}
         types.extend(["visa", "master", "american_express"] if eu_only else ["visa", "master", "american_express", "discover"])
+    if has_shopify_payments:
+        types.append("shopify_pay")
     wallet_matchers = (
         ("shopify_pay", (r"\bshop\s?pay\b", r"\bshopify[_\s]?pay\b")),
         ("apple_pay", (r"\bapple[_\s]?pay\b",)),
         ("google_pay", (r"\bgoogle[_\s]?pay\b", r"\bgpay\b")),
+        ("venmo", (r"\bvenmo\b",)),
+        ("amazon_pay", (r"\bamazon[_\s]?pay\b",)),
+        ("meta_pay", (r"\bmeta[_\s]?pay\b", r"\bfacebook[_\s]?pay\b")),
         ("klarna", (r"\bklarna\b",)),
+        ("afterpay", (r"\bafterpay\b", r"\bclearpay\b")),
         ("ideal", (r"\bideal\b",)),
         ("bancontact", (r"\bbancontact\b",)),
         ("blik", (r"\bblik\b",)),
+        ("przelewy24", (r"\bprzelewy\s?24\b", r"\bp24\b")),
+        ("eps", (r"\beps\b",)),
         ("sofort", (r"\bsofort\b",)),
     )
     for key, patterns in wallet_matchers:
@@ -938,8 +957,9 @@ def _confirmed_payment_types(confirmed):
 def _patch_footer_liquid(base, confirmed):
     """Safely patch Dawn's native sections/footer.liquid (0 Theme Check warnings) to:
     1) Remove default 'Powered by Shopify' branding;
-    2) Merge confirmed payment_methods from store-facts.json with shop.enabled_payment_types
-       so credit/debit card badges (Visa/Mastercard/Amex/Discover) display alongside PayPal;
+    2) Align footer payment icons strictly with confirmed real payment gateways
+       (e.g. PayPal-only stays PayPal-only without bogus cards; PayPal+Cards and Shopify Payments
+       render exact card networks & wallets alongside shop.enabled_payment_types without omission);
     3) Convert link_list nav columns into native <details class='sf-footer-acc'> accordions on mobile
        (<=749px) while keeping the business/address contact column always visible and desktop 4-col open."""
     footer_path = base / "sections/footer.liquid"
@@ -954,14 +974,25 @@ def _patch_footer_liquid(base, confirmed):
     payment_types = _confirmed_payment_types(confirmed)
     if payment_types:
         joined_keys = ",".join(payment_types)
-        replacement = (
-            "{%- liquid\n"
-            "                assign sf_payment_types = shop.enabled_payment_types\n"
-            f"                assign sf_confirmed_types = '{joined_keys}' | split: ','\n"
-            "                assign sf_payment_types = sf_payment_types | concat: sf_confirmed_types | uniq\n"
-            "              -%}\n"
-            "              {%- for type in sf_payment_types -%}"
-        )
+        card_set = {"visa", "master", "american_express", "discover", "maestro", "jcb", "diners_club", "unionpay"}
+        confirmed_has_cards = any(t in card_set for t in payment_types)
+        if not confirmed_has_cards:
+            # Strictly honor non-card stores (e.g. PayPal-only) so footer never fabricates card icons
+            replacement = (
+                "{%- liquid\n"
+                f"                assign sf_payment_types = '{joined_keys}' | split: ',' | uniq\n"
+                "              -%}\n"
+                "              {%- for type in sf_payment_types -%}"
+            )
+        else:
+            replacement = (
+                "{%- liquid\n"
+                "                assign sf_payment_types = shop.enabled_payment_types\n"
+                f"                assign sf_confirmed_types = '{joined_keys}' | split: ','\n"
+                "                assign sf_payment_types = sf_payment_types | concat: sf_confirmed_types | uniq\n"
+                "              -%}\n"
+                "              {%- for type in sf_payment_types -%}"
+            )
         patched_pattern = re.compile(
             r"\{%-?\s*liquid\s+assign\s+sf_payment_types\s*=.*?-?%\}\s*\{%-?\s*for\s+type\s+in\s+sf_payment_types\s*-?%\}",
             re.S,

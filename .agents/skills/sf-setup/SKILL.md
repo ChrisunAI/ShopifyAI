@@ -13,7 +13,12 @@ description: 建站助手内部的 Shopify 浏览器连接、Dawn 在线主题�
     2. 若首次未登录或 Shopify 触发验证挑战，**工具自动主动弹出本店铺独立 Chrome 窗口 1 次**，提示员工在弹窗内登录（或过一次验证）；登录成功后自动等待 Shopify Polaris 后台完全加载并稳态落盘 Cookie（绝不秒关浏览器导致丢会话），随后切入单进程常驻后台复用，后续全程无需反复登录！
   - **严禁向员工输出任何终端命令、PowerShell 指令或脚本命令！**
 - 核对完整 `myshopify.com` 域名与主域名；新建站（菜单 1）初始化时必须使用 `init SHOP PRIMARY live --shop-use new_store`（免除新建未上线店铺的逐项全局影响文书打断），并调用 `bind`。
-- 立即只读盘点：店铺名称、**Shopify Markets 已开通的全部市场、各市场绑定域名与子目录路径（如默认根路径 `""` 或 `/fr-fr`、`/de-de`）**、语言/币种、支付开通状态、税务状态、域名连接状态、发货地点、**现有运费方案明细（逐条读取 `Settings → Shipping and delivery` 中的运费名称、金额如 `$8`、免邮门槛、处理时间与运送时效，检查是否与目标市场标准冲突）**、内置政策、现有商品清单与**当前主题列表**。
+- 立即只读盘点（**「已设必核对、错则自动改、未设自动补齐」铁律**）：
+  1. **店铺地址与发货地点（`Settings → General` + `Settings → Locations`）**：核对原店铺已填的 Store address、发货仓地址与对外客服邮箱——若残留国内注册地址、测试地址、P.O. Box 或空白未填，决策 A 确认后由工具**自动修正/补齐**为对外经营主体与真实发货仓信息；
+  2. **目标销售市场、币种与目标语言（`Settings → Markets` + `Settings → Languages`）**：盘点已开通市场、子目录路径（`""` / `/fr-fr` / `/de-de`）与币种，**必须核对目标国市场已激活（Active）、默认币种匹配目标国、目标语言已添加并设为 Published / 默认语言**（若未配置或仍为未发布状态导致前台出英文，由工具直接补齐并发布）；
+  3. **真实支付方式精确盘点（`Settings → Payments`，严禁漏写或虚构！）**：逐条读取店铺**实际已激活**的收款通道——精确区分：① **纯 PayPal**（仅 PayPal，未开信用卡）；② **PayPal + PayPal 信用卡/借记卡**（Visa / Mastercard / Amex / Discover 等）；③ **Shopify Payments**（含实际开启的卡组 + Shop Pay / Apple Pay / Google Pay / Klarna 等本地钱包）；④ 其他第三方网关——**按后台真实开通清单原样写入 `payment.enabled_methods` 与 `market.<市场>.payment_methods`**，确保后续 Footer 支付图标、Payment Policy 页面与结账页 100% 严格一致（不遗漏、不虚构）！
+  4. **现有运费与物流规则（`Settings → Shipping and delivery`）**：逐条读取已有运费名称、金额、处理时间与运送时效——已配置则对照工具内置履约规则核对纠偏，**未配置则由工具按内置规则自动新建完整运费与时效方案**；
+  5. **内置政策（`Settings → Policies`）、税务状态、域名连接状态、现有商品清单与当前主题列表**。
   - 盘点到的各市场子目录与独立域名由系统自动写入 `market.<市场>.market_path` 与 `market.<市场>.storefront_domain`（员工完全无需理解或手填 `/fr-fr` 等路径），后续页面生成、导航配置与全市场自动巡检会自动继承。
 
 ## 2. 新建站 Dawn 自动检测、安装并直接设为在线主题（零草稿、零手动 ZIP）
@@ -46,10 +51,11 @@ description: 建站助手内部的 Shopify 浏览器连接、Dawn 在线主题�
 
 ## 4. 后台基础设置落地（含结账品牌化与站点偏好，消除裸奔默认项）
 
-- 复用本店铺常驻无头 Chrome 会话，按已确认事实写入 Shopify 后台基础对外设置：
-  1. **Store details & Standards**：Store name、公开联系邮箱、发货地点展示、**默认重量/尺寸单位与默认包裹尺寸**（美国站 `lb / in`，欧洲/加/澳站 `kg / cm`）；
-  2. **Shipping and delivery（强制直接修改纠偏 + 刷新读回，严禁只给口头建议！）**：
-     - 进入 Shopify 后台 `Settings → Shipping and delivery`（含 `General shipping rates` 及所有关联目标商品的自定义运费方案），按决策 A 已确认结果**直接执行修改与清理**：
+- 复用本店铺常驻无头 Chrome 会话，按已确认事实执行**「已设核对纠偏 + 未设自动补齐」**：
+  1. **Store details、Address & Locations**：核对并修正/补齐 Store name、公开联系邮箱、**商业地址与发货地点（`Settings → General` & `Locations`，严禁残留错误的国内测试地址或 P.O. Box）**、**默认重量/尺寸单位与默认包裹尺寸**（美国站 `lb / in`，欧洲/加/澳站 `kg / cm`）；
+  2. **Shipping and delivery（强制直接修改纠偏或自动新建 + 刷新读回，严禁只给口头建议！）**：
+     - 进入 Shopify 后台 `Settings → Shipping and delivery`（含 `General shipping rates` 及所有关联目标商品的自定义运费方案），按决策 A 已确认结果**直接执行修改、清理或自动新建**：
+       - 若原店铺**尚未设置目标市场运费区/费率**，工具直接按内置履约规则新建完整 Shipping Zone 与 Standard Shipping 费率；
        - 若已确认免运费（`$0`），将目标市场现有收费规则（如 `$8` 等旧费率）**直接改价为 `$0` 或删除替换**为标准 `Free Standard Shipping`（清理同一区域内冲突/重复的旧收费规则）；若确认保留固定运费，则核实金额与币种精确一致；
        - 同步更新 Shopify 后台的**处理时间（`Processing time`）与运送时效/费率说明（`Transit time` / 预计送达工作日）**，确保与已确认的「主体国 × 目标市场」标准（本土仓 `1–2 + 4–7` 工作日；中国直发 `1–2 + 7–14` 工作日）100% 匹配；
        - 通过 `prepare` / `verify`（`kind: "shipping"`）保存修改前快照、执行保存后**刷新页面读回验证**，并在第 6 步结账页实测复核运费为 `$0`（或已确认金额）。
@@ -58,6 +64,6 @@ description: 建站助手内部的 Shopify 浏览器连接、Dawn 在线主题�
   5. **Settings → Customer privacy & Taxes**：
      - 欧盟/英国市场核查开启 Shopify 原生 **Cookie banner**；美国市场核对多州隐私选择入口；
      - 欧盟/英国/澳大利亚/新西兰市场核查后台 `Settings → Taxes and duties` 已开启**标价含税（Include sales tax in product price）**，与政策页 VAT/GST-included 声明 100% 一致；
-  6. **Settings → Markets & Languages**：核对多语种/小语种市场的语言翻译发布状态（Published）与默认币种设置。
+  6. **Settings → Markets & Languages（强制核对并自动补齐发布）**：确保目标国市场处于 Active、币种正确、**目标语言已添加并发布（Published，避免 Dawn 原生加购/搜索/结账按钮残留英文）**；若未配置则直接由工具补齐。
 - 仅只读检查支付开通状态和税务配置，绝不代操银行卡/KYC。
 - **员工回复确认 A 后，严禁只回一句“收到，即将开始设置…”就结束回合！** 必须在同一回合内立刻落盘 `update-facts`、`approve ... A ...`，静默执行后台基础设置与运费纠偏（`prepare` + `verify` 读回），调用 `sync` 生成最新 `status-summary.md` 并标记 `setup` 完成，随即**在同一条连续执行流中直接进入第 3 步商品制作阶段（出代表商品样板 C）**；仅当遇登录失效需要弹窗登录时才暂停并按 `sf-guide` 三段结构汇报。

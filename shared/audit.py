@@ -21,9 +21,10 @@ ROOT = Path(__file__).resolve().parents[1]
 BROWSER_MJS = ROOT / "scripts/browser.mjs"
 
 CARD_METHOD_RE = re.compile(
-    r"visa|master|amex|american express|credit|debit|card|shopify payments|stripe|carte|kreditkarte|tarjeta|carta|creditcard|信用卡|借记卡",
+    r"visa|master|amex|american express|discover|credit|debit|card|shopify payments?|stripe|carte|kreditkarte|tarjeta|carta|creditcard|信用卡|借记卡",
     re.I,
 )
+PAYPAL_METHOD_RE = re.compile(r"\bpaypal\b|贝宝", re.I)
 
 
 def _normalize_market_path(raw):
@@ -35,11 +36,19 @@ def _normalize_market_path(raw):
     return text.rstrip("/").lower()
 
 
-def _detect_expect_cards(confirmed_values, market):
+def _confirmed_payment_list(confirmed_values, market):
     methods = list(confirmed_values.get(f"market.{market}.payment_methods") or [])
     if not methods:
         methods = list(confirmed_values.get("payment.enabled_methods") or [])
-    return any(CARD_METHOD_RE.search(str(item)) for item in methods)
+    return [str(item).strip() for item in methods if str(item).strip()]
+
+
+def _detect_expect_cards(confirmed_values, market):
+    return any(CARD_METHOD_RE.search(item) for item in _confirmed_payment_list(confirmed_values, market))
+
+
+def _detect_expect_paypal(confirmed_values, market):
+    return any(PAYPAL_METHOD_RE.search(item) for item in _confirmed_payment_list(confirmed_values, market))
 
 
 def _auto_forbidden_terms(store, entity_name, extra_terms=None):
@@ -304,7 +313,10 @@ def build_audit_plan(
 
         language = str(confirmed.get(f"market.{code}.language") or confirmed.get("shop.language") or "").lower()
         allow_cjk = language.startswith("zh")
+        payment_list = _confirmed_payment_list(confirmed, code)
         expect_cards = _detect_expect_cards(confirmed, code)
+        expect_paypal = _detect_expect_paypal(confirmed, code)
+        no_cards = bool(payment_list) and not expect_cards
         rel_out = f"evidence/audit/{code.lower()}"
         out_dir = store.path / rel_out
 
@@ -317,6 +329,10 @@ def build_audit_plan(
             cmd.extend(["--entity", entity_name])
         if expect_cards:
             cmd.append("--expect-cards")
+        if expect_paypal:
+            cmd.append("--expect-paypal")
+        if no_cards:
+            cmd.append("--no-cards")
         if allow_cjk:
             cmd.append("--allow-cjk")
 
@@ -330,6 +346,8 @@ def build_audit_plan(
                 "entity_name": entity_name,
                 "forbidden_terms": forbidden,
                 "expect_cards": expect_cards,
+                "expect_paypal": expect_paypal,
+                "no_cards": no_cards,
                 "allow_cjk": allow_cjk,
                 "output_rel": rel_out,
                 "output_dir": str(out_dir),
@@ -433,6 +451,8 @@ def run_store_audit(
                 f"    entityName: {json.dumps(target['entity_name'])},"
                 f"    allowCjk: {json.dumps(target['allow_cjk'])},"
                 f"    expectCards: {json.dumps(target['expect_cards'])},"
+                f"    expectPayPal: {json.dumps(target['expect_paypal'])},"
+                f"    noCards: {json.dumps(target['no_cards'])},"
                 "    localFixture: true,"
                 "  });"
                 "} finally { await browser.close(); }"
