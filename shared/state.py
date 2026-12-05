@@ -30,18 +30,54 @@ def current(data, key, revision):
     if not changes:
         return False
     since = {field for field, version in changes.items() if version > revision}
+    if not since:
+        return False
     if key == "check":
-        return not any(field.startswith(("company.", "brand.")) for field in since)
+        # Only legal identity or brand display name changes require re-running Step 1 entity check;
+        # saving brand.logo_asset, support_email, phone, etc. must NEVER invalidate Step 1!
+        identity_fields = {
+            "company.legal_name", "company.registration_id",
+            "company.registration_country", "company.jurisdiction",
+            "brand.display_name",
+        }
+        return not any(field in identity_fields for field in since)
     if key == "facts":
         modified = data.get("modified_fields")
         if modified is not None:
             modified_since = {field for field, version in modified.items() if version > revision}
-            return not any(not field.startswith("brand.") for field in modified_since)
-        return not any(not field.startswith("brand.") for field in since)
+            return not any(not field.startswith(("brand.", "payment.live_enabled")) for field in modified_since)
+        return not any(not field.startswith(("brand.", "payment.live_enabled")) for field in since)
+    if key == "setup":
+        # Only admin-setup fields (store details, shipping, market language/currency) affect Step 2 setup;
+        # saving brand.logo_asset, payment.*, or returns.* must NEVER roll progress back to Step 2!
+        setup_common = {
+            "brand.display_name", "company.support_email", "company.phone",
+            "company.public_contact_address", "shop.currency", "shop.language",
+        }
+        return not any(
+            field in setup_common
+            or field.endswith((".language", ".currency"))
+            or ".shipping." in field
+            for field in since
+        )
     if key in {"design", "sample"}:
         footer_fields = {"company.support_email", "company.phone", "company.public_contact_address", "company.legal_name"}
         return not any(field == "brand.display_name" or field.endswith(".language")
                        or key == "design" and field in footer_fields for field in since)
+    if key == "build":
+        # Step 5 policies/pages only depend on public policy/business facts;
+        # saving brand.logo_asset, payment.live_enabled, or fixing a product in Step 3 must NEVER invalidate Step 5!
+        policy_common = {
+            "brand.display_name", "company.legal_name", "company.jurisdiction",
+            "company.registration_country", "company.registration_id",
+            "company.registered_address", "company.public_contact_address",
+            "company.phone", "company.support_email",
+        }
+        return not any(
+            field in policy_common
+            or (field.startswith("market.") and not field.endswith((".warehouse_ref", ".address_ref")))
+            for field in since
+        )
     return not since
 
 
@@ -291,7 +327,10 @@ def progress_map(store, run=None, data=None):
     data = data if data is not None else store.read("store-facts.json")
     phases = run.get("phases", {})
     approvals = run.get("approvals", {})
-    done_set = {k for k, v in phases.items() if v.get("status") in DONE}
+    done_set = {
+        k for k, v in phases.items()
+        if v.get("status") in DONE and (v.get("facts_version") is None or current(data, k, v.get("facts_version")))
+    }
 
     has_media = any((store.path / "goods").glob("media-*.json")) if (store.path / "goods").is_dir() else False
     has_proposals = store.file("design/proposals.json").is_file() or store.file("reference-spec.json").is_file()
@@ -315,9 +354,14 @@ def progress_map(store, run=None, data=None):
     lines = []
     first_open = None
     missing = []
+    preserved_later = []
     for num, label, is_done, phase_key in steps:
         if is_done:
-            lines.append(f"✅ 第 {num} 步：{label}（已完成）")
+            if first_open is not None:
+                preserved_later.append(int(num))
+                lines.append(f"✅ 第 {num} 步：{label}（已完成，已保留无需重做）")
+            else:
+                lines.append(f"✅ 第 {num} 步：{label}（已完成）")
         elif first_open is None:
             first_open = phase_key
             lines.append(f"👉 第 {num} 步：{label}（当前待完成）")
@@ -328,6 +372,7 @@ def progress_map(store, run=None, data=None):
     return dict(
         next_required_phase=first_open,
         missing_steps=missing,
+        preserved_completed_steps=preserved_later,
         markdown="\n".join(lines),
     )
 

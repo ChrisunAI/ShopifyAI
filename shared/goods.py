@@ -926,7 +926,7 @@ def completion_record(store, payload):
         raise ValueError("请提供商品写入动作编号")
     action = store.read(store.evidence(f"actions/{identifier}.json"))
     action_version_ok = (
-        action.get("facts_version") == record_version
+        current(fact_data, "sample", record_version)
         and current(fact_data, "sample", action.get("facts_version"))
     )
     if ((action["shop_domain"], action["target"], action["kind"], action["status"]) !=

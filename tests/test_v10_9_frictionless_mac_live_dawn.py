@@ -135,7 +135,7 @@ class V109FrictionlessMacLiveDawnTest(unittest.TestCase):
             state.phase(store, "gmc", "done_verified", "Codex", evidence=[proof], binding_id=binding_id)
 
             pm = state.progress_map(store)
-            self.assertIn("✅ 第 7 步：公开复查与 GMC 注册资料交付（已完成）", pm["markdown"])
+            self.assertIn("✅ 第 7 步：公开复查与 GMC 注册资料交付（已完成", pm["markdown"])
 
     def test_existing_untouched_store_can_upgrade_to_new_store_cleanly(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -473,6 +473,124 @@ class V109FrictionlessMacLiveDawnTest(unittest.TestCase):
         self.assertEqual(parsed["a1"], "my-cool-store.myshopify.com")
         self.assertEqual(parsed["a2"], "my-cool-store.myshopify.com")
         self.assertEqual(parsed["t1"], "my-cool-store.myshopify.com")
+
+    def test_backtracking_from_step5_to_step3_preserves_later_steps_and_no_cascade_invalidation(self):
+        """V10.9.5: Going back from Step 5 to fix a Step 3 omission (or saving logo/payment facts)
+        must NEVER wipe out or regress already-completed Step 4 / Step 5 progress."""
+        from approval_fixture import install_product_samples
+        from scripts.demo import install_facts, make_shop
+        from test_policy_pages import install_live_policies
+        from shared import actions, facts, goods, pages, state
+        from shared.storage import now
+
+        with tempfile.TemporaryDirectory() as tmp:
+            store = make_shop(Path(tmp), "FR")
+            install_facts(store, "FR")
+            proof = "evidence/merchant-fixture.txt"
+            rec = lambda val: facts.make_record(val, "merchant", "confirmed", proof, actor="employee")
+            v1 = store.read("store-facts.json")["version"]
+
+            # Complete Steps 1 -> 5 at facts_version = v1
+            store.write("research-report.json", {"result": "pass"})
+            state.phase(store, "connect", "done_verified", "Codex", evidence=[proof])
+            state.phase(store, "check", "done_verified", "Codex", evidence=[proof])
+            state.approve(store, "A", "employee", proof, v1, "facts")
+            state.phase(store, "facts", "done_verified", "Codex", evidence=[proof])
+            state.phase(store, "setup", "done_verified", "Codex", evidence=[proof])
+
+            # Step 3: 2 products (42 and 43), both completed at v1
+            install_product_samples(store, ids=("42", "43"))
+            state.approve(store, "C", "employee", proof, v1, "sample-1")
+            for pid in ("42", "43"):
+                sample = goods.require_product_sample(store, pid)
+                desired = dict(sample["listing"], media=sample["approved_media"], replace_media=True)
+                act = actions.prepare(store, "product_content", pid, {"title": "Old", "media": []}, desired, "product", proof)
+                actions.verify(store, act["id"], desired, proof, now())
+                goods.complete_product(store, {
+                    "shop_domain": store.shop,
+                    "facts_version": v1,
+                    "product_id": pid,
+                    "action_id": act["id"],
+                    "after": desired,
+                    "variant_evidence": {f"v-{pid}": proof},
+                })
+            state.phase(store, "sample", "done_verified", "Codex", evidence=[proof])
+
+            # Step 4: design proposals + selection + Gate B at v1
+            store.write("design/proposals.json", {"shop_domain": store.shop, "facts_version": v1, "options": []})
+            store.write("design/selection.json", {"shop_domain": store.shop, "facts_version": v1})
+            state.approve(store, "B", "employee", proof, v1, "theme-live-1")
+            state.phase(store, "design", "done_verified", "Codex", evidence=[proof])
+
+            # Step 5: compile live-grade market policies + mark build done at v1
+            run_saved = store.read("run-state.json")
+            store.write("run-state.json", dict(run_saved, mode="live"))
+            install_live_policies(store, "FR")
+            store.write("run-state.json", run_saved)
+            state.phase(store, "build", "done_verified", "Codex", evidence=[proof])
+            self.assertEqual(state.route(store)["next_phase"], "qa")
+
+            # 1) Adding brand.logo_asset and toggling payment.live_enabled bumps facts_version v1 -> v1+1 -> v1+2
+            #    MUST NOT invalidate Steps 1–5 or compiled policies!
+            facts.update(store, {
+                "brand.logo_asset": rec("shopify://shop_images/luma-logo.png"),
+            }, v1)
+            facts.update(store, {
+                "payment.live_enabled": rec(False),
+            }, v1 + 1)
+            data_v3 = store.read("store-facts.json")
+            self.assertEqual(data_v3["version"], v1 + 2)
+            for key in ("check", "facts", "setup", "sample", "design", "build"):
+                self.assertTrue(state.current(data_v3, key, v1), f"Phase {key} must stay current after logo/payment update")
+            self.assertEqual(state.route(store)["next_phase"], "qa")
+            self.assertIn("FR", pages.require_market_policies(store, data_v3))
+
+            # 2) Employee goes back from Step 5/6 to Step 3 (re-opens `sample` as running) to fix product 43
+            state.phase(store, "sample", "running", "Codex", next_action="补修商品 43")
+            pm = state.progress_map(store)
+            self.assertEqual(pm["next_required_phase"], "sample")
+            self.assertEqual(pm["preserved_completed_steps"], [4, 5])
+            self.assertIn("👉 第 3 步", pm["markdown"])
+            self.assertIn("✅ 第 4 步", pm["markdown"])
+            self.assertIn("已完成，已保留无需重做", pm["markdown"])
+            self.assertIn("✅ 第 5 步", pm["markdown"])
+
+            # Fixing product 43 with an action prepared at v3 against a v1 listing MUST succeed!
+            sample43 = goods.require_product_sample(store, "43")
+            desired43 = dict(sample43["listing"], media=sample43["approved_media"], replace_media=True)
+            act43 = actions.prepare(store, "product_content", "43", {"title": "Old-v2", "media": []}, desired43, "product", proof)
+            self.assertEqual(act43["facts_version"], v1 + 2)
+            actions.verify(store, act43["id"], desired43, proof, now())
+            goods.complete_product(store, {
+                "shop_domain": store.shop,
+                "facts_version": v1,
+                "product_id": "43",
+                "action_id": act43["id"],
+                "after": desired43,
+                "variant_evidence": {"v-43": proof},
+            })
+
+            # Mark Step 3 done again -> MUST jump directly back to Step 6 (qa), skipping already-done Steps 4 & 5!
+            state.phase(store, "sample", "done_verified", "Codex", evidence=[proof])
+            self.assertEqual(state.route(store)["next_phase"], "qa")
+            pm_after = state.progress_map(store)
+            self.assertEqual(pm_after["next_required_phase"], "qa")
+            self.assertEqual(pm_after["preserved_completed_steps"], [])
+
+            # 3) Modifying a genuinely impactful field (company.support_email) ONLY invalidates affected phases
+            #    (facts, setup, design, build) while preserving Step 1 (check) and Step 3 (sample)!
+            facts.update(store, {
+                "company.support_email": rec("help@northbound-gear.example"),
+            }, v1 + 2)
+            data_v4 = store.read("store-facts.json")
+            self.assertTrue(state.current(data_v4, "check", v1))
+            self.assertTrue(state.current(data_v4, "sample", v1 + 2))
+            self.assertFalse(state.current(data_v4, "setup", v1))
+            self.assertFalse(state.current(data_v4, "design", v1))
+            self.assertFalse(state.current(data_v4, "build", v1))
+            pm_email = state.progress_map(store)
+            self.assertEqual(pm_email["next_required_phase"], "facts")
+            self.assertEqual(pm_email["preserved_completed_steps"], [3])
 
 
 if __name__ == "__main__":

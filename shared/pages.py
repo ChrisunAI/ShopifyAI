@@ -620,8 +620,10 @@ def build_navigation_plan(output, required, market_path, language="en", blog_han
 
 
 def compile_market(store, inputs, country, data, live):
+    from .state import current as phase_current
     if (not isinstance(inputs, dict) or type(inputs.get("facts_version")) is not int
-            or inputs.get("facts_version") != data["version"] or inputs.get("shop_domain") != store.shop):
+            or not phase_current(data, "build", inputs.get("facts_version"))
+            or inputs.get("shop_domain") != store.shop):
         raise ValueError("页面草案事实版本过期或属于另一店铺")
     language_field = f"market.{country}.language"
     values = facts.confirmed(data)
@@ -668,7 +670,7 @@ def compile_market(store, inputs, country, data, live):
         output[key]["body_html"] = rendered_html
     review = validate_market_review(store, inputs, drafts, country, values, live) if inputs.get("market_review") is not None else {}
     navigation_plan = build_navigation_plan(output, required, market_path, language=language)
-    result = dict(country=country, language=language, market_path=market_path, facts_version=data["version"],
+    result = dict(country=country, language=language, market_path=market_path, facts_version=inputs["facts_version"],
                   required_pages=sorted(required), market_review=review, pages=output,
                   navigation_plan=navigation_plan)
     if live:

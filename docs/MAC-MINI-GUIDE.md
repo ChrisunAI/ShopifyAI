@@ -1,4 +1,4 @@
-# Mac mini M4 新设备部署与员工建站操作流程（v10.9.4）
+# Mac mini M4 新设备部署与员工建站操作流程（v10.9.5）
 
 > 适用对象：**管理员（新机首次初始化，每台 5 分钟，仅做 1 次）** + **建站员工（日常零代码、零命令行操作）**。
 
@@ -11,7 +11,7 @@
    - 安装 **Codex** 并登录公司账号；
    - 安装 **Homebrew**（如尚未安装），并确认已装 `python3`（3.10+）与 `node`（20 LTS）。
 2. **获取工程代码**：
-   - 解压最新版本包 `ShopifyAI建站助手-v10.9.4.zip`（或执行 `git clone https://github.com/ChrisunAI/ShopifyAI.git ~/Desktop/ShopifyAI`）。
+   - 解压最新版本包 `ShopifyAI建站助手-v10.9.5.zip`（或执行 `git clone https://github.com/ChrisunAI/ShopifyAI.git ~/Desktop/ShopifyAI`）。
 3. **运行一键环境初始化与自检**：
    - 打开终端进入项目目录，执行：
      ```bash

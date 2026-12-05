@@ -3,7 +3,7 @@ import json
 import re
 from hashlib import sha256
 from pathlib import Path
-from . import facts
+from . import facts, state
 from .storage import public_url, dump
 
 ROOT = Path(__file__).resolve().parents[1] / "templates/dawn"
@@ -382,7 +382,7 @@ def propose_designs(store, payload):
     & structural diversity so stores never look cookie-cutter."""
     fact_data = store.read("store-facts.json")
     run_mode = store.read("run-state.json").get("mode", "demo") if store.file("run-state.json").exists() else "demo"
-    if payload.get("shop_domain") != store.shop or payload.get("facts_version") != fact_data["version"]:
+    if payload.get("shop_domain") != store.shop or not state.current(fact_data, "design", payload.get("facts_version")):
         raise ValueError("设计提案不属于当前店铺或事实版本")
     options = payload.get("options")
     if not isinstance(options, list) or not 2 <= len(options) <= 3:
@@ -1578,7 +1578,7 @@ def build(store, base, blueprint):
     if theme_info.get("theme_name") != "Dawn" or not (base / "sections/main-product.liquid").is_file():
         raise ValueError("需要下载并备份的 Dawn 基础主题")
     fact_data = store.read("store-facts.json")
-    if blueprint["shop_domain"] != store.shop or blueprint["facts_version"] != fact_data["version"]:
+    if blueprint["shop_domain"] != store.shop or not state.current(fact_data, "design", blueprint.get("facts_version")):
         raise ValueError("主题蓝图不属于此店铺或当前事实版本")
     if blueprint["mode"] not in {"original", "reference", "owned-clone"}:
         raise ValueError("无效设计模式")
