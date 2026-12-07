@@ -1025,6 +1025,259 @@ class V109FrictionlessMacLiveDawnTest(unittest.TestCase):
             state.phase(store, "gmc", "done_verified", "Codex", evidence=[proof], binding_id=binding_id)
             self.assertIn("✅ 第 7 步", state.progress_map(store)["markdown"])
 
+    def test_first_time_login_skips_headless_uses_clean_chrome_stops_on_429_and_hardens_store2(self):
+        """Regression for Store #2 stall bugs:
+        1. Brand-new or unsettled store profile skips headless pre-flight and launches clean native Chrome
+           with ZERO automation warning flags.
+        2. Existing settled or legacy Store #1 profiles keep silent headless reuse.
+        3. HTTP 429 rate-limit stops auto-retry immediately across admin-session, theme-cli, and browser.mjs.
+        4. theme-cli strips --auth-alias on isolated profile reuse and cleans failed temp sessions.
+        5. state.initialize upgrades default existing->new_store cleanly after read-only Step 1 check.
+        """
+        admin_src = (ROOT / "scripts/admin-session.mjs").read_text(encoding="utf-8")
+        theme_src = (ROOT / "scripts/theme-cli.mjs").read_text(encoding="utf-8")
+        browser_src = (ROOT / "scripts/browser.mjs").read_text(encoding="utf-8")
+        factory_src = (ROOT / "scripts/factory.py").read_text(encoding="utf-8")
+
+        self.assertIn("hasSavedProfileSession", admin_src)
+        self.assertIn("buildInteractiveBrowserArgs", admin_src)
+        self.assertIn("isRateLimitSignal", admin_src)
+        self.assertIn("stopped_on_rate_limit", admin_src)
+        self.assertIn("direct_first_time_login", admin_src)
+        self.assertIn("Browser.close", admin_src)
+        self.assertIn("lockfile", admin_src)
+        self.assertNotIn("'--disable-infobars'", admin_src)
+        self.assertIn("isRateLimitError", theme_src)
+        self.assertIn("rate_limited: rateLimited", browser_src)
+        self.assertIn("timeout=admin_timeout", factory_src)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            # Store 2: brand-new empty profile -> hasSavedProfileSession MUST be false
+            shop2 = "store-two-new.myshopify.com"
+            # Store 2b: failed/unsettled login with empty Cookies file -> MUST be false
+            shop2b = "store-two-unsettled.myshopify.com"
+            p2b = tmp_path / shop2b / ".chrome-profile"
+            (p2b / "Default" / "Network").mkdir(parents=True)
+            (p2b / "Default" / "Network" / "Cookies").write_bytes(b"SQLite format 3\x00")
+            (p2b / ".session-meta.json").write_text(json.dumps({"channel": "chrome", "session_settled": False}), encoding="utf-8")
+            # Store 1a: settled login -> MUST be true
+            shop1a = "store-one-settled.myshopify.com"
+            p1a = tmp_path / shop1a / ".chrome-profile"
+            (p1a / "Default").mkdir(parents=True)
+            (p1a / "Default" / "Cookies").write_bytes(b"SQLite format 3\x00")
+            (p1a / ".session-meta.json").write_text(json.dumps({"channel": "chrome", "session_settled": True}), encoding="utf-8")
+            # Store 1b: legacy v11.1.0 profile (no session_settled key) with Cookies + UA -> MUST be true
+            shop1b = "store-one-legacy.myshopify.com"
+            p1b = tmp_path / shop1b / ".chrome-profile"
+            (p1b / "Default").mkdir(parents=True)
+            (p1b / "Default" / "Cookies").write_bytes(b"SQLite format 3\x00")
+            (p1b / ".session-meta.json").write_text(json.dumps({"channel": "chrome", "user_agent": "Mozilla/5.0 Chrome/136.0.0.0"}), encoding="utf-8")
+            # Store 1c: legacy profile whose last status evidence explicitly recorded logged_in=false -> MUST be false
+            shop1c = "store-one-legacy-failed.myshopify.com"
+            p1c = tmp_path / shop1c / ".chrome-profile"
+            (p1c / "Default").mkdir(parents=True)
+            (p1c / "Default" / "Cookies").write_bytes(b"SQLite format 3\x00")
+            (p1c / ".session-meta.json").write_text(json.dumps({"channel": "chrome", "user_agent": "Mozilla/5.0 Chrome/136.0.0.0"}), encoding="utf-8")
+            (tmp_path / shop1c / "evidence").mkdir(parents=True)
+            (tmp_path / shop1c / "evidence" / "admin-session-status.json").write_text(json.dumps({"logged_in": False}), encoding="utf-8")
+
+            probe = (
+                f"import * as adm from {json.dumps((ROOT / 'scripts/admin-session.mjs').as_uri())};"
+                f"import * as thm from {json.dumps((ROOT / 'scripts/theme-cli.mjs').as_uri())};"
+                f"const root = {json.dumps(str(tmp_path))};"
+                "const macArgs = adm.buildInteractiveBrowserArgs('/tmp/p', 9222, 'https://admin.shopify.com/store/demo', { platform: 'darwin' });"
+                "const winArgs = adm.buildInteractiveBrowserArgs('C:\\\\p', 9222, 'https://admin.shopify.com/store/demo', { platform: 'win32' });"
+                "const calls = [];"
+                "const fakeRun = (argv, opts) => {"
+                "  calls.push({ argv, profileDir: opts.profileDir || '' });"
+                "  if (opts.profileDir) return { status: 0, stdout: '[]', stderr: '', error: '' };"
+                "  return { status: 1, stdout: '', stderr: 'Run `shopify auth login` first.', error: '' };"
+                "};"
+                "const recovered = thm.runShopifyWithAuthRecovery(['theme', 'list', '--store', 'shop2.myshopify.com', '--json', '--auth-alias', 'shop2'], { shop: 'shop2.myshopify.com', privateRoot: root, privateEntry: '/fake/run.js' }, fakeRun);"
+                "const reused = thm.runShopifyWithAuthRecovery(['theme', 'list', '--store', 'shop2.myshopify.com', '--json', '--auth-alias', 'shop2'], { shop: 'shop2.myshopify.com', privateRoot: root, privateEntry: '/fake/run.js' }, fakeRun);"
+                "const rateLimitedCalls = [];"
+                "const rateLimitedRun = (argv) => { rateLimitedCalls.push(argv); return { status: 1, stdout: '', stderr: 'HTTP 429 Too Many Requests', error: '' }; };"
+                "const rl = thm.runShopifyWithAuthRecovery(['theme', 'list', '--store', 'shop3.myshopify.com', '--json'], { shop: 'shop3.myshopify.com', privateRoot: root, privateEntry: '/fake/run.js' }, rateLimitedRun);"
+                "console.log(JSON.stringify({"
+                f"  savedNew: await adm.hasSavedProfileSession({json.dumps(shop2)}, root),"
+                f"  savedUnsettled: await adm.hasSavedProfileSession({json.dumps(shop2b)}, root),"
+                f"  savedSettled: await adm.hasSavedProfileSession({json.dumps(shop1a)}, root),"
+                f"  savedLegacy: await adm.hasSavedProfileSession({json.dumps(shop1b)}, root),"
+                f"  savedLegacyFailed: await adm.hasSavedProfileSession({json.dumps(shop1c)}, root),"
+                "  macArgs, winArgs,"
+                "  rlStatus: adm.isRateLimitSignal({ status: 429 }),"
+                "  rlTitle: adm.isRateLimitSignal({ title: '429 Too Many Requests' }),"
+                "  rlNormal: adm.isRateLimitSignal({ status: 200, title: 'Shopify Admin', text: 'Home Orders Products' }),"
+                "  googleOauthChallenge: adm.isShopifyChallengeUrl('https://accounts.google.com/o/oauth2/v2/auth'),"
+                "  storePickerChallenge: adm.isShopifyChallengeUrl('https://admin.shopify.com/'),"
+                "  themeAuthLoginMatch: thm.isAuthOrPermissionError('Run `shopify auth login` first.'),"
+                "  theme429NotAuth: !thm.isAuthOrPermissionError('HTTP 429 Too Many Requests') && thm.isRateLimitError('HTTP 429 Too Many Requests'),"
+                "  recoveredOk: recovered.status === 0 && recovered.auth_recovered === true,"
+                "  reusedOk: reused.status === 0 && reused.auth_recovered === false,"
+                "  reusedHadAuthAlias: calls.at(-1).argv.includes('--auth-alias'),"
+                "  rateLimitStoppedWithoutRetry: rl.status === 1 && rateLimitedCalls.length === 1,"
+                "}));"
+            )
+            res = subprocess.run(["node", "--input-type=module", "-e", probe], capture_output=True, text=True, check=True)
+            data = json.loads(res.stdout)
+            self.assertFalse(data["savedNew"])
+            self.assertFalse(data["savedUnsettled"])
+            self.assertTrue(data["savedSettled"])
+            self.assertTrue(data["savedLegacy"])
+            self.assertFalse(data["savedLegacyFailed"])
+            for forbidden_flag in (
+                "--enable-automation",
+                "--disable-blink-features=AutomationControlled",
+                "--disable-infobars",
+                "--unsafely-disable-devtools-self-xss-warnings",
+            ):
+                self.assertNotIn(forbidden_flag, data["macArgs"])
+                self.assertNotIn(forbidden_flag, data["winArgs"])
+            self.assertIn("--password-store=basic", data["macArgs"])
+            self.assertIn("--use-mock-keychain", data["macArgs"])
+            self.assertNotIn("--password-store=basic", data["winArgs"])
+            self.assertNotIn("--use-mock-keychain", data["winArgs"])
+            self.assertTrue(data["rlStatus"])
+            self.assertTrue(data["rlTitle"])
+            self.assertFalse(data["rlNormal"])
+            self.assertTrue(data["googleOauthChallenge"])
+            self.assertTrue(data["storePickerChallenge"])
+            self.assertTrue(data["themeAuthLoginMatch"])
+            self.assertTrue(data["theme429NotAuth"])
+            self.assertTrue(data["recoveredOk"])
+            self.assertTrue(data["reusedOk"])
+            self.assertFalse(data["reusedHadAuthAlias"])
+            self.assertTrue(data["rateLimitStoppedWithoutRetry"])
+
+            # Verify state.initialize smoothly upgrades default existing -> new_store after read-only Step 1 check
+            store2 = demo.make_shop(tmp_path, "US")
+            state.initialize(store2, "shop-two.example", "live")
+            proof2 = "evidence/check.txt"
+            store2.text(proof2, "entity ok")
+            store2.write("research-report.json", {"result": "pass"})
+            state.phase(store2, "check", "done_verified", "Codex", evidence=[proof2])
+            upgraded = state.initialize(store2, "shop-two.example", "live", "new_store")
+            self.assertEqual(upgraded["shop_use"], "new_store")
+            # Once an approval exists, changing shop_use must still be rejected
+            state.approve(store2, "A", "employee", proof2, store2.read("store-facts.json")["version"], "facts")
+            with self.assertRaisesRegex(ValueError, "另一店铺用途"):
+                state.initialize(store2, "shop-two.example", "live", "existing")
+
+    def test_mac_multistore_daemon_reaper_isolated_cli_oauth_and_dawn_cache(self):
+        """Verify simultaneous multi-store builds on Mac/Windows:
+        1. reapCompletedStoreDaemons ONLY stops genuinely completed (Step 7 done + idle) or >12h abandoned
+           daemons, NEVER disrupting active/in-progress stores or locked stores.
+        2. shopify-cli-profile.cjs routes `open https://accounts.shopify.com/...` directly to that store's
+           own isolated Chrome profile (never the shared default browser).
+        3. theme-cli.mjs caches official Dawn locally in `.dawn-cache` so Store #2/#3/#4/#5 avoid GitHub stalls.
+        4. admin-session.mjs includes macOS anti-throttling flags and exact `ps` path matching.
+        """
+        admin_src = (ROOT / "scripts/admin-session.mjs").read_text(encoding="utf-8")
+        factory_src = (ROOT / "scripts/factory.py").read_text(encoding="utf-8")
+        self.assertIn("--disable-background-timer-throttling", admin_src)
+        self.assertIn("--disable-renderer-backgrounding", admin_src)
+        self.assertIn("pruneStaleBlankDaemonTabs", admin_src)
+        self.assertIn("reapCompletedStoreDaemons", admin_src)
+        self.assertIn("daemon-stop", factory_src)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            now_ms = 1_800_000_000_000
+
+            def make_store_daemon(shop, *, completed=False, idle_ms=0, locked=False):
+                sdir = tmp_path / shop
+                pdir = sdir / ".chrome-profile"
+                pdir.mkdir(parents=True, exist_ok=True)
+                phases = (
+                    {"public": {"status": "done_verified"}, "gmc": {"status": "done_verified"}}
+                    if completed else {"setup": {"status": "done_verified"}, "sample": {"status": "running"}}
+                )
+                (sdir / "run-state.json").write_text(json.dumps({"shop_domain": shop, "phases": phases}), encoding="utf-8")
+                iso_ts = __import__("datetime").datetime.fromtimestamp((now_ms - idle_ms) / 1000, __import__("datetime").timezone.utc).isoformat()
+                # Use current Python process PID so processAlive(info.pid) returns true safely!
+                (pdir / ".daemon.json").write_text(json.dumps({
+                    "shop_domain": shop, "pid": __import__("os").getpid(), "port": 59999,
+                    "started_at": iso_ts, "last_activity_at": iso_ts,
+                }), encoding="utf-8")
+                if locked:
+                    (sdir / ".admin-startup-lock").mkdir(exist_ok=True)
+
+            make_store_daemon("in-progress-a.myshopify.com", completed=False, idle_ms=20 * 60 * 1000)
+            make_store_daemon("completed-b.myshopify.com", completed=True, idle_ms=10 * 60 * 1000)
+            make_store_daemon("completed-grace-c.myshopify.com", completed=True, idle_ms=60 * 1000)
+            make_store_daemon("completed-locked-d.myshopify.com", completed=True, idle_ms=30 * 60 * 1000, locked=True)
+            make_store_daemon("abandoned-e.myshopify.com", completed=False, idle_ms=15 * 60 * 60 * 1000)
+            make_store_daemon("current-f.myshopify.com", completed=True, idle_ms=60 * 60 * 1000)
+
+            # Prepare a valid fake Dawn source dir to test local `.dawn-cache` reuse
+            dawn_src = tmp_path / "upstream-dawn"
+            for sub in ("layout", "locales", "config", ".git"):
+                (dawn_src / sub).mkdir(parents=True, exist_ok=True)
+            (dawn_src / "layout" / "theme.liquid").write_text("<html></html>", encoding="utf-8")
+            (dawn_src / "config" / "settings_schema.json").write_text("[]", encoding="utf-8")
+            (dawn_src / "locales" / "en.default.json").write_text("{}", encoding="utf-8")
+            (dawn_src / ".git" / "HEAD").write_text("ref: refs/heads/main", encoding="utf-8")
+            dawn_dest = tmp_path / "store3.myshopify.com" / "dawn-source"
+
+            probe = (
+                f"import * as adm from {json.dumps((ROOT / 'scripts/admin-session.mjs').as_uri())};"
+                f"import * as thm from {json.dumps((ROOT / 'scripts/theme-cli.mjs').as_uri())};"
+                f"const root = {json.dumps(str(tmp_path))};"
+                "const stoppedCalls = [];"
+                f"const reaped = await adm.reapCompletedStoreDaemons({{ excludeShop: 'current-f.myshopify.com', privateRoot: root, nowMs: {now_ms}, stopFn: async (s) => {{ stoppedCalls.push(s); }} }});"
+                f"const cached = thm.saveDawnToCache({json.dumps(str(dawn_src))}, root);"
+                f"const populated = thm.populateDawnFromCache({json.dumps(str(dawn_dest))}, root);"
+                "console.log(JSON.stringify({ reaped, stoppedCalls, cached, populated }));"
+            )
+            res = subprocess.run(["node", "--input-type=module", "-e", probe], capture_output=True, text=True, check=True)
+            data = json.loads(res.stdout)
+            self.assertEqual(sorted(data["stoppedCalls"]), ["abandoned-e.myshopify.com", "completed-b.myshopify.com"])
+            skipped_map = {item["shop"]: item["reason"] for item in data["reaped"]["skipped"]}
+            self.assertEqual(skipped_map["in-progress-a.myshopify.com"], "in_progress")
+            self.assertEqual(skipped_map["completed-grace-c.myshopify.com"], "completed_in_grace_window")
+            self.assertEqual(skipped_map["completed-locked-d.myshopify.com"], "active_lock")
+            self.assertEqual(skipped_map["current-f.myshopify.com"], "current_store")
+            self.assertTrue(data["cached"])
+            self.assertTrue(data["populated"])
+            self.assertTrue((dawn_dest / "layout" / "theme.liquid").is_file())
+            self.assertFalse((dawn_dest / ".git").exists())
+
+            # Test shopify-cli-profile.cjs routes `open https://accounts.shopify.com/...` to store's isolated Chrome!
+            if sys.platform != "win32":
+                fake_chrome = tmp_path / "fake-chrome.sh"
+                capture_file = tmp_path / "captured-args.txt"
+                fake_chrome.write_text(f"#!/bin/sh\nprintf '%s\\n' \"$@\" > {json.dumps(str(capture_file))}\n", encoding="utf-8")
+                fake_chrome.chmod(0o755)
+                shop_profile = tmp_path / "shop3.myshopify.com" / ".chrome-profile"
+                meta_file = tmp_path / "auth-meta.json"
+                env = dict(__import__("os").environ)
+                env.update({
+                    "SHOPIFYAI_THEME_PROFILE_DIR": str(tmp_path / "cli-prof"),
+                    "SHOPIFYAI_AUTH_BROWSER_BIN": str(fake_chrome),
+                    "SHOPIFYAI_AUTH_PROFILE_DIR": str(shop_profile),
+                    "SHOPIFYAI_AUTH_META_FILE": str(meta_file),
+                    "SHOPIFYAI_AUTH_DEBUG_PORT": "45678",
+                })
+                cli_probe = (
+                    "import { spawn } from 'node:child_process';"
+                    "const c = spawn('open', ['https://accounts.shopify.com/activate-with-code?device_code%5Buser_code%5D=TEST-1234']);"
+                    "await new Promise((r) => c.on('close', r));"
+                )
+                subprocess.run(
+                    ["node", "--require", str(ROOT / "scripts/shopify-cli-profile.cjs"), "--input-type=module", "-e", cli_probe],
+                    cwd=ROOT, env=env, check=True, timeout=10,
+                )
+                captured = capture_file.read_text(encoding="utf-8").splitlines()
+                self.assertIn(f"--user-data-dir={shop_profile}", captured)
+                self.assertIn("--remote-debugging-port=45678", captured)
+                self.assertIn("--password-store=basic", captured)
+                self.assertIn("--use-mock-keychain", captured)
+                self.assertIn("https://accounts.shopify.com/activate-with-code?device_code%5Buser_code%5D=TEST-1234", captured)
+                self.assertNotIn("--enable-automation", captured)
+                self.assertNotIn("--disable-blink-features=AutomationControlled", captured)
+                self.assertTrue(meta_file.is_file())
+
 
 if __name__ == "__main__":
     unittest.main()

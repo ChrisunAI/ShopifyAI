@@ -60,20 +60,25 @@ export async function chromium(dnsPin) {
     const chArgs = ['chrome', 'msedge'].includes(explicitChannel)
       ? ['--headless=new', ...baseArgs, ...pinArgs]
       : [...baseArgs, ...pinArgs];
-    return playwright.chromium.launch({ channel: explicitChannel, args: chArgs });
+    try {
+      return await playwright.chromium.launch({ channel: explicitChannel, ignoreDefaultArgs: ['--enable-automation'], args: chArgs });
+    } catch {
+      // Fall through to auto-detected browser channels if configured channel is unavailable.
+    }
   }
   // Prefer locally installed real Chrome/Edge on macOS/Windows with --headless=new before falling back to Chromium
   for (const fallbackChannel of ['chrome', 'msedge']) {
     try {
       return await playwright.chromium.launch({
         channel: fallbackChannel,
+        ignoreDefaultArgs: ['--enable-automation'],
         args: ['--headless=new', ...baseArgs, ...pinArgs],
       });
     } catch {
       // Try next channel.
     }
   }
-  return playwright.chromium.launch({ args: [...baseArgs, ...pinArgs] });
+  return playwright.chromium.launch({ ignoreDefaultArgs: ['--enable-automation'], args: [...baseArgs, ...pinArgs] });
 }
 
 export function isFakeIpProxyAddress(address) {
@@ -1697,16 +1702,23 @@ export async function verifyProductVariants(browser, productUrl, output, { passw
 
     const variants = Array(expected.length);
     let next = 0;
+    let rateLimited = false;
     async function checkVariants() {
       const tab = await context.newPage();
       try {
-        while (next < expected.length) {
+        while (next < expected.length && !rateLimited) {
           const index = next++;
           const id = expected[index];
           const url = new URL(productPage);
           url.searchParams.set('variant', id);
           try {
             const response = await tab.goto(url.href, { waitUntil: 'domcontentloaded', timeout: 12000 });
+            if (response?.status() === 429) {
+              rateLimited = true;
+              variants[index] = { label: apiVariants.get(id)?.title || id, expected_variant_id: id,
+                variant_id: '', rendered: false, image_ok: false, price: '', rate_limited: true };
+              break;
+            }
             if (!response?.ok() || new URL(tab.url()).pathname !== productPage.pathname
                 || new URL(tab.url()).origin !== productPage.origin) throw new Error('未加载目标商品');
             await tab.waitForFunction(({ id, imageSelector, fallbackSelector }) => {
@@ -1732,8 +1744,15 @@ export async function verifyProductVariants(browser, productUrl, output, { passw
       }
     }
     await Promise.all(Array.from({ length: Math.min(2, expected.length) }, checkVariants));
+    for (let i = 0; i < expected.length; i++) {
+      if (!variants[i]) {
+        const id = expected[i];
+        variants[i] = { label: apiVariants.get(id)?.title || id, expected_variant_id: id,
+          variant_id: '', rendered: false, image_ok: false, price: '', skipped_due_to_rate_limit: rateLimited };
+      }
+    }
     const missingVariantIds = variants.filter((variant) => !variant.rendered).map((variant) => variant.expected_variant_id);
-    const coverageVerified = inventoryVerified && missingVariantIds.length === 0;
+    const coverageVerified = !rateLimited && inventoryVerified && missingVariantIds.length === 0;
     await page.screenshot({ path: path.join(output, 'product-1440.png'), fullPage: false, timeout: 15000 });
     await page.setViewportSize({ width: 390, height: 844 });
     await page.waitForTimeout(300);
@@ -1743,6 +1762,7 @@ export async function verifyProductVariants(browser, productUrl, output, { passw
       product_url: productUrl,
       checked_at: new Date().toISOString(),
       headless: true,
+      rate_limited: rateLimited,
       expected_variant_count: expected.length,
       variant_count: variants.filter((variant) => variant.rendered).length,
       coverage_verified: coverageVerified,

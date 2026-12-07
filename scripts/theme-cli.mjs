@@ -13,13 +13,13 @@
  * 5. `push-live <SHOP> <DIR> [--theme <ID>]`：运行 Theme Check 后直接推送到在线 Dawn 主题（--allow-live --nodelete），
  *    彻底杜绝「编辑被后台拦截 → 让员工手动上传 ZIP 传草稿 → 卡在无法发布」的死循环。
  */
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { mkdir, rm, writeFile } from 'node:fs/promises';
 import { spawnSync } from 'node:child_process';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { withAdminStartupLock } from './admin-session.mjs';
+import { detectSystemBrowserPath, withAdminStartupLock } from './admin-session.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -27,7 +27,8 @@ const ROOT = path.resolve(__dirname, '..');
 const PRIVATE_ROOT = path.join(ROOT, 'stores-private');
 const LOCAL_SHOPIFY_ENTRY = path.join(ROOT, 'node_modules', '@shopify', 'cli', 'bin', 'run.js');
 const SHOP_RE = /^[a-z0-9][a-z0-9-]*\.myshopify\.com$/i;
-const AUTH_ERROR_RE = /don'?t have permission|not authorized|unauthorized|invalid session|session (?:has )?expired|access denied|forbidden|failed to authenticate|authorization is required|login required|re-?authenticate|different account|no authenticated account found/i;
+const AUTH_ERROR_RE = /don'?t have permission|not authorized|unauthorized|invalid session|session (?:has )?expired|access denied|forbidden|failed to authenticate|authorization is required|login required|re-?authenticate|different account|no authenticated account found|shopify auth login/i;
+const RATE_LIMIT_RE = /\b(?:http\s*)?429\b|too many requests|rate limit(?:ed| exceeded)?/i;
 
 export function normalizeShop(shop) {
   let raw = String(shop || '').trim();
@@ -95,7 +96,13 @@ export function buildAugmentedEnv(baseEnv = process.env) {
 }
 
 export function isAuthOrPermissionError(text) {
-  return AUTH_ERROR_RE.test(String(text || ''));
+  const raw = String(text || '');
+  if (RATE_LIMIT_RE.test(raw)) return false;
+  return AUTH_ERROR_RE.test(raw);
+}
+
+export function isRateLimitError(text) {
+  return RATE_LIMIT_RE.test(String(text || ''));
 }
 
 export function isDawnThemeName(name) {
@@ -146,7 +153,17 @@ function npmShopifyEntry(searchPath) {
   return '';
 }
 
-function runShopify(args, { cwd = ROOT, timeoutMs = 180000, profileDir = '', privateEntry = '' } = {}) {
+function pickAuthDebugPortSync() {
+  const probe = spawnSync(
+    process.execPath,
+    ['-e', "const net=require('net');const s=net.createServer();s.listen(0,'127.0.0.1',()=>{console.log(s.address().port);s.close();});"],
+    { encoding: 'utf-8', timeout: 3000, windowsHide: true },
+  );
+  const port = Number(String(probe.stdout || '').trim());
+  return Number.isSafeInteger(port) && port > 1024 ? port : 0;
+}
+
+function runShopify(args, { cwd = ROOT, timeoutMs = 180000, profileDir = '', privateEntry = '', authShopProfileDir = '', shop = '' } = {}) {
   const env = buildAugmentedEnv();
   const entry = profileDir ? privateEntry : npmShopifyEntry(env.PATH);
   if (process.platform === 'win32' && !entry) {
@@ -154,22 +171,50 @@ function runShopify(args, { cwd = ROOT, timeoutMs = 180000, profileDir = '', pri
   }
   const profileArgs = profileDir ? ['--require', path.join(__dirname, 'shopify-cli-profile.cjs')] : [];
   if (profileDir) env.SHOPIFYAI_THEME_PROFILE_DIR = profileDir;
-  const res = spawnSync(entry ? process.execPath : 'shopify', entry ? [...profileArgs, entry, ...args] : args, {
-    cwd,
-    env,
-    encoding: 'utf-8',
-    // Feed newline so "Press any key to open the login page on your browser" opens immediately without hanging
-    input: '\n',
-    timeout: timeoutMs,
-    maxBuffer: 20 * 1024 * 1024,
-    windowsHide: true,
-  });
-  return {
-    status: res.status ?? 1,
-    stdout: String(res.stdout || ''),
-    stderr: String(res.stderr || ''),
-    error: res.error ? String(res.error.message || res.error) : '',
-  };
+  let authMetaFile = '';
+  const adminSessionScript = path.join(__dirname, 'admin-session.mjs');
+  if (profileDir && authShopProfileDir && shop) {
+    const sysBrowser = detectSystemBrowserPath();
+    if (sysBrowser.executablePath) {
+      // Stop ONLY THIS store's headless daemon (never other stores!) so its visible isolated
+      // Chrome window opens cleanly with THIS store's already-logged-in Shopify cookies.
+      if (existsSync(path.join(authShopProfileDir, '.daemon.json'))) {
+        spawnSync(process.execPath, [adminSessionScript, 'daemon-stop', shop], {
+          cwd: ROOT, env, encoding: 'utf-8', timeout: 12000, windowsHide: true,
+        });
+      }
+      authMetaFile = path.join(profileDir, '.auth-chrome.json');
+      env.SHOPIFYAI_AUTH_BROWSER_BIN = sysBrowser.executablePath;
+      env.SHOPIFYAI_AUTH_PROFILE_DIR = authShopProfileDir;
+      env.SHOPIFYAI_AUTH_META_FILE = authMetaFile;
+      const debugPort = pickAuthDebugPortSync();
+      if (debugPort > 0) env.SHOPIFYAI_AUTH_DEBUG_PORT = String(debugPort);
+    }
+  }
+  try {
+    const res = spawnSync(entry ? process.execPath : 'shopify', entry ? [...profileArgs, entry, ...args] : args, {
+      cwd,
+      env,
+      encoding: 'utf-8',
+      // Feed newline so "Press any key to open the login page on your browser" opens immediately without hanging
+      input: '\n',
+      timeout: timeoutMs,
+      maxBuffer: 20 * 1024 * 1024,
+      windowsHide: true,
+    });
+    return {
+      status: res.status ?? 1,
+      stdout: String(res.stdout || ''),
+      stderr: String(res.stderr || ''),
+      error: res.error ? String(res.error.message || res.error) : '',
+    };
+  } finally {
+    if (authMetaFile && existsSync(authMetaFile)) {
+      spawnSync(process.execPath, [adminSessionScript, 'close-auth-chrome', authMetaFile], {
+        cwd: ROOT, env, encoding: 'utf-8', timeout: 10000, windowsHide: true,
+      });
+    }
+  }
 }
 
 export function windowsShopifyEntry(searchPath) {
@@ -191,20 +236,26 @@ export function runShopifyWithAuthRecovery(args, opts = {}, run = runShopify) {
   const activeFile = path.join(profiles, 'active');
   const privateEntry = opts.privateEntry ?? npmShopifyEntry(buildAugmentedEnv().PATH);
   const permission = (result) => result.status !== 0 && isAuthOrPermissionError(`${result.stderr}\n${result.stdout}\n${result.error}`);
+  const stripAuthAlias = (argv) => argv.filter((arg, index) => arg !== '--auth-alias' && argv[index - 1] !== '--auth-alias');
   const noInput = [...args, '--no-input'];
+  const isolatedNoInput = [...stripAuthAlias(args), '--no-input'];
   const startIsolatedAuthorization = () => {
     mkdirSync(profiles, { recursive: true, mode: 0o700 });
     const profileDir = mkdtempSync(path.join(profiles, 'session-'));
-    const result = run(args.filter((arg, index) => arg !== '--auth-alias' && args[index - 1] !== '--auth-alias'),
-      { ...opts, profileDir, privateEntry });
-    if (result.status === 0) writeFileSync(activeFile, path.basename(profileDir), { mode: 0o600 });
+    const authShopProfileDir = path.join(shopDir, '.chrome-profile');
+    const result = run(stripAuthAlias(args), { ...opts, profileDir, privateEntry, authShopProfileDir, shop });
+    if (result.status === 0) {
+      writeFileSync(activeFile, path.basename(profileDir), { mode: 0o600 });
+    } else {
+      try { rmSync(profileDir, { recursive: true, force: true }); } catch { /* ignore cleanup error */ }
+    }
     return { ...result, auth_recovered: result.status === 0 };
   };
   if (existsSync(activeFile) && privateEntry) {
     const active = readFileSync(activeFile, 'utf-8').trim();
-    if (!/^session-[A-Za-z0-9]+$/.test(active)) throw new Error('本店主题授权目录记录无效');
+    if (!/^session-[A-Za-z0-9_-]+$/.test(active)) throw new Error('本店主题授权目录记录无效');
     const profileDir = path.join(profiles, active);
-    const reused = run(noInput, { ...opts, profileDir, privateEntry });
+    const reused = run(isolatedNoInput, { ...opts, profileDir, privateEntry });
     if (!permission(reused)) return { ...reused, auth_recovered: false };
     return startIsolatedAuthorization();
   }
@@ -255,6 +306,47 @@ export async function ensureMinimalThemeStubDir(shop, privateRoot = PRIVATE_ROOT
   return stubDir;
 }
 
+const DAWN_CACHE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+
+export function populateDawnFromCache(targetDir, privateRoot = PRIVATE_ROOT, { maxAgeMs = DAWN_CACHE_TTL_MS } = {}) {
+  const cacheDir = path.join(privateRoot, '.dawn-cache');
+  if (!isCompleteThemeDir(cacheDir)) return false;
+  try {
+    const info = statSync(path.join(cacheDir, 'layout', 'theme.liquid'));
+    if (Date.now() - info.mtimeMs > maxAgeMs) return false;
+    mkdirSync(path.dirname(targetDir), { recursive: true, mode: 0o700 });
+    cpSync(cacheDir, targetDir, { recursive: true, filter: (src) => path.basename(src) !== '.git' });
+    return isCompleteThemeDir(targetDir);
+  } catch {
+    return false;
+  }
+}
+
+export function saveDawnToCache(sourceDir, privateRoot = PRIVATE_ROOT) {
+  if (!isCompleteThemeDir(sourceDir)) return false;
+  const cacheDir = path.join(privateRoot, '.dawn-cache');
+  try {
+    // Avoid racing concurrent multi-store builds if a fresh valid cache already exists.
+    if (isCompleteThemeDir(cacheDir)) {
+      const existing = statSync(path.join(cacheDir, 'layout', 'theme.liquid'));
+      if (Date.now() - existing.mtimeMs <= DAWN_CACHE_TTL_MS) return true;
+    }
+    mkdirSync(privateRoot, { recursive: true, mode: 0o700 });
+    const staging = mkdtempSync(path.join(privateRoot, '.dawn-cache-stage-'));
+    try {
+      cpSync(sourceDir, staging, { recursive: true, filter: (src) => path.basename(src) !== '.git' });
+      if (existsSync(cacheDir)) rmSync(cacheDir, { recursive: true, force: true });
+      renameSync(staging, cacheDir);
+      return true;
+    } catch {
+      rmSync(staging, { recursive: true, force: true });
+      return false;
+    }
+  } catch {
+    return false;
+  }
+}
+
 export async function ensureLiveDawnTheme(shop, { dawnDir = '', privateRoot = PRIVATE_ROOT } = {}) {
   const cleanShop = normalizeShop(shop);
   let info = listThemes(cleanShop);
@@ -274,36 +366,41 @@ export async function ensureLiveDawnTheme(shop, { dawnDir = '', privateRoot = PR
     actionTaken = 'published_existing_dawn_to_live';
     info = listThemes(cleanShop);
   } else {
-    // Store does not have Dawn installed yet -> download official Dawn cleanly and publish as live in one atomic step (--publish)
+    // Store does not have Dawn installed yet -> reuse local `.dawn-cache` if fresh (avoids GitHub stalls
+    // across Store #2/#3/#4/#5!), otherwise clone official Dawn once, cache it, and publish as live.
     const shopDir = path.join(privateRoot, cleanShop);
     const baseDir = dawnDir ? path.resolve(dawnDir) : path.join(shopDir, 'dawn-source');
     if (!dawnDir && !existsSync(path.join(baseDir, 'layout', 'theme.liquid'))) {
       await mkdir(shopDir, { recursive: true, mode: 0o700 });
-      // Remove any stale/empty directory before cloning (git clone & shopify theme init fail on pre-existing dirs)
+      // Remove any stale/empty directory before copying/cloning
       if (existsSync(baseDir)) {
         await rm(baseDir, { recursive: true, force: true }).catch(() => null);
       }
-      const env = buildAugmentedEnv();
-      const gitRes = spawnSync('git', ['clone', '--depth', '1', 'https://github.com/Shopify/dawn.git', baseDir], {
-        cwd: shopDir,
-        env,
-        encoding: 'utf-8',
-        timeout: 180000,
-      });
-      if ((gitRes.status ?? 1) !== 0 || !existsSync(path.join(baseDir, 'layout', 'theme.liquid'))) {
-        if (existsSync(baseDir)) {
-          await rm(baseDir, { recursive: true, force: true }).catch(() => null);
-        }
-        const initRes = runShopify([
-          'theme', 'init', path.basename(baseDir), '--path', shopDir,
-          '--clone-url', 'https://github.com/Shopify/dawn.git', '--latest',
-        ], {
+      const reusedCache = populateDawnFromCache(baseDir, privateRoot);
+      if (!reusedCache) {
+        const env = { ...buildAugmentedEnv(), GIT_TERMINAL_PROMPT: '0', GIT_ASKPASS: '' };
+        const gitRes = spawnSync('git', ['clone', '--depth', '1', 'https://github.com/Shopify/dawn.git', baseDir], {
           cwd: shopDir,
-          timeoutMs: 180000,
+          env,
+          encoding: 'utf-8',
+          timeout: 180000,
         });
-        if (initRes.status !== 0 && !existsSync(path.join(baseDir, 'layout', 'theme.liquid'))) {
-          throw new Error(`自动下载官方 Dawn 主题失败：${(initRes.stderr || initRes.stdout || gitRes.stderr || initRes.error).trim()}`);
+        if ((gitRes.status ?? 1) !== 0 || !existsSync(path.join(baseDir, 'layout', 'theme.liquid'))) {
+          if (existsSync(baseDir)) {
+            await rm(baseDir, { recursive: true, force: true }).catch(() => null);
+          }
+          const initRes = runShopify([
+            'theme', 'init', path.basename(baseDir), '--path', shopDir,
+            '--clone-url', 'https://github.com/Shopify/dawn.git', '--latest',
+          ], {
+            cwd: shopDir,
+            timeoutMs: 180000,
+          });
+          if (initRes.status !== 0 && !existsSync(path.join(baseDir, 'layout', 'theme.liquid'))) {
+            throw new Error(`自动下载官方 Dawn 主题失败：${(initRes.stderr || initRes.stdout || gitRes.stderr || initRes.error).trim()}`);
+          }
         }
+        saveDawnToCache(baseDir, privateRoot);
       }
     }
     const pushRes = runShopifyWithAuthRecovery([

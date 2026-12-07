@@ -10,8 +10,9 @@ description: 建站助手内部的 Shopify 浏览器连接、Dawn 在线主题�
 - **统一使用 `admin-ensure` 智能登录 + 单店常驻后台会话（彻底根治不弹登录与反复验证码）**：
   - 直接调用 **`python3 scripts/factory.py admin-ensure SHOP`**（底层 `scripts/admin-session.mjs`，目录 `stores-private/<SHOP>/.chrome-profile`，固定复用本机真实 Google Chrome，绝不碰员工办公主 Chrome，严禁 OS 级鼠标/键盘模拟）：
     1. 若该店独立档案已登录且有效，静默启动/复用本店铺无头常驻 Chrome 守护进程（`--headless=new` + 去 `--enable-automation` + 同一真实 UA），**不弹窗、零抢鼠标**；
-    2. 若首次未登录或 Shopify 触发验证挑战，**工具自动主动弹出本店铺独立 Chrome 窗口 1 次**，提示员工在弹窗内登录（或过一次验证）；登录成功后自动等待 Shopify Polaris 后台完全加载并稳态落盘 Cookie（绝不秒关浏览器导致丢会话），随后切入单进程常驻后台复用，后续全程无需反复登录！
-    3. **所有后续后台自动化读写必须复用常驻会话（严禁直接冷启第二个 Chrome 撞 `SingletonLock`！）**：通过 `python3 scripts/factory.py admin-cdp-url SHOP` 获取 `cdp_url`（`http://127.0.0.1:<port>`）调用 `chromium.connectOverCDP(cdp_url)`，或直接用 `python3 scripts/factory.py admin-exec SHOP <脚本.mjs>` / `admin-upload-files SHOP <后台网址> <文件...>` / `admin-capture SHOP <后台网址> <输出目录>` 在常驻会话内静默执行（自动发现 Playwright、防串店校验与验证自动弹窗恢复）。
+    2. 若为首次未登录的新店，**直接弹出干净的本机独立 Chrome 窗口 1 次（省掉前置无头请求、不带触发 Chrome 安全警告或 Google 登录回跳的自动化启动参数，登录/OAuth 期间不提前附加 CDP 注入）**，提示员工在弹窗内登录；若已有会话遇 Shopify 验证挑战同样弹出该干净独立窗口完成一次验证；登录成功后自动等待 Shopify Polaris 后台完全加载并稳态落盘 Cookie（通过 CDP `Browser.close` 优雅退出防丢会话），随后切入单进程常驻后台复用，后续全程无需反复登录！
+    3. **遇 Shopify 返回 HTTP 429 限流时立即停止自动重试**：保留本店铺独立档案并提示员工等待 2–5 分钟后继续，**严禁连续重试触发更长冷却，也不要据此误判员工账号或网络异常**；
+    4. **所有后续后台自动化读写必须复用常驻会话（严禁直接冷启第二个 Chrome 撞 `SingletonLock` / `lockfile`！）**：通过 `python3 scripts/factory.py admin-cdp-url SHOP` 获取 `cdp_url`（`http://127.0.0.1:<port>`）调用 `chromium.connectOverCDP(cdp_url)`，或直接用 `python3 scripts/factory.py admin-exec SHOP <脚本.mjs>` / `admin-upload-files SHOP <后台网址> <文件...>` / `admin-capture SHOP <后台网址> <输出目录>` 在常驻会话内静默执行（自动发现 Playwright、防串店校验、429 停重试与验证自动弹窗恢复）。
   - **严禁向员工输出任何终端命令、PowerShell 指令或脚本命令！**
 - 核对完整 `myshopify.com` 域名与主域名；新建站（菜单 1）初始化时必须使用 `init SHOP PRIMARY live --shop-use new_store`（免除新建未上线店铺的逐项全局影响文书打断），并调用 `bind`。
 - 立即只读盘点（**「已设必核对、错则自动改、未设自动补齐」铁律**）：

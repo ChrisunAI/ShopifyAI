@@ -113,8 +113,10 @@ def initialize(store, primary, mode, shop_use=None):
             if (run["primary_domain"], run["mode"]) != (primary, mode):
                 raise ValueError("已有任务绑定到另一域名或模式")
             if shop_use is not None and shop_use != run.get("shop_use", "existing"):
-                # Allow upgrading an untouched default-existing record to new_store to avoid false permission deadlocks
-                if run.get("shop_use", "existing") == "existing" and shop_use == "new_store" and not run.get("phases"):
+                # Allow upgrading a default-existing record to new_store before any write/approval phases
+                # (including right after Step 1 read-only check/connect) to avoid false permission deadlocks.
+                early_only = set(run.get("phases", {})) <= {"check", "connect"} and not run.get("approvals")
+                if run.get("shop_use", "existing") == "existing" and shop_use == "new_store" and early_only:
                     run["shop_use"] = "new_store"
                     store.write("run-state.json", run)
                 else:

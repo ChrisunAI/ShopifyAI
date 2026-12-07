@@ -314,7 +314,10 @@ def run(args):
             cmd.extend(["--password", args.password])
         if args.variant_ids:
             cmd.extend(["--variant-ids", args.variant_ids])
-        proc = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", env=env)
+        try:
+            proc = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", env=env, timeout=240)
+        except subprocess.TimeoutExpired as exc:
+            raise ValueError("商品变体无头核验超时（240 秒），请检查目标商品页网络连通性后重试") from exc
         if proc.returncode != 0:
             raise ValueError((proc.stderr or proc.stdout or "商品变体无头核验失败").strip())
         report_file = Path(args.out_dir) / "variant-verification.json"
@@ -387,14 +390,20 @@ def run(args):
         chrome_channel = audit.detect_system_browser_channel()
         if chrome_channel and not env.get("FACTORY_CHROME_CHANNEL"):
             env["FACTORY_CHROME_CHANNEL"] = chrome_channel
-        proc = subprocess.run(
-            cmd,
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-            env=env,
-        )
+        admin_timeout = (max(30, int(getattr(args, "timeout", 300) or 300)) + 120
+                         if args.job in {"admin-login", "admin-ensure"} else 300)
+        try:
+            proc = subprocess.run(
+                cmd,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                env=env,
+                timeout=admin_timeout,
+            )
+        except subprocess.TimeoutExpired as exc:
+            raise ValueError(f"Shopify 后台会话命令超时（{admin_timeout} 秒），已保留现有独立档案，请稍后重试") from exc
         if proc.returncode != 0:
             raise ValueError((proc.stderr or proc.stdout or "后台静默会话调用失败").strip())
         return json.loads(proc.stdout)
@@ -428,14 +437,18 @@ def run(args):
                 cmd.extend(["--theme", args.theme])
             if args.skip_check:
                 cmd.append("--skip-check")
-        proc = subprocess.run(
-            cmd,
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-            env=env,
-        )
+        try:
+            proc = subprocess.run(
+                cmd,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                env=env,
+                timeout=360,
+            )
+        except subprocess.TimeoutExpired as exc:
+            raise ValueError("在线 Dawn 主题同步超时（360 秒），请确认 Shopify 授权或网络后重试") from exc
         if proc.returncode != 0:
             raise ValueError((proc.stderr or proc.stdout or "在线 Dawn 主题同步失败").strip())
         return json.loads(proc.stdout)
@@ -488,7 +501,24 @@ def run(args):
             return {**updated, "gmc_risk_warnings": risk_warnings}
         return updated
     if args.job == "phase":
-        return state.phase(store, args.phase, args.status, args.actor, **data)
+        result = state.phase(store, args.phase, args.status, args.actor, **data)
+        # Once Step 7 (`gmc`) is genuinely completed, gracefully stop ONLY this completed store's
+        # background headless Chrome daemon to free Mac/Windows RAM while preserving 100% of its
+        # saved cookies on disk (never touching any other in-progress store).
+        if args.phase == "gmc" and result.get("status") in {"done_verified", "done_with_warning"}:
+            daemon_meta = store.file(".chrome-profile/.daemon.json")
+            if daemon_meta.is_file():
+                try:
+                    env = audit.augmented_path_env()
+                    node_bin = audit.which_tool("node", env) or "node"
+                    subprocess.run(
+                        [node_bin, str(ROOT / "scripts/admin-session.mjs"), "daemon-stop", store.shop],
+                        capture_output=True, text=True, encoding="utf-8", errors="replace",
+                        env=env, timeout=15,
+                    )
+                except (OSError, subprocess.TimeoutExpired):
+                    pass
+        return result
     if args.job == "research":
         return rules.research_queries(**data)
     if args.job == "source-report":
