@@ -75,8 +75,9 @@ class SevenStepWorkflowTest(unittest.TestCase):
             {"representative": "4", "variant_ids": ["4", "5", "6"]},
         ])
         self.assertEqual(plan["missing_variant_photos"], ["4"])
-        self.assertEqual(plan["image_budget"]["recommended_total_range"], [2, 2])
-        self.assertEqual(plan["image_budget"]["shared_gallery_range"], [0, 0])
+        self.assertEqual(plan["image_budget"]["recommended_total_range"], [6, 8])
+        self.assertEqual(plan["image_budget"]["shared_gallery_range"], [4, 6])
+        self.assertEqual(plan["image_budget"]["extra_visual_variant_main_shots"], 1)
         product["variant_options"]["4"]["Finish"] = "Glossy"
         with self.assertRaisesRegex(ValueError, "相同"):
             goods.plan(product)

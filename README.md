@@ -5,7 +5,7 @@
 ## 员工安装与开始（主力适配 Mac mini M4 / macOS Apple Silicon，兼原生支持 Windows）
 
 1. **获取最新版本**：
-   - **安装包方式**：从 [GitHub 最新发布](https://github.com/ChrisunAI/ShopifyAI/releases/latest) 下载该版本的员工 ZIP。解压后保留隐藏的 `.agents` 文件夹。11.1.1 的安装包为 `ShopifyAI建站助手-v11.1.1.zip`。
+   - **安装包方式**：从 [GitHub 最新发布](https://github.com/ChrisunAI/ShopifyAI/releases/latest) 下载该版本的员工 ZIP。解压后保留隐藏的 `.agents` 文件夹。11.1.2 的安装包为 `ShopifyAI建站助手-v11.1.2.zip`。
    - **Git 克隆方式**：管理员从本仓库的 `main` 获取代码。重新运行安装脚本时，干净的 `main` 工作区会尝试从 `origin/main` 更新。ZIP 安装由管理员下载最新发布包升级。
 2. **管理员首次装机自检（仅新机器首次执行 1 次，日常建站员工绝无需碰终端命令）**：
    - **Mac mini M4 / macOS**：管理员执行 `scripts/install.sh` 安装项目内 Playwright 和 Shopify CLI，并检查 Python 3.10+、Node.js 22.12+ 及浏览器。

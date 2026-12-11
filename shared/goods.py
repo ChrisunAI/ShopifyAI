@@ -378,37 +378,47 @@ def plan(product):
     visual_variant_count = max(1, len(groups) if groups is not None
                                else int(product.get("visual_variant_count") or len(variant_set) or 1))
     extra_visual_variants = max(0, visual_variant_count - 1)
-    variant_heroes_only = bool(groups and len(variants) > 1)
-    primary_range = [1, 1] if variant_heroes_only else [5, 7]
-    shared_range = [0, 0] if variant_heroes_only else [4, 6]
+    # Every product (0/1 variant, 1 color x N sizes, or M colors x N sizes) MUST have a complete
+    # 5–7 shot primary gallery (1 hero main + 4–6 shared scene/detail/craft/usage shots with variant_id=null),
+    # plus ONLY 1 matching studio hero main shot for each additional visual color/style (0 extra scene sets).
+    primary_range = [5, 7]
+    shared_range = [4, 6]
     target_range = [count + extra_visual_variants for count in primary_range]
     missing_variant_photos = sorted(
         {group["representative"] for group in groups if not frontal_ids.intersection(group["variant_ids"])
          and not (len(groups) == 1 and None in frontal_ids)}
         if groups is not None else variant_set - frontal_ids)
     image_budget = dict(
-        variant_heroes_only=variant_heroes_only,
+        variant_heroes_only=False,
         primary_set_range=primary_range,
         shared_gallery_range=shared_range,
         extra_visual_variant_main_shots=extra_visual_variants,
         recommended_total_range=target_range,
-        variant_rule=("每组颜色或视觉款式只制 1 张主图，同组所有尺码共用；尺码写入变体属性，不做尺寸图或额外场景图。"
-                      if variant_heroes_only else "无变体的商品按既定图库计划制作，规格以商品属性和详情展示。"),
+        variant_rule=(
+            "全商品共享 1 套 4–6 张场景/细节/工艺/使用展示图（variant_id 设 null），"
+            "同时每个视觉颜色或款式各制 1 张同影棚主图（同色同款多尺码直接共用主图，严禁为其余颜色重复制作场景/细节图）。"
+            if extra_visual_variants > 0 else
+            "单款或仅尺码变体商品必须制作完整 5–7 张套图（1 张影棚主图 + 4–6 张场景/细节/工艺/使用图，同款多尺码共用主图），严禁只做 1 张主图。"
+        ),
     )
-    if variant_heroes_only:
+    if groups:
         front_shots = {}
+        shared_shots = []
         for shot in shots:
             if shot["kind"] == "main":
                 front_shots.setdefault(shot["variant_id"], shot)
-        shots = [front_shots[group["representative"]] for group in groups if group["representative"] in front_shots]
-        if not shots and len(groups) == 1 and None in front_shots:
-            shots = [front_shots[None]]
+            else:
+                shared_shots.append(shot)
+        group_heroes = [front_shots[group["representative"]] for group in groups if group["representative"] in front_shots]
+        if not group_heroes and len(groups) == 1 and None in front_shots:
+            group_heroes = [front_shots[None]]
+        shots = group_heroes + shared_shots[:6]
+    else:
+        shots = shots[:7]
     request = ""
-    if variant_heroes_only and (missing_variant_photos or missing_specs):
-        request = "颜色原图或必填规格缺项在样板 C 集中确认，继续处理资料齐全的商品。"
-    elif not variant_heroes_only and (len(shots) < 5 or missing_specs):
-        request = "待核验的必填规格和缺失的背面等实拍角度随样板 C 集中确认，严禁因此暂停追问员工；继续处理已齐备的商品。"
-    return dict(sku=product["sku"], shots=shots if variant_heroes_only else shots[:7], target_range=target_range,
+    if missing_variant_photos or len(shots) < 5 or missing_specs:
+        request = "待核验的必填规格、缺失的颜色原图或背面等实拍角度随样板 C 集中确认，严禁因此暂停追问员工；继续处理已齐备的商品。"
+    return dict(sku=product["sku"], shots=shots, target_range=target_range,
                 image_budget=image_budget, visual_groups=groups,
                 missing_variant_photos=missing_variant_photos,
                 missing_specs=missing_specs,
@@ -931,14 +941,12 @@ def require_product_sample(store, product_id, *, product=None):
         raise ValueError("原商品目录已更新，请重新核对商品图")
     approved = review["approved_media"]
     groups = product.get("visual_groups")
-    variant_heroes_only = product.get("image_budget", {}).get("variant_heroes_only", False)
-    max_shots = len(groups) + 6 if groups else 40
-    if variant_heroes_only and len(approved) != len(groups):
-        raise ValueError("每组视觉变体需一张代表主图。请按配额检查少图、重复图或额外图片")
-    if (not variant_heroes_only and not 5 <= len(approved) <= max_shots
+    min_shots = (len(groups) + 4) if groups else 5
+    max_shots = (len(groups) + 6) if groups else 40
+    if (not min_shots <= len(approved) <= max_shots
             or not isinstance(product.get("category"), str) or not product["category"].strip()
             or not product.get("shot_briefs")):
-        raise ValueError("每件商品需要品类镜头计划和完整套图（主款 5–7 张，其他视觉变体各 1 张主图），缺图先保留原件")
+        raise ValueError("每件商品需要品类镜头计划和完整套图（主款/单款 5–7 张，含 4–6 张共享场景/细节图；其他视觉颜色/款式各 1 张主图），严禁漏做细节/场景图，缺图先保留原件")
     hashes, variant_roles, distinct_roles, proofs = set(), set(), set(), {}
     frontal_heroes = 0
     for media in approved:
@@ -971,8 +979,7 @@ def require_product_sample(store, product_id, *, product=None):
         hashes.add(media["sha256"])
         variant_roles.add(role_key)
         distinct_roles.add(role)
-    min_roles = 1 if variant_heroes_only else min(
-        4 if len(product.get("variant_ids", [])) > 1 else 5, len(product["shot_briefs"]))
+    min_roles = min(4 if len(product.get("variant_ids", [])) > 1 else 5, len(product["shot_briefs"]))
     if len(distinct_roles) < min_roles:
         raise ValueError(f"每件商品需覆盖至少 {min_roles} 个互异镜头目的，避免同构图凑数")
     if groups:
@@ -981,8 +988,8 @@ def require_product_sample(store, product_id, *, product=None):
         shared_count = len(approved) - len(hero_media)
         if (Counter(media["variant_id"] for media in hero_media) != representatives
                 or frontal_heroes != len(hero_media)
-                or (shared_count != 0 if variant_heroes_only else not 4 <= shared_count <= 6)):
-            raise ValueError("每组视觉变体需一张代表主图，其他图片须符合本商品已登记配额")
+                or not 4 <= shared_count <= 6):
+            raise ValueError("每组颜色或视觉款式需 1 张代表主图，并配齐 4–6 张全商品共享场景/细节图（variant_id 设 null），严禁漏做细节图或为多颜色重复做整套场景图")
     elif len(product.get("variant_ids", [])) > 1:
         variant_counts = Counter(m["variant_id"] for m in approved if m.get("variant_id") is not None)
         multi_shot_variants = [vid for vid, cnt in variant_counts.items() if cnt > 1]
@@ -1047,7 +1054,7 @@ def _completion_record(store, payload, sample=None, product=None):
             verified_by_report[path] = {row["variant_id"]: row for row in report["variants"] if row.get("rendered")}
         if any(variant not in verified_by_report[path] for variant, path in views.items()):
             raise ValueError("变体证据报告没有包含对应的 Shopify 变体")
-        if product.get("image_budget", {}).get("variant_heroes_only"):
+        if len(product.get("variant_ids", [])) > 1:
             group_images = []
             for group in product["visual_groups"]:
                 images = {urlsplit(verified_by_report[views[variant]][variant].get("image_src") or "").path

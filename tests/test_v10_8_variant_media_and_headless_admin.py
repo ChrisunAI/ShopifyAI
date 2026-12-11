@@ -77,7 +77,7 @@ class V108VariantMediaAndHeadlessAdminTest(unittest.TestCase):
             },
         })
 
-    def test_one_image_per_color_passes_and_gallery_renders(self):
+    def test_one_image_per_color_plus_shared_gallery_passes_and_gallery_renders(self):
         with tempfile.TemporaryDirectory() as tmp:
             store, proof, _ = self._make_live_store(tmp)
             self._register_two_color_product(store, proof)
@@ -101,25 +101,116 @@ class V108VariantMediaAndHeadlessAdminTest(unittest.TestCase):
                 "comparison_evidence": proof, "generator": "ImageGen", "generation_evidence": proof,
                 "shot_brief": shots[0], "checks": checks,
             })
+            # Missing shared detail/scene shots (only 2 color mains) MUST be hard-blocked!
+            goods.review_media(store, {
+                "shop_domain": store.shop, "facts_version": 1, "product_id": "101", "images": list(images),
+            })
+            with self.assertRaisesRegex(ValueError, "场景/细节图"):
+                goods.require_product_sample(store, "101")
+
+            # Add 4 shared product-level scene/detail/usage shots (variant_id=None) -> 2 mains + 4 shared = 6 images!
+            for idx, brief in enumerate(shots[1:], 1):
+                fname = f"media/bowl-shared-{idx}.png"
+                write_png(store.file(fname), 1200, 1200, (120 + idx * 20, 130 + idx * 15, 140))
+                images.append({
+                    "file": fname, "source": "media/red-src.png", "variant_id": None,
+                    "view": "front", "operation": "composite", "alt": f"Shared detail shot {idx}",
+                    "comparison_evidence": proof, "generator": "ImageGen", "generation_evidence": proof,
+                    "shot_brief": brief, "checks": checks,
+                })
             goods.review_media(store, {
                 "shop_domain": store.shop, "facts_version": 1, "product_id": "101", "images": images,
             })
             sample = goods.require_product_sample(store, "101")
-            self.assertEqual(len(sample["approved_media"]), 2)
+            self.assertEqual(len(sample["approved_media"]), 6)
 
             plan = goods.media_plan(store)
             self.assertEqual(plan["product_count"], 1)
             self.assertEqual(plan["products"][0]["extra_variant_main_shots"], 1)
             self.assertEqual(plan["products"][0]["extra_variant_scene_shots"], 0)
-            self.assertEqual(plan["products"][0]["shared_gallery_shots"], [0, 0])
-            self.assertEqual(plan["products"][0]["recommended_image_range"], [2, 2])
+            self.assertEqual(plan["products"][0]["shared_gallery_shots"], [4, 6])
+            self.assertEqual(plan["products"][0]["recommended_image_range"], [6, 8])
 
             gallery = goods.render_media_gallery(store)
             html = Path(gallery["gallery_path"]).read_text(encoding="utf-8")
             self.assertIn("Elevated Ceramic Pet Bowl", html)
             self.assertIn("bowl-red-main.png", html)
             self.assertIn("bowl-yellow-main.png", html)
-            self.assertEqual(gallery["approved_images"], 2)
+            self.assertIn("bowl-shared-1.png", html)
+            self.assertEqual(gallery["approved_images"], 6)
+
+    def test_single_variant_and_size_only_products_require_full_5_to_7_shot_set(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            store, proof, _ = self._make_live_store(tmp)
+            write_png(store.file("media/cabinet-src.png"), 800, 800, (160, 130, 100))
+            goods.catalog(store, {
+                "shop_domain": store.shop,
+                "facts_version": 1,
+                "inventory_evidence": proof,
+                "inventory_count": 2,
+                "products": [
+                    {
+                        "product_id": "201",
+                        "sku": "CAB-SINGLE",
+                        "title": "Single Entryway Shoe Cabinet",
+                        "category": "home",
+                        "variant_ids": ["default-201"],
+                        "source_images": [{"file": "media/cabinet-src.png", "view": "front", "variant_id": "default-201"}],
+                    },
+                    {
+                        "product_id": "202",
+                        "sku": "CAB-SIZES",
+                        "title": "Sized Entryway Shoe Cabinet",
+                        "category": "home",
+                        "variant_ids": ["s-60", "s-80", "s-100"],
+                        "variant_options": {
+                            "s-60": {"Size": "60cm"},
+                            "s-80": {"Size": "80cm"},
+                            "s-100": {"Size": "100cm"},
+                        },
+                        "source_images": [{"file": "media/cabinet-src.png", "view": "front", "variant_id": "s-60"}],
+                    },
+                ],
+            })
+            plan = goods.media_plan(store)
+            by_id = {row["product_id"]: row for row in plan["products"]}
+            # Both 1-variant AND 1-color x 3-sizes MUST require 5–7 shots (1 hero + 4–6 shared detail/scene shots)!
+            self.assertEqual(by_id["201"]["shared_gallery_shots"], [4, 6])
+            self.assertEqual(by_id["201"]["recommended_image_range"], [5, 7])
+            self.assertEqual(by_id["202"]["distinct_visual_variants"], 1)
+            self.assertEqual(by_id["202"]["shared_gallery_shots"], [4, 6])
+            self.assertEqual(by_id["202"]["recommended_image_range"], [5, 7])
+
+            shots = goods.SHOT_GUIDES["home"]
+            checks = dict.fromkeys(goods.CHECKS | goods.LIVE_EXTRA_CHECKS, True)
+            for pid, rep_vid in (("201", "default-201"), ("202", "s-60")):
+                self._install_listing(store, pid)
+                hero_file = f"media/cab-{pid}-hero.png"
+                write_png(store.file(hero_file), 1200, 1200, (170, 140, 110))
+                one_shot = [{
+                    "file": hero_file, "source": "media/cabinet-src.png", "variant_id": rep_vid,
+                    "view": "front", "operation": "background", "alt": "Shoe cabinet main view",
+                    "comparison_evidence": proof, "generator": "ImageGen", "generation_evidence": proof,
+                    "shot_brief": shots[0], "checks": checks,
+                }]
+                goods.review_media(store, {"shop_domain": store.shop, "facts_version": 1, "product_id": pid, "images": one_shot})
+                # 1-image-only delivery MUST be blocked!
+                with self.assertRaisesRegex(ValueError, "场景/细节图"):
+                    goods.require_product_sample(store, pid)
+
+                # Adding 4 shared detail/scene shots completes the 5-shot gallery and passes!
+                full_set = list(one_shot)
+                for idx, brief in enumerate(shots[1:], 1):
+                    sf = f"media/cab-{pid}-detail-{idx}.png"
+                    write_png(store.file(sf), 1200, 1200, (100 + idx * 25, 110 + idx * 20, 120))
+                    full_set.append({
+                        "file": sf, "source": "media/cabinet-src.png", "variant_id": None,
+                        "view": "front", "operation": "composite", "alt": f"Shoe cabinet detail {idx}",
+                        "comparison_evidence": proof, "generator": "ImageGen", "generation_evidence": proof,
+                        "shot_brief": brief, "checks": checks,
+                    })
+                goods.review_media(store, {"shop_domain": store.shop, "facts_version": 1, "product_id": pid, "images": full_set})
+                self.assertEqual(len(goods.require_product_sample(store, pid)["approved_media"]), 5)
 
     def test_multi_variant_duplicate_scene_sets_are_hard_blocked(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -153,7 +244,7 @@ class V108VariantMediaAndHeadlessAdminTest(unittest.TestCase):
             goods.review_media(store, {
                 "shop_domain": store.shop, "facts_version": 1, "product_id": "101", "images": images,
             })
-            with self.assertRaisesRegex(ValueError, "每组视觉变体需一张代表主图"):
+            with self.assertRaisesRegex(ValueError, "每组颜色或视觉款式需 1 张代表主图|场景/细节图"):
                 goods.require_product_sample(store, "101")
 
     def test_goods_plan_does_not_nudge_interrogating_employee_for_trivial_specs(self):
